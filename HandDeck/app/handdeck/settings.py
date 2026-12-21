@@ -19,7 +19,7 @@ ITEMS = [
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
     # SteamVR's own setting (kept by SteamVR, not in config.ini)
     ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
-    ("window", "panel", "window", "WINDOW", "choice", ("steamvr", "handdeck")),
+    ("window", "panel", "window", "WINDOW", "choice", ("handdeck", "steamvr")),
 ]
 BY_KEY = {it[0]: it for it in ITEMS}
 DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}

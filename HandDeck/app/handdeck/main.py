@@ -54,10 +54,10 @@ upload = file
 opacity = 1.0
 ; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
 locked = 0
-; steamvr = the panel is HandDeck's tab in the SteamVR dashboard: pin it with Float in World
-; handdeck = HandDeck's own panel in front of you (hidden while the SteamVR dashboard is open)
+; handdeck = HandDeck's own panel in front of you, for finger and laser (hidden while the SteamVR dashboard is open)
+; steamvr = the panel as HandDeck's tab in the SteamVR dashboard: pin it with Float in World, use the laser
 ; Restart HandDeck after changing it.
-window = steamvr
+window = handdeck
 ; 1 = finger presses on the window pinned with Float in World (test)
 finger_when_pinned = 1
 
@@ -182,7 +182,7 @@ def load_cfg():
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
-        "window": "handdeck" if g("panel", "window").lower() == "handdeck" else "steamvr",
+        "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
         "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),
         "panel_size": (panel.W, panel.H), "ctl_off_s": None,
         "autostart": g("app", "autostart") in ("1", "yes", "true"),
