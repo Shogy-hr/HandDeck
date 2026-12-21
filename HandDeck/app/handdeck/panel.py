@@ -283,6 +283,9 @@ def render(ui, frame, allowed, status):
             frac = max(0.0, min(1.0, hold[1]))
             d.rounded_rectangle((box[0] + 4, box[3] - 10, box[0] + 4 + (box[2] - box[0] - 8) * frac, box[3] - 4), radius=3, fill=HOLD_RED)
 
+    if ui.get("calib"):
+        _render_calib(d, ui["calib"])
+        return img
     if ui["page"] == "SET":
         _render_set(d, img, ui)
         return img
@@ -774,6 +777,39 @@ def _draw_panel(d, img, box, btn, data, view, hot):
 
 
 _SHIP_FRAME = [None]       # the frame the ship panel reads (set by render)
+
+
+def calib_points():
+    """The three dots you touch to calibrate the finger: middle, upper left, lower right (texture pixels)."""
+    c = LAYOUT.grid4
+    x0, y0, x1, y1 = c[0][0], c[0][1], c[15][2], c[15][3]
+    return [((x0 + x1) / 2, y0 + (y1 - y0) * 0.55), (x0 + (x1 - x0) * 0.16, y0 + (y1 - y0) * 0.14),
+            (x0 + (x1 - x0) * 0.84, y0 + (y1 - y0) * 0.86)]
+
+
+def _render_calib(d, c):
+    x0, y0, x1, y1 = _grid_box()
+    d.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=_c(*[int(v * 0.7) for v in BG[:3]]), outline=GOLD, width=3)
+    step = c.get("step", 0)
+    pts = calib_points()
+    for k, (u, v) in enumerate(pts):
+        if k < step:
+            d.ellipse((u - 12, v - 12, u + 12, v + 12), fill=OK)
+        elif k > step:
+            d.ellipse((u - 10, v - 10, u + 10, v + 10), outline=DIM, width=2)
+    u, v = pts[min(step, 2)]
+    pr = max(0.0, min(1.0, c.get("prog", 0.0)))
+    d.ellipse((u - 34, v - 34, u + 34, v + 34), outline=GOLD, width=3)
+    d.line((u - 46, v, u + 46, v), fill=GOLD, width=2)
+    d.line((u, v - 46, u, v + 46), fill=GOLD, width=2)
+    d.ellipse((u - 8, v - 8, u + 8, v + 8), fill=GOLD)
+    if pr > 0:
+        d.arc((u - 44, v - 44, u + 44, v + 44), -90, -90 + 360 * pr, fill=OK, width=7)
+    side = "LEFT" if c.get("side") == "left" else "RIGHT"
+    ty = y0 + (y1 - y0) * (0.25 if step >= 2 else 0.68)
+    _center(d, (x0, ty, x1, ty + 36), "CALIBRATE FINGER  %d / 3" % (min(step, 2) + 1), font(28), GOLD)
+    _center(d, (x0, ty + 40, x1, ty + 66), "Put your %s index fingertip on the gold dot" % side, font(20), INK)
+    _center(d, (x0, ty + 68, x1, ty + 94), c.get("msg") or "and hold it still until the ring is full", font(18, False), DIM)
 
 
 def set_action(i, set_page):

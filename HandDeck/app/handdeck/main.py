@@ -484,6 +484,9 @@ class Deck:
             blink = int(time.time() * 8)                       # the stand-by animation
         elif time.time() - self.ui.get("linked_at", 0) < 2.6:
             blink = ("linked", int(time.time() - self.ui["linked_at"] > 2.5))
+        cal = self.ui.get("calib")
+        if cal:
+            blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"))
         return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"])
@@ -730,6 +733,11 @@ def main():
         if key == "reset_pos":
             reset_position()
             return
+        if key == "calibrate":
+            side = cfg["primary_hand"] if cfg["primary_hand"] in ("left", "right") else "right"
+            deck.ui["calib"] = {"step": 0, "side": side, "deltas": [], "hist": [], "t0": time.time(), "prog": 0.0}
+            log("finger calibration started (%s hand)" % side)
+            return
         if key in ("restart", "quit"):
             # tap twice within 3 s, so a stray tap doesn't close HandDeck
             if state.get("confirm") == key and time.time() - state.get("confirm_t", 0) < 3:
@@ -888,6 +896,54 @@ def main():
             if sig != state["dash_sig"] and vr.upload_dash(panel.render_dash(deck.ui["values"], state["user_shown"], tele.status, state["dash_hover"])):
                 state["dash_sig"] = sig
 
+    def calibrate(tips):
+        """Finger calibration: hold the fingertip still on each of three dots; no key presses meanwhile."""
+        c = deck.ui["calib"]
+        now = time.time()
+        deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
+        if now - c["t0"] > 90:
+            deck.ui.pop("calib", None)
+            deck.toast("CALIBRATION STOPPED")
+            log("finger calibration: stopped (took too long)")
+            return
+        side = c["side"]
+        tip = tips.get(side)
+        vr.show_dot(tip)
+        u, v = panel.calib_points()[c["step"]]
+        target = vr.panel_point(u, v) if vr.panel_m is not None else None
+        if tip is None or target is None:
+            c["hist"], c["prog"], c["msg"] = [], 0.0, "HandDeck can't see your %s hand" % side if tip is None else ""
+            return
+        c["hist"] = [h for h in c["hist"] if now - h[0] < 1.0] + [(now, tip)]
+        pts = np.array([h[1] for h in c["hist"]])
+        mean = pts.mean(axis=0)
+        spread = float(np.max(np.linalg.norm(pts - mean, axis=1)))
+        far = float(np.linalg.norm(mean - target))
+        if far > 0.12:
+            c["prog"], c["msg"] = 0.0, "closer to the dot"
+            return
+        if spread > 0.008:
+            c["prog"], c["msg"] = 0.0, "hold still"
+            c["hist"] = c["hist"][-2:]
+            return
+        c["msg"] = ""
+        c["prog"] = (c["hist"][-1][0] - c["hist"][0][0]) / 0.9
+        if c["prog"] < 1:
+            return
+        delta = vr.calib_capture(side, target)
+        if delta is None:
+            c["hist"], c["prog"], c["msg"] = [], 0.0, "no finger data from the %s hand: spread your fingers" % side
+            return
+        c["deltas"].append(delta)
+        c["step"] += 1
+        c["hist"], c["prog"] = [], 0.0
+        play(deck.click, cfg["click"])
+        log("finger calibration: dot %d, the tip is %.1f cm off" % (c["step"], 100 * float(np.linalg.norm(delta))))
+        if c["step"] >= 3:
+            ok = vr.calib_set(side, c["deltas"])
+            deck.ui.pop("calib", None)
+            deck.toast("FINGER CALIBRATED" if ok else "CALIBRATION FAILED: TRY AGAIN", 3)
+
     def draw():
         sig = deck.signature()
         now = time.time()
@@ -967,6 +1023,9 @@ def main():
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
             if not deck.ui["moving"]:
                 deck.toast("PANEL PLACED")
+            nearest = None
+        elif deck.ui.get("calib"):
+            calibrate(tips)
             nearest = None
         else:
             tips, main_hand = deck.choose(tips, vr)

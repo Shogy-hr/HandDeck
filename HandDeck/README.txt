@@ -101,6 +101,15 @@ HandDeck draws your tracked hands as light finger bones (SteamVR overlays), so t
 a stream or recording (OBS with OpenVR Capture or SteamVR's VR View). Only while finger data comes in; hand
 tracking without finger data shows no hands. Turn it off in SET if you don't want them.
 
+CALIBRATE FINGER (SET)
+Tap < or > on CALIBRATE FINGER: three gold dots come one after the other. Put your main hand's index fingertip on
+each dot (where you see your fingertip) and hold it still until the ring is full. HandDeck then knows how far off
+the tracked fingertip is from where you really touch, and corrects it from then on (finger_calibration.json in this
+folder; calibrate again any time). Needs finger tracking on that hand while you calibrate.
+
+A controller lying on the desk is ignored while you use bare hands (it hasn't moved for 4 s), so the dot no longer
+jumps to it when hand tracking drops for a moment.
+
 FINGER REACH (SET)
 If the yellow dot sits short of your real fingertip (hand tracking often does), raise FINGER REACH until the dot
 is on your fingertip.

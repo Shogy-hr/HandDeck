@@ -188,6 +188,16 @@ class VR:
         self.tex_w = self.tex_h = None
         self._buf = None
         self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
+        self.raw_tip, self._moved = {}, {}
+        self.calib_path = os.path.join(os.path.dirname(cfg["offsets_path"]), "finger_calibration.json")
+        self.calib = {}
+        try:
+            with open(self.calib_path) as f:
+                self.calib = {k: np.array(v, dtype=float) for k, v in json.load(f).items() if k in ("left", "right") and len(v) == 3}
+            if self.calib:
+                self.log("finger calibration: " + ", ".join("%s %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib.items()))
+        except (OSError, ValueError):
+            pass
         self.shown = True
         self._last_down = {}
         self.pinch = {}
@@ -813,9 +823,12 @@ class VR:
                     mid = self.bones[INDEX_MID].position.v
                     tip = np.array([p[0], p[1], p[2]], dtype=float)
                     thumb = np.array([q[0], q[1], q[2]], dtype=float)
+                    self.raw_tip[side] = (info.trackedDeviceIndex, tip.copy(), now)
                     # hand trackers tend to put the "tip" short of the real fingertip: reach on along the finger
                     reach = self.cfg.get("tip_reach_m", 0.03)
-                    if reach and info.trackedDeviceIndex in hand_idx:
+                    if side in self.calib and info.trackedDeviceIndex in hand_idx:
+                        tip = tip + self.calib[side]          # calibrated: where you really touch
+                    elif reach and info.trackedDeviceIndex in hand_idx:
                         d = tip - np.array([mid[0], mid[1], mid[2]], dtype=float)
                         n = float(np.linalg.norm(d))
                         if n > 1e-4:
@@ -853,7 +866,7 @@ class VR:
             elif self._recent_bare(side, now):
                 out[side] = self._last[side][0]      # bare hand lost for a moment: don't jump to the controller
                 continue
-            elif s and self.device_m(s[0]) is not None:
+            elif s and self.device_m(s[0]) is not None and not (hand_idx and self._resting(s[0], now)):
                 bare = False
                 dm = self.device_m(s[0])
                 tip = dm[:, :3] @ s[1] + dm[:, 3]
@@ -861,6 +874,8 @@ class VR:
             else:
                 idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
                 dm = self.device_m(idx) if idx != openvr.k_unTrackedDeviceIndexInvalid else None
+                if dm is not None and hand_idx and idx not in hand_idx and self._resting(idx, now):
+                    dm = None      # a controller lying on the desk while you use bare hands: not your finger
                 if dm is not None:
                     bare = idx in hand_idx
                     off = self._hand_offset(side) if bare else np.array(self.cfg["fallback_tip_offset"])
@@ -877,6 +892,44 @@ class VR:
                 self._filt.pop(side, None)
                 self._note(side, "not tracked")
         return out
+
+    def _resting(self, idx, now):
+        """True for a controller that hasn't moved for 4 s (put down on the desk)."""
+        try:
+            v = self.poses[idx].vVelocity.v
+            if abs(v[0]) + abs(v[1]) + abs(v[2]) > 0.06:
+                self._moved[idx] = now
+        except (AttributeError, IndexError, TypeError):
+            return False
+        return now - self._moved.setdefault(idx, now) > 4.0
+
+    # --- finger calibration: touch three dots on the panel ------------------------------------------
+    def calib_capture(self, side, target):
+        """The fingertip is held still on target (a world point on the panel): how far off the tracked tip is,
+        in the hand's own frame. None without fresh finger data from a bare hand."""
+        r = self.raw_tip.get(side)
+        if r is None or time.time() - r[2] > 0.3:
+            return None
+        dm = self.device_m(r[0])
+        if dm is None:
+            return None
+        local = dm[:, :3].T @ (np.asarray(target, dtype=float) - dm[:, 3])
+        return local - r[1]
+
+    def calib_set(self, side, deltas):
+        d = np.mean(np.array(deltas), axis=0)
+        if float(np.linalg.norm(d)) > 0.09:
+            self.log("finger calibration for the %s hand refused: %.1f cm is too far (tracking jumped?)" % (side, 100 * float(np.linalg.norm(d))))
+            return False
+        self.calib[side] = d
+        try:
+            with open(self.calib_path, "w") as f:
+                json.dump({k: [float(x) for x in v] for k, v in self.calib.items()}, f)
+        except OSError:
+            pass
+        self.log("finger calibration for the %s hand: the tip moves %.1f cm (%s)" % (
+            side, 100 * float(np.linalg.norm(d)), " ".join("%.3f" % x for x in d)))
+        return True
 
     def _recent_bare(self, side, now):
         last = self._last.get(side)
