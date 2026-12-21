@@ -24,7 +24,10 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - **SET** page and a tab in the SteamVR dashboard: opacity, size, tilt, height, distance, reset position,
   hold time, main hand, click sound,
   lock position, start with SteamVR.
-- Move the panel by its handle: pinch it, or hold it with a fingertip.
+- One window: HandDeck's tab in the SteamVR dashboard, kept out with SteamVR's *Float in World*, pressed with
+  your finger or the controller laser (test version A). Or HandDeck's own panel, moved by its handle.
+- *Controllers off after*: sets SteamVR's controller timeout, so a controller you put down switches off and
+  only your hands are tracked.
 
 ## How it talks to the game
 

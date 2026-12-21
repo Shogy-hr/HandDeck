@@ -54,6 +54,9 @@ upload = file
 opacity = 1.0
 ; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
 locked = 0
+; steamvr = one window: HandDeck's tab in the SteamVR dashboard (use Float in World to keep it out)
+; handdeck = HandDeck's own panel in front of you. Restart HandDeck after changing it.
+window = steamvr
 
 [touch]
 ; the fingertip counts as pressing this close to the panel (mm); it must come back this far to let go
@@ -176,6 +179,8 @@ def load_cfg():
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
+        "window": "handdeck" if g("panel", "window").lower() == "handdeck" else "steamvr",
+        "panel_size": (panel.W, panel.H), "ctl_off_s": None,
         "autostart": g("app", "autostart") in ("1", "yes", "true"),
         "home": HOME, "cfg_path": path,
         "icon_png": os.path.join(ROOT, "input", "icon.png"), "dash_size": (panel.DW, panel.DH),
@@ -509,9 +514,13 @@ def main():
                     f.write(str(os.getpid()))
             time.sleep(1)
         except openvr.OpenVRError as e:
-            log("SteamVR is not running yet (%s); trying again in 5 s" % e)
+            log("SteamVR is not running yet (%r); trying again in 5 s" % e)
             time.sleep(5)
-    log("SteamVR connected")
+    log("SteamVR connected; window: %s" % ("HandDeck tab in the SteamVR dashboard" if vr.dash_mode else "own panel"))
+    t = vr.controller_timeout()
+    if t is not None:
+        cfg["ctl_off_s"] = deck.ui["values"]["ctl_off_s"] = int(round(t))
+        log("SteamVR turns controllers off after %d s" % t)
     if cfg["autostart"]:
         vr.set_autostart(True)
 
@@ -528,6 +537,12 @@ def main():
         """A setting changed in VR: use it now and write it to config.ini."""
         if key == "reset_pos":
             reset_position()
+            return
+        if key == "ctl_off_s":
+            val = settings.step(key, cfg[key] if cfg[key] in settings.BY_KEY[key][5] else 300, direction)
+            if vr.set_controller_timeout(val):
+                cfg[key] = deck.ui["values"][key] = val
+                deck.toast("CONTROLLERS OFF AFTER " + settings.show(key, val))
             return
         old = cfg[key]
         val = settings.step(key, old, direction)
@@ -548,19 +563,46 @@ def main():
         elif key == "locked":
             deck.ui["locked"] = val
         deck.ui["values"][key] = val
-        deck.toast("%s: %s" % (label, settings.show(key, val)))
+        deck.toast("RESTART HANDDECK TO SWITCH" if key == "window" else "%s: %s" % (label, settings.show(key, val)))
         log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
 
     deck.on_setting = on_setting
     mover = Mover(cfg)
     mover.on_moved = lambda: deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
+             "laser_hover": None, "laser_hold": None, "laser_down": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
 
     def game_up():
         return args.demo or not args.steamvr or tele.status in ("streaming", "connected")
 
+    def laser():
+        """Version A: the controller laser (or the Frame's side button) on HandDeck's window."""
+        for kind, x, y in vr.dash_events():
+            hit = panel.LAYOUT.hit(x, y) if kind != "leave" else None
+            if kind in ("move", "leave"):
+                state["laser_hover"] = hit
+            elif kind == "down" and hit:
+                r = deck.press(hit, False)
+                play(deck.click, cfg["click"]) if r != "hold" else None
+                state["laser_hold"] = (hit, time.time()) if r == "hold" else None
+                state["laser_down"] = hit
+            elif kind == "up":
+                state["laser_hold"] = state["laser_down"] = None
+        lh = state.get("laser_hold")
+        if lh:
+            frac = (time.time() - lh[1]) / cfg["hold_s"]
+            deck.ui["hold"] = (lh[0], frac)
+            if frac >= 1:
+                state["laser_hold"] = None
+                r = deck.press(lh[0], True)
+                play(deck.click, cfg["click"])
+                if r == "grab":
+                    deck.toast("MOVE IT WITH STEAMVR")
+
     def dashboard():
+        if vr.dash_mode:
+            return laser()
         for kind, x, y in vr.dash_events():
             if kind == "leave":
                 state["dash_hover"] = None
@@ -583,6 +625,14 @@ def main():
             sig = (tuple(sorted(deck.ui["values"].items())), state["user_shown"], tele.status, state["dash_hover"])
             if sig != state["dash_sig"] and vr.upload_dash(panel.render_dash(deck.ui["values"], state["user_shown"], tele.status, state["dash_hover"])):
                 state["dash_sig"] = sig
+
+    def draw():
+        sig = deck.signature()
+        now = time.time()
+        if sig != state["last_sig"] and now - state["last_draw"] > 0.066:     # at most 15 pictures a second
+            state["last_draw"] = now
+            if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status)):
+                state["last_sig"] = sig          # on a refusal, draw again next time
 
     def frame():
         """One pass: hands, presses, panel picture, dashboard. Returns False when SteamVR is closing."""
@@ -608,13 +658,20 @@ def main():
             vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
         visible = state["user_shown"] and game_up()
         vr.show_panel(visible)
+        vr.follow_dash()
+        if vr.dash_mode and vr.panel_m is None:
+            visible = False          # window closed: nothing to press with a finger
         deck.follow_context()
         tips = vr.fingertips()
         if not visible:
             deck.reset_hands()
+            if vr.dash_mode:
+                deck.ui["hover"] = state["laser_hover"]
+                deck.ui["pressed"] = None
+                draw()
             time.sleep(1 / 30)
             return True
-        if mover.on or mover.try_pinch(vr):
+        if not vr.dash_mode and (mover.on or mover.try_pinch(vr)):
             deck.reset_hands()
             deck.ui["moving"] = mover.update(vr, tips)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
@@ -626,20 +683,22 @@ def main():
             res, nearest = deck.step(tips, vr)
             if res == "recenter":
                 vr.place_panel()
-            elif isinstance(res, tuple) and res[0] == "grab" and res[1] in tips:
+            elif isinstance(res, tuple) and res[0] == "grab" and res[1] in tips and not vr.dash_mode:
                 mover.start(res[1], "poke", tips[res[1]], vr)
                 deck.ui["moving"] = True
+            if vr.dash_mode and isinstance(res, tuple) and res[0] == "grab":
+                deck.toast("MOVE IT WITH STEAMVR")
+            if deck.ui["hover"] is None and state["laser_hover"] is not None:
+                deck.ui["hover"] = state["laser_hover"]
+            if state["laser_hold"]:
+                deck.ui["hold"] = (state["laser_hold"][0], (time.time() - state["laser_hold"][1]) / cfg["hold_s"])
             # fingertip marker near the panel, so you can see where HandDeck thinks your finger is
             show = bool(nearest and nearest[0] < 0.15 and nearest[2])
             vr.show_dot(nearest[1] if show else None, dim=show and main_hand in ("left", "right") and nearest[3] != main_hand)
         if mover.on:
             vr.show_dot(None)
-        sig = deck.signature()
+        draw()
         now = time.time()
-        if sig != state["last_sig"] and now - state["last_draw"] > 0.066:     # at most 15 pictures a second
-            state["last_draw"] = now
-            if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status)):
-                state["last_sig"] = sig          # on a refusal, draw again next time
         if not args.demo and tele.status in ("no passphrase", "wrong passphrase") and now - state["last_pass_check"] > 10:
             state["last_pass_check"] = now
             p = cfg["passphrase"] or find_passphrase(game_roots(cfg["game_dirs"]), lambda m: None)

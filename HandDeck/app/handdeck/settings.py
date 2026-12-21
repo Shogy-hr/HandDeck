@@ -17,6 +17,9 @@ ITEMS = [
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
+    # SteamVR's own setting (kept by SteamVR, not in config.ini)
+    ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
+    ("window", "panel", "window", "WINDOW", "choice", ("steamvr", "handdeck")),
 ]
 BY_KEY = {it[0]: it for it in ITEMS}
 DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
@@ -40,6 +43,12 @@ def show(key, value):
         return "%d cm" % round(value * 100)
     if kind == "action":
         return "TAP < or >"
+    if key == "ctl_off_s":
+        if value is None:
+            return "--"
+        return "%d s" % value if value < 60 else "%g min" % (value / 60)
+    if key == "window":
+        return "STEAMVR TAB" if value == "steamvr" else "OWN PANEL"
     if kind == "bool":
         return "ON" if value else "OFF"
     return str(value).upper()

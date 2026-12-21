@@ -39,6 +39,17 @@ primary_hand = right / left / both.
 START
 Start SteamVR, then double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
 
+ONE WINDOW (test version A)
+HandDeck is a tab in the SteamVR dashboard (HandDeck icon). Open it and use SteamVR's "Float in World" to keep
+it out in the room while you play: press its buttons with your finger or with the controller laser (or the
+Frame's side button). SteamVR moves and sizes that window. To use HandDeck's own panel instead, set
+WINDOW = OWN PANEL in SET (or window = handdeck in config.ini) and restart HandDeck.
+
+CONTROLLERS OFF AFTER (SET)
+Changes SteamVR's own "Turn off controllers after" time: put a controller down and it switches off, so only
+your hands are tracked; pick it up and switch it on when you need it. Whether a controller really switches
+off is up to its driver.
+
 SETTINGS IN VR
 SET tab on the panel: opacity, size, tilt, height, distance, reset position, hold time, main hand, click
 sound, lock position, start with SteamVR.

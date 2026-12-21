@@ -100,11 +100,23 @@ class VR:
         self.bones = (openvr.VRBoneTransform_t * BONES)()
         self.poses = (openvr.TrackedDevicePose_t * openvr.k_unMaxTrackedDeviceCount)()
 
-        try:
-            self.panel = self.ov.createOverlay("shogy.handdeck.panel", "HandDeck")
-        except openvr.error_code.OverlayError_KeyInUse:
-            raise AlreadyRunning()
-        self.ov.setOverlayWidthInMeters(self.panel, cfg["width_m"])
+        self.dash_mode = cfg.get("window") == "steamvr"
+        self.dash = self.dash_thumb = None
+        self.dash_width = None
+        self._dash_note = None
+        if self.dash_mode:
+            # version A: one window, HandDeck's tab in the SteamVR dashboard; "Float in World" keeps it out
+            try:
+                self.dash, self.dash_thumb = self.ov.createDashboardOverlay("shogy.handdeck.dash", "HandDeck")
+            except openvr.error_code.OverlayError_KeyInUse:
+                raise AlreadyRunning()
+            self.panel = self.dash
+        else:
+            try:
+                self.panel = self.ov.createOverlay("shogy.handdeck.panel", "HandDeck")
+            except openvr.error_code.OverlayError_KeyInUse:
+                raise AlreadyRunning()
+            self.ov.setOverlayWidthInMeters(self.panel, cfg["width_m"])
         self.set_alpha(cfg["opacity"])
         self.ov.setOverlaySortOrder(self.panel, 10)
         self.dot = self.ov.createOverlay("shogy.handdeck.tip", "HandDeck fingertip")
@@ -125,7 +137,6 @@ class VR:
         self._buf = None
         self.shown = True
         self.pinch = {}
-        self.dash = self.dash_thumb = None
         self._dash_flip = 0
         self.log_devices()
         self._make_dashboard()
@@ -168,6 +179,23 @@ class VR:
                     last = e
                     time.sleep(0.2)
         self.log("SteamVR did not take the HandDeck name (%r); not needed, hand input still works" % last)
+
+    def controller_timeout(self):
+        try:
+            return float(openvr.VRSettings().getFloat(openvr.k_pch_Power_Section, openvr.k_pch_Power_TurnOffControllersTimeout_Float))
+        except Exception:
+            return None
+
+    def set_controller_timeout(self, secs):
+        """SteamVR's own setting (Settings > Startup / Shutdown > Turn off controllers after). Whether a controller
+        really switches off is up to its driver."""
+        try:
+            openvr.VRSettings().setFloat(openvr.k_pch_Power_Section, openvr.k_pch_Power_TurnOffControllersTimeout_Float, float(secs))
+            self.log("SteamVR: turn off controllers after %d s" % secs)
+            return True
+        except Exception as e:
+            self.log("could not change SteamVR's controller timeout (%r)" % e)
+            return False
 
     def set_autostart(self, on):
         """Lets SteamVR start HandDeck by itself (pythonw, no window), or stops that."""
@@ -224,6 +252,52 @@ class VR:
         up = np.array([0.0, 1.0, 0.0])
         return h[:, 3], fwd, np.cross(fwd, up), up
 
+    def follow_dash(self):
+        """Version A: where SteamVR shows HandDeck's window (dashboard or "Float in World"), for finger presses.
+        None while the window is not visible."""
+        if not self.dash_mode:
+            return
+        try:
+            if not self.ov.isOverlayVisible(self.dash):
+                self.panel_m = None
+                self._note_dash("not visible (open the dashboard, or use Float in World)")
+                return
+            w, h = self.mouse
+            pts = {}
+            for name, (x, y) in (("c", (w / 2, h / 2)), ("r", (w, h / 2)), ("t", (w / 2, h))):
+                v = openvr.HmdVector2_t()
+                v.v[0], v.v[1] = x, y          # overlay coordinates: (0, 0) is the lower left
+                pts[name] = m34_to_np(self.ov.getTransformForOverlayCoordinates(self.dash, openvr.TrackingUniverseStanding, v))[:, 3]
+            xr, yt = pts["r"] - pts["c"], pts["t"] - pts["c"]
+            half_w = float(np.linalg.norm(xr))
+            if half_w < 0.01 or np.linalg.norm(yt) < 0.01:
+                self.panel_m = None
+                self._note_dash("SteamVR gives no position for the window")
+                return
+            x = xr / half_w
+            y = yt - x * (yt @ x)
+            y /= np.linalg.norm(y)
+            m = np.zeros((3, 4))
+            m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, np.cross(x, y), pts["c"]
+            self.panel_m, self.dash_width = m, 2 * half_w
+            try:
+                kind = int(self.ov.getOverlayTransformType(self.dash))
+            except Exception:
+                kind = -1
+            hd = self.hmd_m()
+            dist = float(np.linalg.norm(pts["c"] - hd[:, 3])) if hd is not None else -1
+            self._note_dash("visible, %.0f cm wide, about %.0f cm from your head (transform type %d)" % (
+                self.dash_width * 100, dist * 100, kind), key="visible %d %d" % (kind, round(self.dash_width * 20)))
+        except openvr.OpenVRError as e:
+            self.panel_m = None
+            self._note_dash("position not available (%r)" % e)
+
+    def _note_dash(self, what, key=None):
+        key = key or what
+        if key != self._dash_note:
+            self._dash_note = key
+            self.log("HandDeck window: " + what)
+
     def _set_panel(self, pos, right):
         """Puts the panel at pos, with its x axis along right (level), tilted back by tilt_deg like a console."""
         up = np.array([0.0, 1.0, 0.0])
@@ -240,6 +314,8 @@ class VR:
 
     def place_panel(self):
         """Puts the panel in front of and below the head, facing the player."""
+        if self.dash_mode:
+            return True
         hf = self.hmd_m() is not None and self._head_frame()
         if not hf:
             return False
@@ -251,6 +327,8 @@ class VR:
 
     def move_panel(self, pos):
         """Moves the panel to pos, turned to face the head."""
+        if self.dash_mode:
+            return
         hf = self._head_frame()
         if hf is None:
             return
@@ -270,7 +348,7 @@ class VR:
         return float(d @ fwd), float(d @ right), float(-(d @ up))
 
     def retilt(self):
-        if self.panel_m is not None:
+        if self.panel_m is not None and not self.dash_mode:
             self._set_panel(self.panel_m[:, 3].copy(), self.panel_m[:, 0].copy())
 
     def set_alpha(self, a):
@@ -281,10 +359,11 @@ class VR:
 
     def set_width(self, w):
         self.cfg["width_m"] = w
-        self.ov.setOverlayWidthInMeters(self.panel, w)
+        if not self.dash_mode:
+            self.ov.setOverlayWidthInMeters(self.panel, w)
 
     def show_panel(self, on):
-        if on == self.shown:
+        if self.dash_mode or on == self.shown:
             return
         self.shown = on
         if on:
@@ -296,11 +375,13 @@ class VR:
     # --- SteamVR dashboard tab -------------------------------------------------------------------
     def _make_dashboard(self):
         try:
-            self.dash, self.dash_thumb = self.ov.createDashboardOverlay("shogy.handdeck.dash", "HandDeck")
+            if self.dash is None:
+                self.dash, self.dash_thumb = self.ov.createDashboardOverlay("shogy.handdeck.dash", "HandDeck")
             self.ov.setOverlayWidthInMeters(self.dash, 2.4)
             self.ov.setOverlayInputMethod(self.dash, openvr.VROverlayInputMethod_Mouse)
+            self.mouse = self.cfg["panel_size"] if self.dash_mode else self.cfg["dash_size"]
             scale = openvr.HmdVector2_t()
-            scale.v[0], scale.v[1] = self.cfg["dash_size"]
+            scale.v[0], scale.v[1] = self.mouse
             self.ov.setOverlayMouseScale(self.dash, scale)
             self.ov.setOverlayFromFile(self.dash_thumb, os.path.abspath(self.cfg["icon_png"]))
             self.log("SteamVR dashboard tab ready")
@@ -326,7 +407,7 @@ class VR:
         if self.dash is None:
             return out
         ev = openvr.VREvent_t()
-        h = self.cfg["dash_size"][1]
+        h = self.mouse[1]
         for _ in range(50):
             ok, ev = self.ov.pollNextOverlayEvent(self.dash, ev)
             if not ok:
@@ -335,6 +416,8 @@ class VR:
                 out.append(("move", ev.data.mouse.x, h - ev.data.mouse.y))
             elif ev.eventType == openvr.VREvent_MouseButtonDown:
                 out.append(("down", ev.data.mouse.x, h - ev.data.mouse.y))
+            elif ev.eventType == openvr.VREvent_MouseButtonUp:
+                out.append(("up", ev.data.mouse.x, h - ev.data.mouse.y))
             elif ev.eventType == openvr.VREvent_MouseLeave:
                 out.append(("leave", 0, 0))
         return out
@@ -555,15 +638,19 @@ class VR:
             return False
         m = self.panel_m
         loc = m[:, :3].T @ (p - m[:, 3])
-        wm = self.cfg["width_m"]
+        wm = self.width_m()
         hm = wm * self.tex_h / self.tex_w
         return -0.03 <= loc[2] <= front and abs(loc[0]) <= wm / 2 + margin and abs(loc[1]) <= hm / 2 + margin
+
+    def width_m(self):
+        """The panel's real width: our own setting, or what SteamVR gave its window."""
+        return self.dash_width if self.dash_mode and self.dash_width else self.cfg["width_m"]
 
     def to_panel(self, p):
         """World point -> (u, v) texture pixels and signed distance in front of the panel (m)."""
         m = self.panel_m
         loc = m[:, :3].T @ (p - m[:, 3])
-        wm = self.cfg["width_m"]
+        wm = self.width_m()
         hm = wm * self.tex_h / self.tex_w
         u = (loc[0] / wm + 0.5) * self.tex_w
         v = (0.5 - loc[1] / hm) * self.tex_h
