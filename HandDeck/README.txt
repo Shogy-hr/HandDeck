@@ -39,11 +39,11 @@ primary_hand = right / left / both.
 START
 Start SteamVR, then double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
 
-ONE WINDOW (test version A)
-HandDeck is a tab in the SteamVR dashboard (HandDeck icon). Open it and use SteamVR's "Float in World" to keep
-it out in the room while you play: press its buttons with your finger or with the controller laser (or the
-Frame's side button). SteamVR moves and sizes that window. To use HandDeck's own panel instead, set
-WINDOW = OWN PANEL in SET (or window = handdeck in config.ini) and restart HandDeck.
+ONE WINDOW
+The HandDeck panel is the only window. Press its buttons with your finger, or with the controller laser (or
+the Frame's side button). While the SteamVR dashboard is open the panel steps aside; HandDeck's tab in the
+dashboard (HandDeck icon) has SHOW/HIDE, RECENTER, RESET POSITION and all settings, for when your hands
+aren't tracked. (Test: window = steamvr in config.ini shows the panel only as that dashboard tab.)
 
 CONTROLLERS OFF AFTER (SET)
 Changes SteamVR's own "Turn off controllers after" time: put a controller down and it switches off, so only
@@ -59,7 +59,8 @@ RECENTER PANEL and RESET POSITION (back to the start place). Every change is sav
 MOVING THE PANEL
 Grab the dotted handle at the top of the panel: pinch it (thumb and index together) and move your hand, then
 open your fingers to put it down. Or hold the handle with a fingertip until the bar fills, move, and keep your
-finger still for a second to put it down. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
+finger still for a second to put it down. With the laser: hold the trigger on the handle until the bar fills,
+move the controller, let go. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands.
 
 START WITH STEAMVR

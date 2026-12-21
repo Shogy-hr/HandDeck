@@ -117,6 +117,16 @@ class VR:
             except openvr.error_code.OverlayError_KeyInUse:
                 raise AlreadyRunning()
             self.ov.setOverlayWidthInMeters(self.panel, cfg["width_m"])
+            # the controller laser (or the Frame's side button) works on the panel too, even with the dashboard closed
+            try:
+                self.ov.setOverlayInputMethod(self.panel, openvr.VROverlayInputMethod_Mouse)
+                sc = openvr.HmdVector2_t()
+                sc.v[0], sc.v[1] = cfg["panel_size"]
+                self.ov.setOverlayMouseScale(self.panel, sc)
+                self.ov.setOverlayFlag(self.panel, openvr.VROverlayFlags_MakeOverlaysInteractiveIfVisible, True)
+                self.log("laser input on the panel: ready")
+            except Exception as e:
+                self.log("no laser input on the panel (%r); fingers still work" % e)
         self.set_alpha(cfg["opacity"])
         self.ov.setOverlaySortOrder(self.panel, 10)
         self.dot = self.ov.createOverlay("shogy.handdeck.tip", "HandDeck fingertip")
@@ -401,15 +411,29 @@ class VR:
         except (openvr.OpenVRError, OSError):
             return False
 
+    def panel_events(self):
+        """Laser events on the panel (own-panel mode)."""
+        if self.dash_mode:
+            return []
+        return self._events(self.panel, self.cfg["panel_size"][1])
+
+    def dashboard_open(self):
+        try:
+            return bool(self.ov.isDashboardVisible())
+        except Exception:
+            return False
+
     def dash_events(self):
-        """Laser-pointer events on the dashboard tab: [("move"|"down", x, y)] in page pixels, origin top left."""
-        out = []
+        """Laser-pointer events on the dashboard tab: [("move"|"down"|"up"|"leave", x, y)], origin top left."""
         if self.dash is None:
-            return out
+            return []
+        return self._events(self.dash, self.mouse[1])
+
+    def _events(self, handle, h):
+        out = []
         ev = openvr.VREvent_t()
-        h = self.mouse[1]
         for _ in range(50):
-            ok, ev = self.ov.pollNextOverlayEvent(self.dash, ev)
+            ok, ev = self.ov.pollNextOverlayEvent(handle, ev)
             if not ok:
                 break
             if ev.eventType == openvr.VREvent_MouseMove:
@@ -645,6 +669,33 @@ class VR:
     def width_m(self):
         """The panel's real width: our own setting, or what SteamVR gave its window."""
         return self.dash_width if self.dash_mode and self.dash_width else self.cfg["width_m"]
+
+    def panel_point(self, u, v):
+        """World position of texture pixel (u, v) on the panel."""
+        wm = self.width_m()
+        hm = wm * self.tex_h / self.tex_w
+        m = self.panel_m
+        return m[:, 3] + m[:, 0] * (u / self.tex_w - 0.5) * wm + m[:, 1] * (0.5 - v / self.tex_h) * hm
+
+    def pick_pointer(self, target):
+        """The controller whose laser points at target (the one being used), or None."""
+        if self.panel_m is None:
+            return None
+        from .panel import LAYOUT
+        b = LAYOUT.box(target)
+        aim = self.panel_point((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+        best = None
+        for role in (openvr.TrackedControllerRole_LeftHand, openvr.TrackedControllerRole_RightHand):
+            idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
+            dm = self.device_m(idx) if idx != openvr.k_unTrackedDeviceIndexInvalid else None
+            if dm is None:
+                continue
+            d = -dm[:, 2]
+            to = aim - dm[:, 3]
+            miss = float(np.linalg.norm(to - d * max(0.0, to @ d)))
+            if best is None or miss < best[0]:
+                best = (miss, idx)
+        return best[1] if best else None
 
     def to_panel(self, p):
         """World point -> (u, v) texture pixels and signed distance in front of the panel (m)."""

@@ -54,9 +54,9 @@ upload = file
 opacity = 1.0
 ; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
 locked = 0
-; steamvr = one window: HandDeck's tab in the SteamVR dashboard (use Float in World to keep it out)
-; handdeck = HandDeck's own panel in front of you. Restart HandDeck after changing it.
-window = steamvr
+; handdeck = HandDeck's own panel in front of you (hidden while the SteamVR dashboard is open)
+; steamvr = test: the panel only as HandDeck's tab in the SteamVR dashboard. Restart HandDeck after changing it.
+window = handdeck
 
 [touch]
 ; the fingertip counts as pressing this close to the panel (mm); it must come back this far to let go
@@ -179,7 +179,7 @@ def load_cfg():
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
-        "window": "handdeck" if g("panel", "window").lower() == "handdeck" else "steamvr",
+        "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
         "panel_size": (panel.W, panel.H), "ctl_off_s": None,
         "autostart": g("app", "autostart") in ("1", "yes", "true"),
         "home": HOME, "cfg_path": path,
@@ -414,10 +414,12 @@ class Mover:
                     return True
         return False
 
-    def start(self, side, mode, pt, vr):
+    def start(self, side, mode, pt, vr, dev=None):
         now = time.time()
-        self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now, "lost": None}
-        log("moving the panel (%s, %s hand)" % ("pinch" if mode == "pinch" else "held handle", side))
+        self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
+                   "lost": None, "dev": dev}
+        log("moving the panel (%s)" % ("laser, device %s" % dev if mode == "laser" else
+                                       "%s, %s hand" % ("pinch" if mode == "pinch" else "held handle", side)))
 
     def update(self, vr, tips):
         """Moves the panel with the hand. Returns True while moving."""
@@ -425,7 +427,10 @@ class Mover:
         if not m:
             return False
         now = time.time()
-        if m["mode"] == "pinch":
+        if m["mode"] == "laser":          # the panel follows the controller until the laser button is let go
+            dm = vr.device_m(m["dev"])
+            pt = dm[:, 3] if dm is not None else None
+        elif m["mode"] == "pinch":
             pv = vr.pinch.get(m["side"])
             if pv is not None and pv[0] > 0.045:
                 return self.drop(vr)
@@ -438,7 +443,7 @@ class Mover:
                 return self.drop(vr)
             return True
         m["lost"] = None
-        if m["mode"] != "pinch":
+        if m["mode"] == "poke":
             if np.linalg.norm(pt - m["anchor"]) > 0.015:
                 m["anchor"], m["still_since"] = pt, now
             elif now - m["still_since"] > 1.2:
@@ -576,12 +581,17 @@ def main():
     def game_up():
         return args.demo or not args.steamvr or tele.status in ("streaming", "connected")
 
-    def laser():
-        """Version A: the controller laser (or the Frame's side button) on HandDeck's window."""
-        for kind, x, y in vr.dash_events():
+    def laser(events):
+        """The controller laser (or the Frame's side button) on the panel."""
+        for kind, x, y in events:
             hit = panel.LAYOUT.hit(x, y) if kind != "leave" else None
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
+            elif kind == "up" and mover.on and mover.on["mode"] == "laser":
+                mover.drop(vr)
+                deck.ui["moving"] = False
+                deck.toast("PANEL PLACED")
+                state["laser_hold"] = state["laser_down"] = None
             elif kind == "down" and hit:
                 r = deck.press(hit, False)
                 play(deck.click, cfg["click"]) if r != "hold" else None
@@ -598,11 +608,17 @@ def main():
                 r = deck.press(lh[0], True)
                 play(deck.click, cfg["click"])
                 if r == "grab":
-                    deck.toast("MOVE IT WITH STEAMVR")
+                    dev = None if vr.dash_mode else vr.pick_pointer(lh[0])
+                    if dev is None:
+                        deck.toast("MOVE IT WITH STEAMVR" if vr.dash_mode else "NO CONTROLLER FOUND")
+                    else:
+                        mover.start(None, "laser", vr.device_m(dev)[:, 3], vr, dev)
+                        deck.ui["moving"] = True
 
     def dashboard():
         if vr.dash_mode:
-            return laser()
+            return laser(vr.dash_events())
+        laser(vr.panel_events())
         for kind, x, y in vr.dash_events():
             if kind == "leave":
                 state["dash_hover"] = None
@@ -656,7 +672,8 @@ def main():
                 time.sleep(0.2)
                 return True
             vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
-        visible = state["user_shown"] and game_up()
+        # one window at a time: the panel steps aside while the SteamVR dashboard is open
+        visible = state["user_shown"] and game_up() and not vr.dashboard_open()
         vr.show_panel(visible)
         vr.follow_dash()
         if vr.dash_mode and vr.panel_m is None:
