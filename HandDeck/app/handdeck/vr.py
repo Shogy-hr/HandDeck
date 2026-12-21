@@ -1097,38 +1097,109 @@ class VR:
 
     # --- your hands, drawn by HandDeck (so they show on a stream / recording too) ------------------------
     # OpenVR hand skeleton: 1 wrist, 2-5 thumb, 6-10 index, 11-15 middle, 16-20 ring, 21-25 little finger
-    CHAINS = ((1, 2, 3, 4, 5), (1, 6, 7, 8, 9, 10), (1, 11, 12, 13, 14, 15), (1, 16, 17, 18, 19, 20), (1, 21, 22, 23, 24, 25))
-    SEGMENTS = tuple((c[i], c[i + 1]) for c in CHAINS for i in range(len(c) - 1))
+    # (the first bone of each finger sits at the wrist; the knuckles are 7, 12, 17, 22).
+    FINGERS = ((2, 3, 4, 5), (7, 8, 9, 10), (12, 13, 14, 15), (17, 18, 19, 20), (22, 23, 24, 25))
+    # finger thickness in metres, from the base to the tip (thumb first)
+    THICK = ((0.024, 0.021, 0.018), (0.019, 0.017, 0.015), (0.020, 0.018, 0.015), (0.019, 0.017, 0.014), (0.017, 0.015, 0.013))
+    HAND_RGB = (205, 228, 236)
+
+    def _tex(self, a):
+        raw = a.astype(np.uint8).tobytes()
+        buf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        self._texbufs = getattr(self, "_texbufs", []) + [buf]
+        return buf
+
+    def _hand_textures(self):
+        """A round joint, a finger piece (shaded like a cylinder, square ends: the joints under it round them
+        off) and a palm wider at the knuckles. Solid, so parts that overlap don't show seams."""
+        if getattr(self, "_htex", None):
+            return self._htex
+        r, g, b = self.HAND_RGB
+
+        def rgba(shade, alpha):
+            a = np.zeros(shade.shape + (4,))
+            for c, v in enumerate((r, g, b)):
+                a[..., c] = np.clip(v * shade, 0, 255)
+            a[..., 3] = np.clip(alpha, 0, 1) * 255
+            return a
+        n = 64
+        yy, xx = np.mgrid[0:n, 0:n] + 0.5
+        d = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
+        dot = rgba(1.0 - 0.18 * d ** 2, (1 - d) * 18)
+        bw, bh = 256, 32
+        yy, xx = np.mgrid[0:bh, 0:bw] + 0.5
+        e = np.abs(yy - bh / 2) / (bh / 2)
+        bar = rgba(1.0 - 0.18 * e ** 2, (1 - e) * 18)
+        pw, ph = 64, 64
+        yy, xx = np.mgrid[0:ph, 0:pw] + 0.5
+        half = 0.36 + 0.14 * (1 - yy / ph)                 # half width: 0.50 at the knuckles (top), 0.36 at the wrist
+        rad = 12.0
+        dx = np.maximum(np.abs(xx - pw / 2) - (half * pw - rad), 0)
+        dy = np.maximum(np.abs(yy - ph / 2) - (ph / 2 - rad), 0)
+        dd = np.hypot(dx, dy)
+        palm = rgba(0.93 + 0.0 * dd, (rad - dd) * 0.6)
+        self._htex = {"dot": (self._tex(dot), n, n), "bar": (self._tex(bar), bw, bh), "palm": (self._tex(palm), pw, ph)}
+        return self._htex
 
     def _hand_overlays(self, side):
-        """One small overlay per finger bone (a rounded bar), made the first time that hand shows."""
+        """The overlays of one hand, made the first time it shows: palm, finger pieces and joints."""
         if side in self._hand_ov:
             return self._hand_ov[side]
-        n, h = 64, 14
-        a = np.zeros((h, n, 4), dtype=np.uint8)
-        yy, xx = np.mgrid[0:h, 0:n]
-        r = h / 2
-        cx = np.clip(xx + 0.5, r, n - r)
-        d = np.hypot(xx + 0.5 - cx, yy + 0.5 - r)
-        a[..., 0], a[..., 1], a[..., 2] = 225, 240, 245
-        a[..., 3] = (np.clip((r - d) * 120, 0, 255) * 0.8).astype(np.uint8)
-        raw = a.tobytes()
-        self._barbuf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        tex = self._hand_textures()
+        parts = [("palm", None)]
+        for f, chain in enumerate(self.FINGERS):
+            for k in range(3):
+                parts.append(("bar", (f, k)))
+            for k in range(4):
+                parts.append(("dot", (f, k)))
         out = []
         try:
-            for i in range(len(self.SEGMENTS)):
+            for i, (kind, where) in enumerate(parts):
                 o = self.ov.createOverlay("shogy.handdeck.hand.%s.%d" % (side, i), "HandDeck hand")
-                self.ov.setOverlayRaw(o, self._barbuf, n, h, 4)
-                self.ov.setOverlaySortOrder(o, 12)
-                out.append([o, 0.0, False])       # overlay, width, shown
+                buf, w, h = tex[kind]
+                self.ov.setOverlayRaw(o, buf, w, h, 4)
+                self.ov.setOverlaySortOrder(o, {"palm": 12, "dot": 13, "bar": 14}[kind])
+                out.append({"o": o, "kind": kind, "at": where, "w": 0.0, "u": 1.0, "shown": False})
         except openvr.OpenVRError as e:
             self.log("can't draw the %s hand (%r)" % (side, e))
             out = []
         self._hand_ov[side] = out
         return out
 
+    def _place(self, slot, m, width, u=None):
+        o = slot["o"]
+        if u is not None and abs(u - slot["u"]) > 0.01:
+            b = openvr.VRTextureBounds_t()
+            b.uMin, b.uMax, b.vMin, b.vMax = 0.5 - u / 2, 0.5 + u / 2, 0.0, 1.0
+            self.ov.setOverlayTextureBounds(o, b)
+            slot["u"] = u
+        if abs(width - slot["w"]) > 0.0005:
+            self.ov.setOverlayWidthInMeters(o, width)
+            slot["w"] = width
+        self.ov.setOverlayTransformAbsolute(o, openvr.TrackingUniverseStanding, np_to_m34(m))
+        if not slot["shown"]:
+            self.ov.showOverlay(o)
+            slot["shown"] = True
+
+    def _hide(self, slot):
+        if slot["shown"]:
+            self.ov.hideOverlay(slot["o"])
+            slot["shown"] = False
+
+    @staticmethod
+    def _facing(x, at, head):
+        """Axes with x along the bone and the face turned towards the eyes (around the bone)."""
+        z = head - at
+        z = z - x * float(z @ x)
+        nz = float(np.linalg.norm(z))
+        if nz < 1e-6:
+            return None
+        z = z / nz
+        return x, np.cross(z, x), z
+
     def draw_hands(self, on):
-        """Draws each tracked hand as finger bones, facing your eyes. Hidden without finger data, or when off."""
+        """Draws each tracked hand (palm, fingers, round joints), facing your eyes. Hidden without finger data,
+        or when SHOW HANDS is off."""
         now = time.time()
         hf = self._head_frame() if on else None
         for side in ("left", "right"):
@@ -1139,8 +1210,7 @@ class VR:
                 if side in self._hand_shown:
                     for slot in self._hand_ov.get(side, []):
                         try:
-                            self.ov.hideOverlay(slot[0])
-                            slot[2] = False
+                            self._hide(slot)
                         except openvr.OpenVRError:
                             pass
                     self._hand_shown.discard(side)
@@ -1150,36 +1220,58 @@ class VR:
                 continue
             pts = (dm[:, :3] @ hb[1].T).T + dm[:, 3]
             head = hf[0]
+            bw, bh = self._htex["bar"][1:]
             try:
-                for slot, (i, j) in zip(ovs, self.SEGMENTS):
-                    o, w0 = slot[0], slot[1]
-                    a, b = pts[i], pts[j]
+                for slot in ovs:
+                    if slot["kind"] == "palm":
+                        wrist, k1, k4 = pts[1], pts[7], pts[22]
+                        top = (k1 + k4) / 2
+                        x = k4 - k1
+                        wx = float(np.linalg.norm(x))
+                        y = top - wrist
+                        hy = float(np.linalg.norm(y))
+                        if wx < 0.02 or hy < 0.02:
+                            self._hide(slot)
+                            continue
+                        x = x / wx
+                        y = y - x * float(y @ x)
+                        y = y / max(float(np.linalg.norm(y)), 1e-6)
+                        z = np.cross(x, y)
+                        if float(z @ (head - top)) < 0:          # the side you look at
+                            x, z = -x, -z
+                        m = np.zeros((3, 4))
+                        pw = wx + 0.024
+                        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, z, top + y * (0.010 - pw / 2)
+                        self._place(slot, m, pw)
+                        continue
+                    f, k = slot["at"]
+                    chain = self.FINGERS[f]
+                    if slot["kind"] == "dot":
+                        t = self.THICK[f][min(k, 2)]
+                        at = pts[chain[k]]
+                        z = head - at
+                        z = z / max(float(np.linalg.norm(z)), 1e-6)
+                        x = np.cross(np.array([0.0, 1.0, 0.0]), z)
+                        if float(np.linalg.norm(x)) < 1e-6:
+                            x = np.array([1.0, 0.0, 0.0])
+                        x = x / float(np.linalg.norm(x))
+                        m = np.zeros((3, 4))
+                        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, np.cross(z, x), z, at
+                        self._place(slot, m, t)
+                        continue
+                    a, b = pts[chain[k]], pts[chain[k + 1]]
                     v = b - a
                     ln = float(np.linalg.norm(v))
-                    if ln < 0.004:
-                        if slot[2]:
-                            self.ov.hideOverlay(o)
-                            slot[2] = False
+                    t = self.THICK[f][k]
+                    ax = self._facing(v / ln, (a + b) / 2, head) if ln > 0.004 else None
+                    if ax is None:
+                        self._hide(slot)
                         continue
-                    x = v / ln
-                    mid = (a + b) / 2
-                    z = head - mid
-                    z = z - x * float(z @ x)                # turned towards your eyes, around the bone
-                    nz = float(np.linalg.norm(z))
-                    if nz < 1e-6:
-                        continue
-                    z /= nz
-                    y = np.cross(z, x)
                     m = np.zeros((3, 4))
-                    m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, z, mid
-                    w = ln + 0.012                          # rounded ends reach over the joints
-                    if abs(w - w0) > 0.001:
-                        self.ov.setOverlayWidthInMeters(o, w)
-                        slot[1] = w
-                    self.ov.setOverlayTransformAbsolute(o, openvr.TrackingUniverseStanding, np_to_m34(m))
-                    if not slot[2]:
-                        self.ov.showOverlay(o)
-                        slot[2] = True
+                    m[:, 0], m[:, 1], m[:, 2], m[:, 3] = ax[0], ax[1], ax[2], (a + b) / 2
+                    # constant thickness: show as much of the bar texture as the piece is long
+                    u = min(1.0, (ln / t) / (bw / bh))
+                    self._place(slot, m, ln, u)
                 self._hand_shown.add(side)
             except openvr.OpenVRError:
                 pass
@@ -1198,7 +1290,7 @@ class VR:
             self.ov.destroyOverlay(self.dot)
             for ovs in self._hand_ov.values():
                 for slot in ovs:
-                    self.ov.destroyOverlay(slot[0])
+                    self.ov.destroyOverlay(slot["o"])
         except Exception:
             pass
         openvr.shutdown()
