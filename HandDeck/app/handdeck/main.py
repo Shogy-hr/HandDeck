@@ -80,6 +80,8 @@ click_sound = 1
 primary_hand = right
 ; keep a hand's last fingertip this long when tracking drops for a moment (milliseconds)
 grace_ms = 250
+; steadies a shaky fingertip (lower = steadier, a little slower; 0 = off)
+smooth_hz = 1.2
 ; a controller without finger data: fingertip offset from its pose (metres, x y z)
 fallback_tip_offset = 0.0 -0.03 -0.12
 ; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
@@ -203,6 +205,7 @@ def load_cfg():
         "hand_tip_offset": [float(x) for x in g("hands", "hand_tip_offset").split()],
         "primary_hand": (g("hands", "primary_hand").lower() if g("hands", "primary_hand").lower() in ("left", "right", "both") else "right"),
         "grace_s": max(0.0, float(g("hands", "grace_ms") or 250) / 1000),
+        "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
         "game_dirs": [d.strip() for d in g("game", "game_dirs").split(";") if d.strip()],

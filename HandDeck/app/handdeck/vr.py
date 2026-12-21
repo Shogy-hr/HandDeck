@@ -167,6 +167,7 @@ class VR:
         self.dot_shown = False
         self.dot_dim = False
         self._hand_src, self._last = {}, {}
+        self._live, self._filt, self._pending = {}, {}, {}
         self.learnt, self._learn_saved = {}, 0.0
         try:
             with open(cfg["offsets_path"]) as f:
@@ -702,10 +703,14 @@ class VR:
                 dm = self.device_m(s[0])
                 tip = dm[:, :3] @ s[1] + dm[:, 3]
                 self._learn(side, s[1])
+                self._live[side] = (s[1].copy(), now)       # where the fingertip was on this hand just now
                 self._note(side, "finger tracking, bare hand (device %d, tip %.3f m from the hand pose)" % (s[0], float(np.linalg.norm(s[1]))))
             elif hd is not None and self.pose_ok(hd):
                 dm = self.device_m(hd)
-                tip = dm[:, :3] @ self._hand_offset(side) + dm[:, 3]
+                live = self._live.get(side)
+                # finger data drops for a moment: keep the fingertip where it last was on the hand, so it doesn't jump
+                off = live[0] if live and now - live[1] < 2.0 else self._hand_offset(side)
+                tip = dm[:, :3] @ off + dm[:, 3]
                 ctl = self.sys.getTrackedDeviceIndexForControllerRole(role)
                 why = ("; the controller (device %d) still holds the %s-hand slot, HandDeck ignores it" % (ctl, side)
                        if ctl not in (openvr.k_unTrackedDeviceIndexInvalid, hd) else "")
@@ -727,12 +732,14 @@ class VR:
                     tip = dm[:, :3] @ off + dm[:, 3]
                     self._note(side, "hand pose only, no finger data (device %d): using the fixed fingertip offset" % idx)
             if tip is not None:
+                tip = self._smooth(side, tip, now)
                 self._last[side] = (tip, now, bare)
                 out[side] = tip
             elif side in self._last and now - self._last[side][1] <= self.cfg["grace_s"]:
                 out[side] = self._last[side][0]
             else:
                 self._last.pop(side, None)
+                self._filt.pop(side, None)
                 self._note(side, "not tracked")
         return out
 
@@ -740,12 +747,39 @@ class VR:
         last = self._last.get(side)
         return bool(last and last[2] and now - last[1] <= self.cfg["grace_s"])
 
+    def _smooth(self, side, p, now):
+        """One Euro filter: steadies a shaky fingertip when it is still, follows it closely when it moves."""
+        if self.cfg.get("smooth_hz", 1.2) <= 0:
+            return p
+        f = self._filt.get(side)
+        if f is None or now - f["t"] > 0.5:
+            self._filt[side] = {"x": p.copy(), "dx": np.zeros(3), "t": now}
+            return p
+        dt = max(1e-3, now - f["t"])
+        a_d = 1.0 / (1.0 + 1.0 / (2 * math.pi * 1.0 * dt))          # derivative cutoff 1 Hz
+        dx = (p - f["x"]) / dt
+        f["dx"] = f["dx"] + a_d * (dx - f["dx"])
+        cutoff = self.cfg.get("smooth_hz", 1.2) + 0.6 * float(np.linalg.norm(f["dx"]) * 10)
+        a = 1.0 / (1.0 + 1.0 / (2 * math.pi * cutoff * dt))
+        f["x"] = f["x"] + a * (p - f["x"])
+        f["t"] = now
+        return f["x"].copy()
+
     def _note(self, side, what):
-        """Logs how each hand is tracked, once per change."""
+        """Logs how each hand is tracked: a change is written once it has lasted half a second (no flicker)."""
         key = what.split(" (")[0]
-        if self._hand_src.get(side) != key:
+        now = time.time()
+        pend = self._pending.get(side)
+        if self._hand_src.get(side) == key:
+            self._pending.pop(side, None)
+            return
+        if pend is None or pend[0] != key:
+            self._pending[side] = (key, now, what)
+            return
+        if now - pend[1] >= 0.5:
             self._hand_src[side] = key
-            self.log("%s hand: %s" % (side, what))
+            self._pending.pop(side, None)
+            self.log("%s hand: %s" % (side, pend[2]))
 
     def near_panel(self, p, front=0.12, margin=0.05):
         """True when a point is in front of the panel (or just behind its surface) and over it, give or take margin."""
