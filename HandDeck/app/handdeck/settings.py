@@ -28,6 +28,7 @@ ITEMS = [
     ("forward_m", "panel", "forward_m", "DISTANCE", "num", (0.25, 0.80, 0.05)),
     ("reset_pos", None, None, "RESET POSITION", "action", None),
     ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
+    ("show_hands", "hands", "show_hands", "SHOW HANDS", "bool", None),
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.8, 3.0, 0.1)),
     ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),

@@ -96,6 +96,11 @@ A REC button (red dot) in the SteamVR dashboard bar opens HandDeck's REC page: o
 recording, the same button stops it (with a timer). HandDeck reads OBS's WebSocket settings itself; if they are
 off, turn on OBS > Tools > WebSocket Server Settings > Enable WebSocket server. OBS must be running.
 
+SHOW HANDS (SET)
+HandDeck draws your tracked hands as light finger bones (SteamVR overlays), so they show in the headset and in
+a stream or recording (OBS with OpenVR Capture or SteamVR's VR View). Only while finger data comes in; hand
+tracking without finger data shows no hands. Turn it off in SET if you don't want them.
+
 FINGER REACH (SET)
 If the yellow dot sits short of your real fingertip (hand tracking often does), raise FINGER REACH until the dot
 is on your fingertip.

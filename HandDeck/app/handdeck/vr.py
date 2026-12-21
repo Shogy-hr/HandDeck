@@ -187,6 +187,7 @@ class VR:
             pass
         self.tex_w = self.tex_h = None
         self._buf = None
+        self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
         self.shown = True
         self._last_down = {}
         self.pinch = {}
@@ -804,6 +805,9 @@ class VR:
                     info = self.inp.getOriginTrackedDeviceInfo(data.activeOrigin)
                     self.inp.getSkeletalBoneData(act, openvr.VRSkeletalTransformSpace_Model,
                                                  openvr.VRSkeletalMotionRange_WithoutController, self.bones)
+                    self.hand_bones[side] = (info.trackedDeviceIndex,
+                                             np.array([[b.position.v[0], b.position.v[1], b.position.v[2]] for b in self.bones[:26]]),
+                                             now)
                     p = self.bones[INDEX_TIP].position.v
                     q = self.bones[THUMB_TIP].position.v
                     mid = self.bones[INDEX_MID].position.v
@@ -1008,6 +1012,95 @@ class VR:
             self.ov.showOverlay(self.dot)
             self.dot_shown = True
 
+    # --- your hands, drawn by HandDeck (so they show on a stream / recording too) ------------------------
+    # OpenVR hand skeleton: 1 wrist, 2-5 thumb, 6-10 index, 11-15 middle, 16-20 ring, 21-25 little finger
+    CHAINS = ((1, 2, 3, 4, 5), (1, 6, 7, 8, 9, 10), (1, 11, 12, 13, 14, 15), (1, 16, 17, 18, 19, 20), (1, 21, 22, 23, 24, 25))
+    SEGMENTS = tuple((c[i], c[i + 1]) for c in CHAINS for i in range(len(c) - 1))
+
+    def _hand_overlays(self, side):
+        """One small overlay per finger bone (a rounded bar), made the first time that hand shows."""
+        if side in self._hand_ov:
+            return self._hand_ov[side]
+        n, h = 64, 14
+        a = np.zeros((h, n, 4), dtype=np.uint8)
+        yy, xx = np.mgrid[0:h, 0:n]
+        r = h / 2
+        cx = np.clip(xx + 0.5, r, n - r)
+        d = np.hypot(xx + 0.5 - cx, yy + 0.5 - r)
+        a[..., 0], a[..., 1], a[..., 2] = 225, 240, 245
+        a[..., 3] = (np.clip((r - d) * 120, 0, 255) * 0.8).astype(np.uint8)
+        raw = a.tobytes()
+        self._barbuf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        out = []
+        try:
+            for i in range(len(self.SEGMENTS)):
+                o = self.ov.createOverlay("shogy.handdeck.hand.%s.%d" % (side, i), "HandDeck hand")
+                self.ov.setOverlayRaw(o, self._barbuf, n, h, 4)
+                self.ov.setOverlaySortOrder(o, 12)
+                out.append([o, 0.0, False])       # overlay, width, shown
+        except openvr.OpenVRError as e:
+            self.log("can't draw the %s hand (%r)" % (side, e))
+            out = []
+        self._hand_ov[side] = out
+        return out
+
+    def draw_hands(self, on):
+        """Draws each tracked hand as finger bones, facing your eyes. Hidden without finger data, or when off."""
+        now = time.time()
+        hf = self._head_frame() if on else None
+        for side in ("left", "right"):
+            hb = self.hand_bones.get(side)
+            ok = on and hf is not None and hb is not None and now - hb[2] < 0.25
+            dm = self.device_m(hb[0]) if ok else None
+            if dm is None:
+                if side in self._hand_shown:
+                    for slot in self._hand_ov.get(side, []):
+                        try:
+                            self.ov.hideOverlay(slot[0])
+                            slot[2] = False
+                        except openvr.OpenVRError:
+                            pass
+                    self._hand_shown.discard(side)
+                continue
+            ovs = self._hand_overlays(side)
+            if not ovs:
+                continue
+            pts = (dm[:, :3] @ hb[1].T).T + dm[:, 3]
+            head = hf[0]
+            try:
+                for slot, (i, j) in zip(ovs, self.SEGMENTS):
+                    o, w0 = slot[0], slot[1]
+                    a, b = pts[i], pts[j]
+                    v = b - a
+                    ln = float(np.linalg.norm(v))
+                    if ln < 0.004:
+                        if slot[2]:
+                            self.ov.hideOverlay(o)
+                            slot[2] = False
+                        continue
+                    x = v / ln
+                    mid = (a + b) / 2
+                    z = head - mid
+                    z = z - x * float(z @ x)                # turned towards your eyes, around the bone
+                    nz = float(np.linalg.norm(z))
+                    if nz < 1e-6:
+                        continue
+                    z /= nz
+                    y = np.cross(z, x)
+                    m = np.zeros((3, 4))
+                    m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, z, mid
+                    w = ln + 0.012                          # rounded ends reach over the joints
+                    if abs(w - w0) > 0.001:
+                        self.ov.setOverlayWidthInMeters(o, w)
+                        slot[1] = w
+                    self.ov.setOverlayTransformAbsolute(o, openvr.TrackingUniverseStanding, np_to_m34(m))
+                    if not slot[2]:
+                        self.ov.showOverlay(o)
+                        slot[2] = True
+                self._hand_shown.add(side)
+            except openvr.OpenVRError:
+                pass
+
     def quit_requested(self):
         ev = openvr.VREvent_t()
         while self.sys.pollNextEvent(ev):
@@ -1020,6 +1113,9 @@ class VR:
             for h in self._panels():
                 self.ov.destroyOverlay(h)
             self.ov.destroyOverlay(self.dot)
+            for ovs in self._hand_ov.values():
+                for slot in ovs:
+                    self.ov.destroyOverlay(slot[0])
         except Exception:
             pass
         openvr.shutdown()
