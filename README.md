@@ -21,7 +21,8 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - Hold-to-confirm for buttons that must not fire by accident (EJECT, EXIT SEAT, RECENTER).
 - Main hand: the right hand presses when it is at the panel; the left one when the right is away
   (changeable).
-- **SET** page and a tab in the SteamVR dashboard: opacity, size, tilt, hold time, main hand, click sound,
+- **SET** page and a tab in the SteamVR dashboard: opacity, size, tilt, height, distance, reset position,
+  hold time, main hand, click sound,
   lock position, start with SteamVR.
 - Move the panel by its handle: pinch it, or hold it with a fingertip.
 

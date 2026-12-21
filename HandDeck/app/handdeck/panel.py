@@ -238,7 +238,8 @@ def _render_set(d, img, ui):
             d.rounded_rectangle(mid, radius=14, fill=(14, 36, 36, 255), outline=EDGE, width=2)
             _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
             val = vals.get(key)
-            _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), settings.show(key, val) if val is not None else "--", font(34), GOLD)
+            txt = settings.show(key, val) if (val is not None or kind == "action") else "--"
+            _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), txt, font(34 if len(txt) <= 10 else 24), GOLD)
             signs = ("\u2013", "+") if kind == "num" else ("<", ">")
             for b, sign, i in ((left, signs[0], row * 4), (right, signs[1], row * 4 + 3)):
                 hov = ui.get("hover") == ("btn", i)
@@ -258,17 +259,20 @@ def _render_set(d, img, ui):
 
 
 # --- SteamVR dashboard page -------------------------------------------------------------------------
-DW, DH = 1024, 700
+DW = 1024
+DH = 220 + 60 * sum(1 for it in settings.ITEMS if it[4] != "action")
 
 
 class DashLayout:
     """The page in HandDeck's tab of the SteamVR dashboard (used with the laser pointer)."""
 
     def __init__(self):
-        self.buttons = {"show": (40, 110, 360, 180), "recenter": (380, 110, 700, 180), "demo_note": None}
+        self.buttons = {"show": (40, 110, 340, 180), "recenter": (362, 110, 662, 180), "reset": (684, 110, 984, 180)}
         self.rows = []
         y = 210
         for it in settings.ITEMS:
+            if it[4] == "action":
+                continue
             self.rows.append((it[0], y, (720, y + 4, 830, y + 52), (860, y + 4, 970, y + 52)))
             y += 60
 
@@ -295,7 +299,7 @@ def render_dash(values, shown, status, hover=None):
     st = {"streaming": "GAME LINKED", "connected": "GAME LINKED", "demo": "DEMO"}.get(status, "NO GAME" if status == "no game" else status.upper())
     d.text((DW - 40 - d.textlength(st, font=font(24)), 40), st, font=font(24),
            fill=(121, 224, 180, 255) if status in ("streaming", "connected", "demo") else (240, 150, 90, 255))
-    for name, text in (("show", "HIDE PANEL" if shown else "SHOW PANEL"), ("recenter", "RECENTER PANEL")):
+    for name, text in (("show", "HIDE PANEL" if shown else "SHOW PANEL"), ("recenter", "RECENTER PANEL"), ("reset", "RESET POSITION")):
         b = DASH.buttons[name]
         hov = hover == (name, None)
         d.rounded_rectangle(b, radius=12, fill=(42, 45, 20, 255) if hov else (19, 47, 46, 255), outline=GOLD if hov else EDGE, width=3)
@@ -305,7 +309,7 @@ def render_dash(values, shown, status, hover=None):
         d.line((40, y - 4, DW - 40, y - 4), fill=(20, 44, 42, 255), width=1)
         d.text((40, y + 14), it[3], font=font(26), fill=INK)
         v = values.get(key)
-        _center(d, (460, y, 700, y + 56), settings.show(key, v) if v is not None else "--", font(28), GOLD)
+        _center(d, (400, y, 710, y + 56), settings.show(key, v) if v is not None else "--", font(26), GOLD)
         signs = ("\u2013", "+") if it[4] == "num" else ("<", ">")
         for which, b, sign in (("dec", dec, signs[0]), ("inc", inc, signs[1])):
             hov = hover == (which, key)

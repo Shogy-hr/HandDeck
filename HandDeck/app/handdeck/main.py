@@ -396,6 +396,7 @@ class Mover:
     def __init__(self, cfg):
         self.cfg = cfg
         self.on = None
+        self.on_moved = None
 
     def try_pinch(self, vr):
         if self.cfg["locked"] or self.on:
@@ -448,6 +449,8 @@ class Mover:
                 self.cfg[key] = round(val, 3)
                 settings.save(self.cfg["cfg_path"], "panel", key, "%.3f" % val)
             log("panel put down: %.2f m ahead, %.2f m right, %.2f m down (saved)" % off)
+            if self.on_moved:
+                self.on_moved()
         return False
 
 
@@ -475,7 +478,7 @@ def main():
                 "set Game Telemetry and Game Telemetry Actions to Yes")
     tele = Telemetry(cfg["address"], pas, log)
     deck = Deck(cfg, tele)
-    deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY}
+    deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY if k in cfg}
 
     if args.preview:
         time.sleep(2.0)
@@ -501,8 +504,20 @@ def main():
     if cfg["autostart"]:
         vr.set_autostart(True)
 
+    def reset_position():
+        for k, v in settings.DEFAULT_POSITION.items():
+            cfg[k] = v
+            settings.save(cfg["cfg_path"], "panel", k, "%.2f" % v)
+        deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
+        vr.place_panel()
+        deck.toast("POSITION RESET")
+        log("panel position reset to the start values")
+
     def on_setting(key, direction):
         """A setting changed in VR: use it now and write it to config.ini."""
+        if key == "reset_pos":
+            reset_position()
+            return
         old = cfg[key]
         val = settings.step(key, old, direction)
         if key == "autostart" and not vr.set_autostart(val):
@@ -517,6 +532,8 @@ def main():
             vr.set_width(val)
         elif key == "tilt_deg":
             vr.retilt()
+        elif key in ("down_m", "forward_m"):
+            vr.place_panel()
         elif key == "locked":
             deck.ui["locked"] = val
         deck.ui["values"][key] = val
@@ -525,6 +542,7 @@ def main():
 
     deck.on_setting = on_setting
     mover = Mover(cfg)
+    mover.on_moved = lambda: deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
 
@@ -546,6 +564,8 @@ def main():
                     state["user_shown"] = not state["user_shown"]
                 elif what == "recenter":
                     vr.place_panel()
+                elif what == "reset":
+                    reset_position()
                 elif what in ("dec", "inc"):
                     on_setting(key, 1 if what == "inc" else -1)
         if vr.dash_visible():

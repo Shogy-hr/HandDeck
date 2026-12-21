@@ -9,6 +9,9 @@ ITEMS = [
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
     ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
     ("tilt_deg", "panel", "tilt_deg", "TILT", "num", (0, 80, 5)),
+    ("down_m", "panel", "down_m", "HEIGHT", "num", (-0.30, 0.70, -0.05)),     # + raises the panel
+    ("forward_m", "panel", "forward_m", "DISTANCE", "num", (0.25, 0.80, 0.05)),
+    ("reset_pos", None, None, "RESET POSITION", "action", None),
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.8, 3.0, 0.1)),
     ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
@@ -16,6 +19,7 @@ ITEMS = [
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
 ]
 BY_KEY = {it[0]: it for it in ITEMS}
+DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 
 def show(key, value):
@@ -29,6 +33,13 @@ def show(key, value):
         return "%d deg" % round(value)
     if key == "hold_s":
         return "%.1f s" % value
+    if key == "down_m":
+        cm = round(value * 100)
+        return "AT EYE LEVEL" if cm == 0 else ("%d cm BELOW EYES" % cm if cm > 0 else "%d cm ABOVE EYES" % -cm)
+    if key == "forward_m":
+        return "%d cm" % round(value * 100)
+    if kind == "action":
+        return "TAP < or >"
     if kind == "bool":
         return "ON" if value else "OFF"
     return str(value).upper()
@@ -42,6 +53,8 @@ def step(key, value, direction):
     if kind == "choice":
         i = spec.index(value) if value in spec else 0
         return spec[(i + direction) % len(spec)]
+    if kind == "action":
+        return value
     lo, hi, st = spec
     v = round((value + direction * st) / st) * st
     return round(min(hi, max(lo, v)), 3)
@@ -51,7 +64,7 @@ def ini_text(key, value):
     kind = BY_KEY[key][4]
     if kind == "bool":
         return "1" if value else "0"
-    if key == "width_m":
+    if key in ("width_m", "down_m", "forward_m"):
         return "%.2f" % value
     if kind == "num":
         return ("%g" % round(value, 3))

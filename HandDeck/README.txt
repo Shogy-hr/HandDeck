@@ -40,14 +40,16 @@ START
 Start SteamVR, then double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
 
 SETTINGS IN VR
-SET tab on the panel: opacity, size, tilt, hold time, main hand, click sound, lock position, start with SteamVR.
+SET tab on the panel: opacity, size, tilt, height, distance, reset position, hold time, main hand, click
+sound, lock position, start with SteamVR.
 The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer), with SHOW/HIDE PANEL and
-RECENTER PANEL. Every change is saved in config.ini straight away.
+RECENTER PANEL and RESET POSITION (back to the start place). Every change is saved in config.ini straight away.
 
 MOVING THE PANEL
 Grab the dotted handle at the top of the panel: pinch it (thumb and index together) and move your hand, then
 open your fingers to put it down. Or hold the handle with a fingertip until the bar fills, move, and keep your
-finger still for a second to put it down. The new place is saved. RECENTER puts the panel in front of you again.
+finger still for a second to put it down. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
+the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands.
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is
