@@ -220,7 +220,7 @@ def render(ui, frame, allowed, status):
     if ui.get("toast") and time.time() < ui.get("toast_until", 0):
         _center(d, (hx0, hy0 + 30, hx1, hy1), ui["toast"][:30], font(17), INK)
     else:
-        _center(d, (hx0, hy0 + 30, hx1, hy1), "LOCKED" if ui.get("locked") else ("MOVING" if moving else "MOVE"), font(15), hc)
+        _center(d, (hx0, hy0 + 30, hx1, hy1), "LOCKED" if ui.get("locked") else ("MOVING" if moving else "HOLD & MOVE"), font(15), hc)
     hold = ui.get("hold")
     if hold and hold[0] == ("move", None):
         frac = max(0.0, min(1.0, hold[1]))
