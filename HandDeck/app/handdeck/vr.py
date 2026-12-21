@@ -833,9 +833,11 @@ class VR:
                     info = self.inp.getOriginTrackedDeviceInfo(data.activeOrigin)
                     self.inp.getSkeletalBoneData(act, openvr.VRSkeletalTransformSpace_Model,
                                                  openvr.VRSkeletalMotionRange_WithoutController, self.bones)
-                    self.hand_bones[side] = (info.trackedDeviceIndex,
-                                             np.array([[b.position.v[0], b.position.v[1], b.position.v[2]] for b in self.bones[:26]]),
-                                             now)
+                    dev = info.trackedDeviceIndex
+                    if dev in hand_idx or not self._resting(dev, now):     # no hand drawn on a controller on the desk
+                        self.hand_bones[side] = (dev,
+                                                 np.array([[b.position.v[0], b.position.v[1], b.position.v[2]] for b in self.bones[:26]]),
+                                                 now)
                     p = self.bones[INDEX_TIP].position.v
                     q = self.bones[THUMB_TIP].position.v
                     mid = self.bones[INDEX_MID].position.v
