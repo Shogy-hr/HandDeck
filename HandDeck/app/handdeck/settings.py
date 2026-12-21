@@ -5,7 +5,14 @@ Each one lives in config.ini; a change is written back there straight away, keep
 import re
 
 # key in cfg, ini section, ini key, label, kind, (min, max, step) or choices
+THEMES = ("handdeck", "military", "navy", "pirate", "alien", "argo", "arccorp", "crusader", "hurston", "microtech", "greycat")
+THEME_LABEL = {"handdeck": "HANDDECK", "military": "MILITARY", "navy": "NAVY", "pirate": "PIRATE", "alien": "ALIEN",
+               "argo": "ARGO", "arccorp": "ARCCORP", "crusader": "CRUSADER", "hurston": "HURSTON", "microtech": "MICROTECH",
+               "greycat": "GREYCAT"}
+
 ITEMS = [
+    ("theme", "panel", "theme", "THEME", "choice", THEMES),
+    ("anchor", "panel", "anchor", "PANEL ON", "choice", ("world", "left", "right")),
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
     ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
     ("tilt_deg", "panel", "tilt_deg", "TILT", "num", (0, 80, 5)),
@@ -20,6 +27,8 @@ ITEMS = [
     # SteamVR's own setting (kept by SteamVR, not in config.ini)
     ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
     ("window", "panel", "window", "WINDOW", "choice", ("handdeck", "steamvr")),
+    ("restart", None, None, "RESTART HANDDECK", "action", None),
+    ("quit", None, None, "QUIT HANDDECK", "action", None),
 ]
 BY_KEY = {it[0]: it for it in ITEMS}
 DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
@@ -42,11 +51,15 @@ def show(key, value):
     if key == "forward_m":
         return "%d cm" % round(value * 100)
     if kind == "action":
-        return "TAP < or >"
+        return "TAP TWICE" if key in ("restart", "quit") else "TAP < or >"
     if key == "ctl_off_s":
         if value is None:
             return "--"
         return "%d s" % value if value < 60 else "%g min" % (value / 60)
+    if key == "anchor":
+        return {"world": "IN FRONT", "left": "LEFT ARM", "right": "RIGHT ARM"}.get(value, str(value).upper())
+    if key == "theme":
+        return THEME_LABEL.get(value, str(value).upper())
     if key == "window":
         return "STEAMVR TAB" if value == "steamvr" else "OWN PANEL"
     if kind == "bool":

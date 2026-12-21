@@ -26,6 +26,73 @@ COL = {
     "trigger": ((16, 52, 58, 255), (140, 220, 230, 255)),
 }
 HOLD_RED = (230, 90, 70, 255)
+TAB = (19, 47, 46, 255)
+ACCENT_DARK = (42, 45, 20, 255)
+PRESS = (235, 245, 240, 255)
+PRESS_INK = (20, 30, 28, 255)
+MID = (14, 36, 36, 255)
+EMPTY = (20, 44, 42, 255)
+HANDLE = (70, 110, 105, 255)
+OK = (121, 224, 180, 255)
+WARN = (240, 150, 90, 255)
+
+
+def _c(*rgb):
+    return tuple(rgb) + (255,)
+
+
+# Themes: colours only (no logos). The company ones follow the colours of the Strata armour editions.
+# bg, edge, ink, dim, accent, tab, accent_dark, on (base, lamp), off (base, lamp), trigger (base, lamp)
+THEMES = {
+    "handdeck":  ((8, 24, 24), (36, 80, 76), (213, 236, 232), (110, 150, 145), (226, 207, 120), (19, 47, 46), (42, 45, 20),
+                  ((26, 92, 60), (121, 224, 180)), ((22, 40, 40), (110, 150, 145)), ((16, 52, 58), (140, 220, 230))),
+    "military":  ((14, 20, 12), (64, 84, 46), (222, 230, 204), (140, 154, 112), (196, 204, 96), (30, 40, 24), (56, 64, 24),
+                  ((58, 96, 40), (166, 232, 112)), ((26, 32, 22), (130, 146, 106)), ((36, 50, 30), (186, 212, 146))),
+    "navy":      ((8, 16, 32), (44, 74, 122), (222, 232, 250), (132, 152, 190), (226, 200, 120), (18, 34, 62), (50, 46, 26),
+                  ((30, 82, 142), (146, 204, 255)), ((14, 26, 46), (120, 140, 176)), ((22, 46, 82), (156, 204, 242))),
+    "pirate":    ((14, 6, 6), (116, 24, 24), (240, 226, 220), (164, 122, 116), (226, 52, 44), (38, 10, 10), (72, 14, 14),
+                  ((124, 22, 22), (255, 116, 96)), ((30, 12, 12), (150, 110, 104)), ((52, 14, 14), (242, 156, 146))),
+    "alien":     ((10, 6, 22), (96, 44, 156), (232, 222, 255), (152, 132, 194), (124, 255, 124), (26, 14, 46), (30, 62, 32),
+                  ((42, 112, 52), (134, 255, 144)), ((22, 14, 38), (132, 116, 172)), ((44, 22, 74), (194, 156, 255))),
+    "argo":      ((20, 14, 6), (146, 84, 22), (250, 236, 215), (172, 142, 102), (255, 142, 24), (42, 28, 10), (74, 42, 8),
+                  ((132, 72, 12), (255, 174, 64)), ((32, 22, 12), (156, 128, 92)), ((52, 34, 12), (255, 192, 124))),
+    "arccorp":   ((24, 8, 8), (134, 42, 38), (245, 228, 220), (172, 132, 122), (242, 202, 62), (50, 14, 14), (72, 58, 14),
+                  ((122, 30, 28), (255, 212, 84)), ((36, 14, 14), (160, 120, 110)), ((62, 18, 18), (250, 172, 152))),
+    "crusader":  ((10, 20, 40), (64, 104, 172), (236, 242, 255), (142, 162, 202), (242, 246, 255), (20, 40, 80), (62, 82, 124),
+                  ((42, 92, 172), (232, 242, 255)), ((16, 30, 56), (128, 150, 192)), ((26, 54, 100), (202, 222, 255))),
+    "hurston":   ((22, 22, 22), (92, 92, 92), (236, 236, 236), (152, 152, 152), (236, 192, 42), (40, 40, 40), (72, 60, 16),
+                  ((82, 82, 82), (255, 206, 62)), ((32, 32, 32), (140, 140, 140)), ((50, 50, 50), (232, 232, 232))),
+    "microtech": ((226, 232, 238), (122, 152, 192), (22, 42, 72), (92, 112, 142), (30, 112, 222), (204, 214, 226), (172, 202, 242),
+                  ((162, 202, 250), (20, 92, 202)), ((212, 220, 230), (92, 112, 142)), ((192, 208, 226), (30, 82, 162))),
+    "greycat":   ((24, 18, 8), (152, 112, 32), (250, 240, 220), (172, 152, 112), (246, 182, 42), (46, 34, 12), (82, 60, 14),
+                  ((142, 102, 22), (255, 212, 92)), ((34, 26, 12), (160, 140, 100)), ((56, 42, 16), (250, 216, 142))),
+}
+THEME_NAMES = tuple(THEMES)
+THEME = "handdeck"
+
+
+def apply_theme(name):
+    """Switches every colour the panel and the dashboard page use."""
+    global BG, EDGE, INK, DIM, GOLD, TAB, ACCENT_DARK, PRESS, PRESS_INK, MID, EMPTY, HANDLE, COL, THEME, OK, WARN
+    name = name if name in THEMES else "handdeck"
+    bg, edge, ink, dim, acc, tab, accd, on, off, trig = THEMES[name]
+    light = sum(bg) > 400
+    BG, EDGE, INK, DIM, GOLD = bg + (235,), _c(*edge), _c(*ink), _c(*dim), _c(*acc)
+    TAB, ACCENT_DARK, MID = _c(*tab), _c(*accd), _c(*[min(255, int(c * 0.8 + t * 0.2)) for c, t in zip(bg, tab)])
+    PRESS = _c(*acc) if light else _c(*[min(255, int(c * 0.25 + 190)) for c in ink])
+    PRESS_INK = (255, 255, 255, 255) if light else _c(*[int(c * 0.6) for c in bg])
+    EMPTY = _c(*[int(b * 0.5 + e * 0.5) for b, e in zip(bg, tab)])
+    HANDLE = _c(*[int(d * 0.7 + b * 0.3) for d, b in zip(dim, bg)])
+    OK, WARN = ((20, 140, 90, 255), (200, 90, 20, 255)) if light else ((121, 224, 180, 255), (240, 150, 90, 255))
+    COL = {
+        model.ON: (_c(*on[0]), _c(*on[1])),
+        model.OFF: (_c(*off[0]), _c(*off[1])),
+        model.DEPLOYING: ((90, 70, 18, 255), (240, 210, 100, 255)),
+        model.RETRACTING: ((90, 70, 18, 255), (240, 210, 100, 255)),
+        model.UNKNOWN: (_c(*[int(c * 0.85 + t * 0.15) for c, t in zip(bg, off[0])]), _c(*[int(d * 0.6 + b * 0.4) for d, b in zip(dim, bg)])),
+        "trigger": (_c(*trig[0]), _c(*trig[1])),
+    }
+    THEME = name
 
 _FONT_CACHE = {}
 
@@ -58,12 +125,14 @@ class Layout:
         self.tabs = {}
         x = PAD
         names = model.PAGE_ORDER + ["SET", "RECENTER"]
-        tw = (W - 2 * PAD - (len(names) - 1) * GAP) // len(names)
+        rw = 70                                   # RECENTER: a small key with an icon at the end of the row
+        tw = (W - 2 * PAD - rw - (len(names) - 1) * GAP) // (len(names) - 1)
         # grab handle: the middle of the header (hold it, or pinch it, to move the panel)
         self.handle = (W // 2 - 130, PAD - 4, W // 2 + 130, PAD + HEAD_H - 6)
         for name in names:
-            self.tabs[name] = (x, PAD + HEAD_H, x + tw, PAD + HEAD_H + TAB_H)
-            x += tw + GAP
+            w = rw if name == "RECENTER" else tw
+            self.tabs[name] = (x, PAD + HEAD_H, x + w, PAD + HEAD_H + TAB_H)
+            x += w + GAP
         top = PAD + HEAD_H + TAB_H + GAP + 4
         bw = (W - 2 * PAD - (model.COLS - 1) * GAP) // model.COLS
         bh = (H - top - PAD - (model.ROWS - 1) * GAP) // model.ROWS
@@ -102,6 +171,7 @@ class Layout:
 
 
 LAYOUT = Layout()
+apply_theme("handdeck")
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 
 
@@ -129,7 +199,7 @@ def render(ui, frame, allowed, status):
     d.text((PAD + 4, PAD + 36), (ship or "unofficial fan tool")[:40], font=font(18, False), fill=DIM)
     st_txt = {"streaming": "LINKED", "connected": "LINKED", "no game": "NO GAME", "no passphrase": "NO PASSPHRASE",
               "wrong passphrase": "WRONG PASSPHRASE", "starting": "STARTING", "demo": "DEMO"}.get(status, status.upper())
-    st_col = (121, 224, 180, 255) if status in ("streaming", "connected", "demo") else (240, 150, 90, 255)
+    st_col = OK if status in ("streaming", "connected", "demo") else WARN
     f = font(20)
     tw = d.textlength(st_txt, font=f)
     bx = (W - PAD - tw - 34, PAD + 8, W - PAD, PAD + 42)
@@ -140,9 +210,9 @@ def render(ui, frame, allowed, status):
     hx0, hy0, hx1, hy1 = LAYOUT.handle
     moving = ui.get("moving")
     hov_h = ui.get("hover") == ("move", None)
-    hc = GOLD if (moving or hov_h) else (70, 110, 105, 255)
+    hc = GOLD if (moving or hov_h) else HANDLE
     if moving:
-        d.rounded_rectangle(LAYOUT.handle, radius=12, fill=(42, 45, 20, 255), outline=GOLD, width=2)
+        d.rounded_rectangle(LAYOUT.handle, radius=12, fill=ACCENT_DARK, outline=GOLD, width=2)
     for i in range(6):
         for j in range(2):
             cx, cy = (hx0 + hx1) / 2 - 50 + i * 20, hy0 + 14 + j * 12
@@ -158,12 +228,17 @@ def render(ui, frame, allowed, status):
 
     # tabs
     for name, box in LAYOUT.tabs.items():
-        on = name == ui["page"]
+        on = name == model.tab_of(ui["page"])
         hov = ui.get("hover") == ("tab", name)
         prs = ui.get("pressed") == ("tab", name)
-        fill = (226, 207, 120, 255) if prs else (42, 45, 20, 255) if on else (19, 47, 46, 255)
+        fill = GOLD if prs else ACCENT_DARK if on else TAB
         d.rounded_rectangle(box, radius=10, fill=fill, outline=GOLD if (on or hov) else EDGE, width=3 if hov else 2)
-        _center(d, box, name, font(21), (20, 20, 10, 255) if prs else GOLD if on else INK)
+        ink_t = PRESS_INK if prs else GOLD if on else INK
+        if name == "RECENTER":
+            ic = icons.get("hmd_recenter", 40, ink_t)
+            img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
+        else:
+            _center(d, box, name, font(21), ink_t)
         hold = ui.get("hold")
         if hold and hold[0] == ("tab", name):
             frac = max(0.0, min(1.0, hold[1]))
@@ -178,15 +253,17 @@ def render(ui, frame, allowed, status):
     for i, box in enumerate(LAYOUT.cells):
         btn = page[i] if i < len(page) else None
         if btn is None:
-            d.rounded_rectangle(box, radius=14, outline=(20, 44, 42, 255), width=1)
+            d.rounded_rectangle(box, radius=14, outline=EMPTY, width=1)
             continue
         state, sub, _act, ok = model.button_view(btn, frame, allowed)
+        if btn["kind"] == "goto" and btn["target"] == ui["page"]:
+            state = model.ON                       # the page you are on
         base, lamp = COL.get(state, COL[model.UNKNOWN])
         if not ok and state == "trigger":
             base, lamp = COL[model.UNKNOWN]
         hov = ui.get("hover") == ("btn", i)
         prs = ui.get("pressed") == ("btn", i)
-        fill = (235, 245, 240, 255) if prs else base
+        fill = PRESS if prs else base
         outline = GOLD if hov else (HOLD_RED if btn.get("hold") else EDGE)
         d.rounded_rectangle(box, radius=14, fill=fill, outline=outline, width=4 if hov else 2)
         x0, y0, x1, y1 = box
@@ -194,15 +271,17 @@ def render(ui, frame, allowed, status):
         if hold and hold[0] == ("btn", i):   # hold-to-confirm progress
             frac = max(0.0, min(1.0, hold[1]))
             d.rounded_rectangle((x0 + 4, y1 - 14, x0 + 4 + (x1 - x0 - 8) * frac, y1 - 6), radius=4, fill=HOLD_RED)
-        ink = (20, 30, 28, 255) if prs else (INK if ok else DIM)
+        ink = PRESS_INK if prs else (INK if ok else DIM)
         ic = icons.get(icons.key_for(btn), 38, ink)
         if ic is not None:
             img.alpha_composite(ic, (int((x0 + x1) / 2 - 19), int(y0 + 10)))
         _center(d, (x0, y0 + 50, x1, y0 + 80), btn["label"], font(23), ink)
-        if state != "trigger" or sub:
+        if btn["kind"] == "goto":
+            pass
+        elif state != "trigger" or sub:
             lc = lamp if ok or state != "trigger" else DIM
             d.ellipse((x0 + 14, y1 - 33, x0 + 26, y1 - 21), fill=lc if state in (model.ON, model.DEPLOYING, model.RETRACTING) else None, outline=lc, width=2)
-            d.text((x0 + 33, y1 - 37), sub, font=font(18), fill=(20, 30, 28, 255) if prs else lc)
+            d.text((x0 + 33, y1 - 37), sub, font=font(18), fill=PRESS_INK if prs else lc)
     return img
 
 
@@ -232,10 +311,10 @@ def _render_set(d, img, ui):
             n = sp * SET_ROWS + row
             if n >= len(settings.ITEMS):
                 for b in (left, mid, right):
-                    d.rounded_rectangle(b, radius=14, outline=(20, 44, 42, 255), width=1)
+                    d.rounded_rectangle(b, radius=14, outline=EMPTY, width=1)
                 continue
             key, _sec, _ik, label, kind, _spec = settings.ITEMS[n]
-            d.rounded_rectangle(mid, radius=14, fill=(14, 36, 36, 255), outline=EDGE, width=2)
+            d.rounded_rectangle(mid, radius=14, fill=MID, outline=EDGE, width=2)
             _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
             val = vals.get(key)
             txt = settings.show(key, val) if (val is not None or kind == "action") else "--"
@@ -244,23 +323,23 @@ def _render_set(d, img, ui):
             for b, sign, i in ((left, signs[0], row * 4), (right, signs[1], row * 4 + 3)):
                 hov = ui.get("hover") == ("btn", i)
                 prs = ui.get("pressed") == ("btn", i)
-                d.rounded_rectangle(b, radius=14, fill=(235, 245, 240, 255) if prs else (19, 47, 46, 255),
+                d.rounded_rectangle(b, radius=14, fill=PRESS if prs else TAB,
                                     outline=GOLD if hov else EDGE, width=4 if hov else 2)
-                _center(d, b, sign, font(54), (20, 30, 28, 255) if prs else INK)
+                _center(d, b, sign, font(54), PRESS_INK if prs else INK)
         else:
             d.rounded_rectangle(mid, radius=14, outline=EDGE, width=1)
             _center(d, mid, "SETTINGS %d / %d" % (sp + 1, set_pages()), font(22), DIM)
             for b, text, i in ((left, "< BACK", row * 4), (right, "NEXT >", row * 4 + 3)):
                 hov = ui.get("hover") == ("btn", i)
                 prs = ui.get("pressed") == ("btn", i)
-                d.rounded_rectangle(b, radius=14, fill=(235, 245, 240, 255) if prs else (19, 47, 46, 255),
+                d.rounded_rectangle(b, radius=14, fill=PRESS if prs else TAB,
                                     outline=GOLD if hov else EDGE, width=4 if hov else 2)
-                _center(d, b, text, font(22), (20, 30, 28, 255) if prs else INK)
+                _center(d, b, text, font(22), PRESS_INK if prs else INK)
 
 
 # --- SteamVR dashboard page -------------------------------------------------------------------------
 DW = 1024
-DH = 220 + 60 * sum(1 for it in settings.ITEMS if it[4] != "action")
+DH = 220 + 60 * sum(1 for it in settings.ITEMS if it[0] != "reset_pos")
 
 
 class DashLayout:
@@ -271,8 +350,8 @@ class DashLayout:
         self.rows = []
         y = 210
         for it in settings.ITEMS:
-            if it[4] == "action":
-                continue
+            if it[0] == "reset_pos":
+                continue          # it has its own button at the top
             self.rows.append((it[0], y, (720, y + 4, 830, y + 52), (860, y + 4, 970, y + 52)))
             y += 60
 
@@ -291,28 +370,35 @@ DASH = DashLayout()
 
 
 def render_dash(values, shown, status, hover=None):
-    img = Image.new("RGBA", (DW, DH), (8, 24, 24, 255))
+    img = Image.new("RGBA", (DW, DH), BG[:3] + (255,))
     d = ImageDraw.Draw(img)
     d.rectangle((0, 0, DW - 1, DH - 1), outline=EDGE, width=3)
     d.text((40, 28), "HANDDECK", font=font(44), fill=GOLD)
     d.text((40, 76), "Star Citizen finger panel · unofficial fan tool by ShoGy-HR", font=font(20, False), fill=DIM)
     st = {"streaming": "GAME LINKED", "connected": "GAME LINKED", "demo": "DEMO"}.get(status, "NO GAME" if status == "no game" else status.upper())
     d.text((DW - 40 - d.textlength(st, font=font(24)), 40), st, font=font(24),
-           fill=(121, 224, 180, 255) if status in ("streaming", "connected", "demo") else (240, 150, 90, 255))
+           fill=OK if status in ("streaming", "connected", "demo") else WARN)
     for name, text in (("show", "HIDE PANEL" if shown else "SHOW PANEL"), ("recenter", "RECENTER PANEL"), ("reset", "RESET POSITION")):
         b = DASH.buttons[name]
         hov = hover == (name, None)
-        d.rounded_rectangle(b, radius=12, fill=(42, 45, 20, 255) if hov else (19, 47, 46, 255), outline=GOLD if hov else EDGE, width=3)
+        d.rounded_rectangle(b, radius=12, fill=ACCENT_DARK if hov else TAB, outline=GOLD if hov else EDGE, width=3)
         _center(d, b, text, font(26), GOLD if hov else INK)
     for key, y, dec, inc in DASH.rows:
         it = settings.BY_KEY[key]
-        d.line((40, y - 4, DW - 40, y - 4), fill=(20, 44, 42, 255), width=1)
+        d.line((40, y - 4, DW - 40, y - 4), fill=EMPTY, width=1)
         d.text((40, y + 14), it[3], font=font(26), fill=INK)
         v = values.get(key)
-        _center(d, (400, y, 710, y + 56), settings.show(key, v) if v is not None else "--", font(26), GOLD)
+        if it[4] != "action":
+            _center(d, (400, y, 710, y + 56), settings.show(key, v) if v is not None else "--", font(26), GOLD)
+        if it[4] == "action":            # one button: tap it (twice for restart / quit)
+            b = (dec[0], dec[1], inc[2], inc[3])
+            hov = hover in (("dec", key), ("inc", key))
+            d.rounded_rectangle(b, radius=10, fill=ACCENT_DARK if hov else TAB, outline=GOLD if hov else EDGE, width=2)
+            _center(d, b, "TAP TWICE" if key in ("restart", "quit") else "TAP", font(24), GOLD if hov else INK)
+            continue
         signs = ("\u2013", "+") if it[4] == "num" else ("<", ">")
         for which, b, sign in (("dec", dec, signs[0]), ("inc", inc, signs[1])):
             hov = hover == (which, key)
-            d.rounded_rectangle(b, radius=10, fill=(42, 45, 20, 255) if hov else (19, 47, 46, 255), outline=GOLD if hov else EDGE, width=2)
+            d.rounded_rectangle(b, radius=10, fill=ACCENT_DARK if hov else TAB, outline=GOLD if hov else EDGE, width=2)
             _center(d, b, sign, font(34), GOLD if hov else INK)
     return img

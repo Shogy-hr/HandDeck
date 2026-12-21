@@ -42,6 +42,12 @@ def log(msg):
 
 
 DEFAULTS = """[panel]
+; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
+theme = handdeck
+; world = in front of you; left / right = on that forearm (shows when you raise the arm; the other hand presses)
+anchor = world
+; panel on the forearm: how far it leans back towards you (degrees)
+wrist_tilt_deg = 20
 ; where the panel appears, from your head when HandDeck starts or when you hold RECENTER
 forward_m = 0.42
 right_m = 0.0
@@ -181,6 +187,9 @@ def load_cfg():
         "width_m": float(g("panel", "width_m")),
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
+        "theme": g("panel", "theme").lower() if g("panel", "theme").lower() in settings.THEMES else "handdeck",
+        "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
+        "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
         "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
         "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),
@@ -244,6 +253,7 @@ class Deck:
         self.ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0,
                    "set_page": 0, "values": {}, "locked": cfg["locked"], "moving": False}
         self.on_setting = None   # set by main(): on_setting(key, +1|-1)
+        self.last = {}           # group tab -> the page of it used last
         self.ctx = None
         self.hands = {}          # side -> {"state": far|armed|down, "target", "t0", "fired"}
         self.last_press = (None, 0.0)   # a shaky fingertip must not press the same button twice in a row
@@ -255,9 +265,10 @@ class Deck:
         c = model.context_page(self.tele.frame)
         if c and c != self.ctx:
             self.ctx = c
-            if c != self.ui["page"] and self.ui["page"] in model.PAGE_ORDER:
+            if c != self.ui["page"] and self.ui["page"] != "SET":
                 log("context: %s page" % c)
                 self.ui["page"] = c
+                self.last[model.tab_of(c)] = c
 
     def toast(self, text, secs=2.0):
         self.ui["toast"], self.ui["toast_until"] = text, time.time() + secs
@@ -283,7 +294,8 @@ class Deck:
         if kind == "tab":
             if val == "RECENTER":
                 return "recenter" if held else "hold"
-            self.ui["page"] = val
+            # WORK and SOCIAL open the page of that group you used last
+            self.ui["page"] = self.last.get(val, model.GROUPS[val][0]) if val in model.GROUPS else val
             return "done"
         page = model.PAGES[self.ui["page"]]
         btn = page[val] if val < len(page) else None
@@ -291,18 +303,30 @@ class Deck:
         if not view:
             return "done"
         _st, _sub, act, ok = view
+        if btn["kind"] == "goto":
+            self.ui["page"] = btn["target"]
+            self.last[model.tab_of(btn["target"])] = btn["target"]
+            return "done"
         if btn.get("hold") and not held:
             return "hold"
         if not ok:
             self.toast(btn["label"] + ": NOT AVAILABLE")
             return "done"
         label = btn["label"]
-        self.tele.fire(act, done=lambda r, label=label: self.toast("%s: %s" % (label, r)) if r != "OK" else None)
+        self.tele.fire(act, hold_ms=btn.get("hold_ms"),
+                       done=lambda r, label=label: self.toast("%s: %s" % (label, r)) if r != "OK" else None)
         return "done"
 
     def choose(self, tips, vr):
         """The main hand wins at the panel: when it is close to the panel, the other hand can't press.
         Away from the panel the other hand works as usual. Returns (tips that may press, main hand)."""
+        anchor = self.cfg.get("anchor", "world")
+        if anchor in ("left", "right") and not vr.dash_mode:
+            other = "right" if anchor == "left" else "left"     # the arm with the panel can't press it
+            for side in list(self.hands):
+                if side != other and self.hands[side]["state"] != "far":
+                    self.hands[side].update(state="far", target=None)
+            return ({other: tips[other]} if other in tips else {}), other
         main = self.cfg["primary_hand"]
         if main in ("left", "right") and main in tips and vr.near_panel(tips[main]):
             for side in list(self.hands):
@@ -473,6 +497,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="use a built-in pretend game instead of Star Citizen")
     ap.add_argument("--preview", metavar="PNG", help="draw the panel once to a PNG and quit (no VR)")
     ap.add_argument("--steamvr", action="store_true", help="started by SteamVR (START WITH STEAMVR)")
+    ap.add_argument("--restarted", action="store_true", help="started by RESTART HANDDECK: wait for the old copy to close")
     args = ap.parse_args()
 
     no_quick_edit()
@@ -493,6 +518,7 @@ def main():
     tele = Telemetry(cfg["address"], pas, log)
     deck = Deck(cfg, tele)
     deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY if k in cfg}
+    panel.apply_theme(cfg["theme"])
 
     if args.preview:
         time.sleep(2.0)
@@ -514,6 +540,9 @@ def main():
         except AlreadyRunning:
             # one started by SteamVR stays; one started by hand asks the running one to close and takes its place
             tries += 1
+            if args.restarted and tries <= 20:
+                time.sleep(1)             # the copy that restarted us is still closing
+                continue
             if args.steamvr or tries > 10:
                 log("HandDeck is already running: this copy closes")
                 os._exit(0)
@@ -542,10 +571,28 @@ def main():
         deck.toast("POSITION RESET")
         log("panel position reset to the start values")
 
+    def restart_self():
+        """Starts a new HandDeck (same way, same window or none) and closes this one. SteamVR keeps running."""
+        import subprocess
+        argv = [sys.executable] + [a for a in sys.argv if a != "--restarted"] + ["--restarted"]
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) if os.path.basename(sys.executable).lower() == "python.exe" else 0
+        subprocess.Popen(argv, cwd=HOME, creationflags=flags, close_fds=True)
+        log("restarting HandDeck")
+
     def on_setting(key, direction):
         """A setting changed in VR: use it now and write it to config.ini."""
         if key == "reset_pos":
             reset_position()
+            return
+        if key in ("restart", "quit"):
+            # tap twice within 3 s, so a stray tap doesn't close HandDeck
+            if state.get("confirm") == key and time.time() - state.get("confirm_t", 0) < 3:
+                state["confirm"] = None
+                state["leave"] = key
+                deck.toast("RESTARTING" if key == "restart" else "BYE")
+            else:
+                state["confirm"], state["confirm_t"] = key, time.time()
+                deck.toast("TAP AGAIN TO " + ("RESTART" if key == "restart" else "QUIT"), 3)
             return
         if key == "ctl_off_s":
             val = settings.step(key, cfg[key] if cfg[key] in settings.BY_KEY[key][5] else 300, direction)
@@ -569,8 +616,15 @@ def main():
             vr.retilt()
         elif key in ("down_m", "forward_m"):
             vr.place_panel()
+        elif key == "anchor":
+            vr.set_width(cfg["width_m"])
+            if val == "world":
+                vr.place_panel()
         elif key == "locked":
             deck.ui["locked"] = val
+        elif key == "theme":
+            panel.apply_theme(val)
+            state["dash_sig"] = None
         deck.ui["values"][key] = val
         deck.toast("RESTART HANDDECK TO SWITCH" if key == "window" else "%s: %s" % (label, settings.show(key, val)))
         log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
@@ -662,6 +716,13 @@ def main():
         if vr.quit_requested():
             log("SteamVR is closing")
             return False
+        if state.get("leave"):
+            draw()
+            if state["leave"] == "restart":
+                restart_self()
+            else:
+                log("closed from VR (QUIT HANDDECK)")
+            return False
         now = time.time()
         if now - state.get("flag_check", 0) > 1:
             state["flag_check"] = now
@@ -681,6 +742,8 @@ def main():
             vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
         # one window at a time: the panel steps aside while the SteamVR dashboard is open
         visible = state["user_shown"] and game_up() and (vr.dash_mode or not vr.dashboard_open())
+        if visible and not vr.dash_mode and cfg["anchor"] != "world" and not mover.on:
+            visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
         vr.show_panel(visible)
         vr.follow_dash()
         if vr.dash_mode and vr.panel_m is None:
@@ -695,7 +758,7 @@ def main():
                 draw()
             time.sleep(1 / 30)
             return True
-        if not vr.dash_mode and (mover.on or mover.try_pinch(vr)):
+        if not vr.dash_mode and cfg["anchor"] == "world" and (mover.on or mover.try_pinch(vr)):
             deck.reset_hands()
             deck.ui["moving"] = mover.update(vr, tips)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None

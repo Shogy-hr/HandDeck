@@ -9,6 +9,8 @@ headset on. Made for the Steam Frame (bare-hand tracking or the controllers' fin
 
 **Download and setup:** <https://shogy-hr.com/handdeck/>
 
+Made for the Steam Frame; it should work with any headset that runs Star Citizen through SteamVR.
+
 HandDeck is a free, non-commercial, **unofficial** fan tool. It is not made, endorsed or supported by
 Cloud Imperium Games, Roberts Space Industries or Valve.
 
@@ -16,7 +18,11 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 
 - A 4 × 4 button panel floats in front of you in SteamVR. Touch a button with your index finger and HandDeck
   sends that action to Star Citizen.
-- Pages: **PILOT**, **SHIP**, **FOOT**. They switch by themselves with your seat (pilot, crew, on foot).
+- Pages like CIG's StarDeck: **PILOT**, **SHIP**, **WORK** (mining, salvage, scanning), **FOOT** and **SOCIAL**
+  (34 emotes). They switch by themselves with your seat and job.
+- In front of you, or on your **forearm** (raise the arm, press with the other hand).
+- **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
+- RESTART / QUIT from VR: never restart SteamVR (or the game).
 - Switches show the real state of your ship (gear up/down, lights on/off), read from the game.
 - Hold-to-confirm for buttons that must not fire by accident (EJECT, EXIT SEAT, RECENTER).
 - Main hand: the right hand presses when it is at the panel; the left one when the right is away

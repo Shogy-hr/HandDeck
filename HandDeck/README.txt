@@ -53,6 +53,22 @@ Changes SteamVR's own "Turn off controllers after" time: put a controller down a
 your hands are tracked; pick it up and switch it on when you need it. Whether a controller really switches
 off is up to its driver.
 
+PAGES
+PILOT, SHIP, WORK (MINE / SALVAGE / SCAN), FOOT and SOCIAL (34 emotes). They switch by themselves with your seat
+and job (pilot, crew, mining, salvage, scanning, on foot), like CIG's StarDeck. The headset key next to SET is
+RECENTER (hold it).
+
+PANEL ON YOUR FOREARM
+SET > PANEL ON: LEFT ARM or RIGHT ARM. The panel follows that arm and shows when you raise it in front of you;
+the other hand presses it.
+
+THEMES
+SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat
+(colours only; the company ones follow the Strata armour editions).
+
+RESTART / QUIT
+On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.
+
 SETTINGS IN VR
 SET tab on the panel: opacity, size, tilt, height, distance, reset position, hold time, main hand, click
 sound, lock position, start with SteamVR.

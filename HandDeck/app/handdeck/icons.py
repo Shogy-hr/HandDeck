@@ -338,9 +338,182 @@ DRAW = {
 }
 
 
+# --- work, social and more ------------------------------------------------------------------------
+def _gem(p):           # mining: a crystal
+    p.poly([(30, 34), (50, 14), (70, 34), (50, 88)], fill=False, w=6)
+    p.line([(30, 34), (70, 34)], 5)
+    p.line([(42, 34), (50, 88), (58, 34)], 4)
+
+
+def _flask(n):         # mining module n
+    def draw(p):
+        p.line([(40, 12), (40, 38), (22, 80), (78, 80), (60, 38), (60, 12)], 7)
+        p.line([(34, 12), (66, 12)], 7)
+        p.text(50, 62, str(n), 30)
+    return draw
+
+
+def _cog(p):           # permanent modifier
+    for k in range(8):
+        a = math.radians(k * 45)
+        p.line([(50 + 26 * math.cos(a), 50 + 26 * math.sin(a)), (50 + 38 * math.cos(a), 50 + 38 * math.sin(a))], 10)
+    p.circle(50, 50, 24, 7)
+    p.circle(50, 50, 8, 6)
+
+
+def _bolt(p):          # laser type
+    p.poly([(56, 10), (26, 54), (48, 54), (40, 90), (74, 42), (52, 42)])
+
+
+def _jettison(p):      # cargo box thrown out
+    p.rect(14, 40, 54, 80, 7, r=4)
+    p.line([(14, 54), (54, 54)], 5)
+    p.arrow(58, 46, 88, 18, 7, 12)
+
+
+def _beam(p):          # salvage beam onto a plate
+    p.poly([(20, 16), (36, 16), (60, 70), (44, 70)])
+    p.line([(14, 84), (86, 84)], 7)
+    p.line([(64, 64), (80, 56)], 5)
+    p.line([(66, 74), (86, 72)], 5)
+
+
+def _crack(p):         # fracture
+    p.rect(14, 14, 86, 86, 6, r=8)
+    p.line([(50, 14), (42, 36), (58, 50), (44, 66), (52, 86)], 6)
+
+
+def _dust(p):          # disintegrate
+    p.rect(14, 14, 54, 86, 6, r=6)
+    for x, y in ((66, 24), (78, 40), (64, 52), (84, 62), (70, 76), (86, 86)):
+        p.circle(x, y, 4, fill=True)
+
+
+def _chevrons(d):
+    def draw(p):
+        if d == "L":
+            for x in (60, 36):
+                p.line([(x + 16, 22), (x - 8, 50), (x + 16, 78)], 9)
+        else:
+            for x in (24, 48):
+                p.line([(x, 22), (x + 24, 50), (x, 78)], 9)
+    return draw
+
+
+def _cube(p):          # structural
+    p.poly([(50, 14), (84, 32), (84, 70), (50, 88), (16, 70), (16, 32)], fill=False, w=6)
+    p.line([(16, 32), (50, 50), (84, 32)], 6)
+    p.line([(50, 50), (50, 88)], 6)
+
+
+def _three(p):         # focus all heads
+    for x in (24, 50, 76):
+        p.line([(x, 14), (x, 60)], 7)
+    p.line([(14, 82), (86, 82)], 7)
+    p.circle(50, 68, 5, fill=True)
+
+
+def _space(out):
+    def draw(p):
+        p.line([(50, 14), (50, 86)], 5)
+        if out:
+            p.arrow(40, 50, 12, 50, 7, 12)
+            p.arrow(60, 50, 88, 50, 7, 12)
+        else:
+            p.arrow(10, 50, 38, 50, 7, 12)
+            p.arrow(90, 50, 62, 50, 7, 12)
+    return draw
+
+
+def _axis(p):
+    p.arc(50, 50, 32, 30, 300, 7)
+    p.line([(78, 26), (78, 44), (60, 40)], 7)
+
+
+def _reset(p):
+    p.arc(50, 52, 32, 300, 210, 7)
+    p.line([(20, 22), (22, 40), (40, 36)], 7)
+    p.circle(50, 52, 6, fill=True)
+
+
+def _tractor(p):       # magnet pulling in
+    p.arc(50, 40, 24, 180, 360, 9)
+    p.line([(26, 40), (26, 58)], 9)
+    p.line([(74, 40), (74, 58)], 9)
+    p.arrow(50, 92, 50, 62, 6, 10)
+
+
+def _magnify(sign):
+    def draw(p):
+        p.circle(42, 42, 26, 7)
+        p.line([(62, 62), (86, 86)], 10)
+        p.line([(30, 42), (54, 42)], 6)
+        if sign == "+":
+            p.line([(42, 30), (42, 54)], 6)
+    return draw
+
+
+def _docking(p):
+    p.rect(36, 10, 64, 40, 6, r=4)
+    p.arrow(50, 92, 50, 52, 7, 12)
+    p.line([(20, 46), (80, 46)], 5)
+
+
+def _radio(p):         # channel
+    p.rect(30, 34, 70, 88, 7, r=8)
+    p.line([(40, 34), (40, 10)], 6)
+    p.line([(42, 52), (58, 52)], 5)
+    p.line([(42, 66), (58, 66)], 5)
+
+
+def _camera(p):
+    p.rect(12, 30, 70, 74, 7, r=8)
+    p.poly([(70, 44), (90, 32), (90, 72), (70, 60)], fill=False, w=6)
+    p.circle(41, 52, 10, 6)
+
+
+def _head(p):
+    p.circle(50, 38, 20, 7)
+    p.arc(50, 92, 32, 200, 340, 7)
+
+
+def _head_reset(p):
+    p.circle(50, 46, 18, 7)
+    p.arc(50, 46, 36, 200, 340, 5)
+    p.line([(84, 34), (86, 46), (74, 46)], 5)
+
+
+def _face(p):          # emotes
+    p.circle(50, 50, 38, 7)
+    p.circle(36, 40, 5, fill=True)
+    p.circle(64, 40, 5, fill=True)
+    p.arc(50, 52, 22, 20, 160, 7)
+
+
+DRAW.update({
+    "goto_mine": _gem, "goto_salv": _beam, "goto_scan": _scan, "goto_social": _face, "emote": _face,
+    "v_mining_use_consumable1": _flask(1), "v_mining_use_consumable2": _flask(2), "v_mining_use_consumable3": _flask(3),
+    "v_mining_use_permanent_modifier": _cog, "v_toggle_mining_laser_type": _bolt, "v_jettison_volatile_cargo": _jettison,
+    "v_scanning_trigger_scan": _scan, "v_inc_scan_focus_level": _magnify("+"), "v_dec_scan_focus_level": _magnify("-"),
+    "v_salvage_toggle_gimbal_mode": _gimbal, "v_salvage_reset_gimbal": _reset, "v_salvage_focus_fracture": _crack,
+    "v_salvage_focus_disintegrate": _dust, "v_salvage_cycle_modifiers_left": _chevrons("L"),
+    "v_salvage_cycle_modifiers_right": _chevrons("R"), "v_salvage_cycle_modifiers_structural": _cube,
+    "v_salvage_focus_all_heads": _three, "v_salvage_decrease_beam_spacing": _space(False),
+    "v_salvage_increase_beam_spacing": _space(True), "v_salvage_toggle_beam_spacing_axis": _axis,
+    "tractor_beam_vehicle_decrease_distance": _tractor, "v_toggle_docking_request": _docking,
+    "foip_cyclechannel": _radio, "foip_viewownplayer": _camera, "headtrack_enabled": _head,
+    "headtrack_recenter_device": _head_reset,
+})
+
+
 def key_for(btn):
-    """Which icon a button uses: its field, action or special kind."""
-    return btn.get("field") or btn.get("action") or btn.get("kind")
+    """Which icon a button uses: its field, action, page or special kind."""
+    if btn.get("kind") == "goto":
+        return "goto_" + btn["target"].rstrip("123").lower()
+    a = btn.get("action") or ""
+    if a.startswith("emote_"):
+        return "emote"
+    return btn.get("field") or a or btn.get("kind")
 
 
 def get(name, size, color):
