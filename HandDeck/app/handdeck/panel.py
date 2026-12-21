@@ -238,7 +238,7 @@ def render(ui, frame, allowed, status):
             ic = icons.get("hmd_recenter", 40, ink_t)
             img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
         else:
-            _center(d, box, name, font(19), ink_t)
+            _center(d, box, name, font(18), ink_t)
         hold = ui.get("hold")
         if hold and hold[0] == ("tab", name):
             frac = max(0.0, min(1.0, hold[1]))
@@ -284,10 +284,15 @@ def render(ui, frame, allowed, status):
             frac = max(0.0, min(1.0, hold[1]))
             d.rounded_rectangle((x0 + 4, y1 - 14, x0 + 4 + (x1 - x0 - 8) * frac, y1 - 6), radius=4, fill=HOLD_RED)
         ink = PRESS_INK if prs else (INK if ok else DIM)
-        ic = icons.get(icons.key_for(btn), 38, ink)
+        big = (btn.get("action") or "").startswith("emote_")       # emotes: the picture is the point
+        isz = 58 if big else 38
+        ic = icons.get(icons.key_for(btn), isz, ink)
         if ic is not None:
-            img.alpha_composite(ic, (int((x0 + x1) / 2 - 19), int(y0 + 10)))
-        _center(d, (x0, y0 + 50, x1, y0 + 80), btn["label"], font(23), ink)
+            img.alpha_composite(ic, (int((x0 + x1) / 2 - isz / 2), int(y0 + 8)))
+        if big:
+            _center(d, (x0, y0 + 70, x1, y0 + 96), btn["label"], font(20), ink)
+        else:
+            _center(d, (x0, y0 + 50, x1, y0 + 80), btn["label"], font(23), ink)
         if btn["kind"] == "goto":
             pass
         elif state != "trigger" or sub:

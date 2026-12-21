@@ -506,6 +506,229 @@ DRAW.update({
 })
 
 
+# --- emotes: one picture per emote -------------------------------------------------------------------
+def _face(p, eyes="dots", mouth="smile", extra=None):
+    p.circle(50, 52, 36, 6)
+    if eyes == "dots":
+        p.circle(37, 44, 4, fill=True); p.circle(63, 44, 4, fill=True)
+    elif eyes == "closed":
+        p.arc(37, 46, 7, 200, 340, 5); p.arc(63, 46, 7, 200, 340, 5)
+    elif eyes == "happy":
+        p.line([(30, 46), (37, 40), (44, 46)], 5); p.line([(56, 46), (63, 40), (70, 46)], 5)
+    elif eyes == "flat":
+        p.line([(30, 44), (44, 44)], 5); p.line([(56, 44), (70, 44)], 5)
+    elif eyes == "x":
+        for cx in (37, 63):
+            p.line([(cx - 6, 38), (cx + 6, 50)], 5); p.line([(cx + 6, 38), (cx - 6, 50)], 5)
+    elif eyes == "wink":
+        p.circle(37, 44, 4, fill=True); p.line([(56, 45), (70, 45)], 5)
+    elif eyes == "angry":
+        p.line([(28, 36), (44, 42)], 5); p.line([(72, 36), (56, 42)], 5)
+        p.circle(38, 47, 3, fill=True); p.circle(62, 47, 3, fill=True)
+    if mouth == "smile":
+        p.arc(50, 56, 16, 20, 160, 5)
+    elif mouth == "frown":
+        p.arc(50, 76, 14, 200, 340, 5)
+    elif mouth == "open":
+        p.d.chord((*p.p(36, 58), *p.p(64, 80)), 0, 180, fill=p.c)
+    elif mouth == "o":
+        p.circle(50, 68, 7, 5)
+    elif mouth == "flat":
+        p.line([(38, 68), (62, 68)], 5)
+    elif mouth == "tongue":
+        p.line([(38, 64), (62, 64)], 5); p.arc(52, 66, 8, 0, 180, 5)
+    elif mouth == "smirk":
+        p.line([(40, 68), (54, 68)], 5); p.arc(56, 60, 8, 20, 120, 5)
+    if extra:
+        extra(p)
+
+
+def _hand_open(p, x=50, y=56, s=1.0):
+    p.rect(x - 16 * s, y - 6 * s, x + 16 * s, y + 24 * s, 6, r=8 * s)
+    for i, dx in enumerate((-12, -4, 4, 12)):
+        p.line([(x + dx * s, y - 6 * s), (x + dx * s, y - (26 - abs(dx) * 0.6) * s)], 6)
+    p.line([(x - 16 * s, y + 6 * s), (x - 28 * s, y - 6 * s)], 6)
+
+
+def _thumb(up):
+    def draw(p):
+        y0, y1 = (44, 84) if up else (16, 56)
+        p.rect(26, y0, 64, y1, 6, r=8)
+        if up:
+            p.line([(44, 44), (44, 20), (52, 14)], 7)
+            for yy in (56, 66, 76):
+                p.line([(64, yy), (72, yy)], 5)
+        else:
+            p.line([(44, 56), (44, 80), (52, 86)], 7)
+            for yy in (24, 34, 44):
+                p.line([(64, yy), (72, yy)], 5)
+    return draw
+
+
+def _figure(p, arms, legs="stand", x=50, head_y=20):
+    p.circle(x, head_y, 9, fill=True)
+    p.line([(x, head_y + 10), (x, head_y + 44)], 6)
+    for a in arms:
+        p.line(a, 6)
+    if legs == "stand":
+        p.line([(x, head_y + 44), (x - 10, head_y + 72)], 6); p.line([(x, head_y + 44), (x + 10, head_y + 72)], 6)
+    elif legs == "wide":
+        p.line([(x, head_y + 44), (x - 18, head_y + 72)], 6); p.line([(x, head_y + 44), (x + 18, head_y + 72)], 6)
+    elif legs == "together":
+        p.line([(x - 3, head_y + 44), (x - 3, head_y + 72)], 6); p.line([(x + 3, head_y + 44), (x + 3, head_y + 72)], 6)
+
+
+def _wave(p):
+    _hand_open(p, 46, 58)
+    p.arc(46, 52, 40, 300, 340, 5); p.arc(46, 52, 48, 300, 340, 5)
+    p.arc(46, 52, 40, 200, 240, 5)
+
+
+def _salute(p):                            # figure with the right hand at the brow
+    _figure(p, [[(50, 38), (70, 30), (60, 16)], [(50, 38), (40, 62)]], "together")
+
+
+def _greet(p):                             # handshake
+    p.line([(8, 40), (34, 40), (50, 54)], 7)
+    p.line([(92, 40), (66, 40), (50, 54)], 7)
+    p.rect(34, 46, 66, 70, 6, r=8)
+    p.line([(42, 58), (58, 58)], 4)
+
+
+def _cheer(p):
+    _figure(p, [[(50, 38), (28, 14)], [(50, 38), (72, 14)]], "wide")
+
+
+def _clap(p):
+    p.poly([(36, 80), (28, 40), (40, 22), (50, 40)], fill=False, w=6)
+    p.poly([(64, 80), (72, 40), (60, 22), (50, 40)], fill=False, w=6)
+    for a, b in (((50, 14), (50, 4)), ((30, 16), (22, 8)), ((70, 16), (78, 8))):
+        p.line([a, b], 5)
+
+
+def _point(p):
+    p.rect(14, 44, 50, 76, 6, r=8)
+    p.line([(50, 50), (88, 50)], 7)
+    p.line([(30, 44), (36, 34)], 6)
+
+
+def _come(p):
+    _hand_open(p, 36, 56, 0.85)
+    p.arrow(92, 56, 62, 56, 7, 12)
+
+
+def _wait(p):
+    _hand_open(p, 50, 58, 1.15)
+
+
+def _dance(p):
+    _figure(p, [[(40, 38), (22, 26)], [(40, 38), (56, 50)]], "wide", x=40)
+    p.line([(78, 18), (78, 52)], 5); p.circle(72, 54, 6, fill=True); p.line([(78, 18), (90, 24)], 5)
+
+
+def _bow(p):                               # bent at the waist
+    p.circle(24, 48, 9, fill=True)
+    p.line([(32, 44), (60, 34)], 6)        # back, bent forward
+    p.line([(36, 46), (36, 66)], 6)        # arm hanging
+    p.line([(60, 34), (56, 90)], 6)
+    p.line([(60, 34), (68, 90)], 6)
+
+
+def _sit(p):
+    p.circle(40, 18, 9, fill=True)
+    p.line([(40, 28), (40, 56), (66, 56), (66, 84)], 6)
+    p.line([(40, 40), (58, 48)], 6)
+    p.line([(28, 40), (28, 86)], 5); p.line([(28, 62), (72, 62)], 5)
+
+
+def _flex(p):                              # double biceps
+    _figure(p, [[(50, 36), (26, 36), (24, 14)], [(50, 36), (74, 36), (76, 14)]], "wide")
+    p.circle(20, 12, 5, fill=True); p.circle(80, 12, 5, fill=True)
+
+
+def _atease(p):
+    _figure(p, [[(50, 38), (38, 52), (50, 58)], [(50, 38), (62, 52), (50, 58)]], "wide")
+
+
+def _attention(p):
+    _figure(p, [[(50, 32), (42, 58)], [(50, 32), (58, 58)]], "together")
+
+
+def _fist(p):
+    p.rect(22, 30, 74, 72, 6, r=10)
+    for x in (35, 48, 61):
+        p.line([(x, 30), (x, 46)], 4)
+    p.line([(22, 52), (40, 52)], 6)
+
+
+def _threaten(p):
+    _fist(p)
+    p.line([(80, 20), (90, 12)], 5); p.line([(84, 32), (96, 30)], 5)
+
+
+def _chicken(p):
+    p.circle(50, 54, 26, 6)
+    p.poly([(76, 54), (92, 60), (76, 64)])
+    p.circle(58, 48, 4, fill=True)
+    p.arc(44, 24, 8, 180, 360, 5); p.arc(56, 24, 8, 180, 360, 5)
+    p.line([(46, 80), (42, 92)], 5); p.line([(56, 80), (60, 92)], 5)
+
+
+def _launch(p):                            # rocket
+    p.poly([(50, 8), (64, 30), (64, 66), (36, 66), (36, 30)], fill=False, w=6)
+    p.circle(50, 38, 6, 5)
+    p.poly([(36, 50), (22, 70), (36, 66)]); p.poly([(64, 50), (78, 70), (64, 66)])
+    p.line([(44, 74), (42, 90)], 5); p.line([(56, 74), (58, 90)], 5)
+
+
+def _zz(p):
+    p.line([(70, 10), (86, 10), (70, 26), (86, 26)], 4)
+
+
+def _tear(p):
+    p.poly([(36, 54), (31, 66), (36, 70), (41, 66)])
+
+
+def _note(p):
+    p.line([(80, 22), (80, 46)], 4); p.circle(75, 48, 5, fill=True); p.line([(80, 22), (90, 28)], 4)
+
+
+def _heart(p):
+    p.circle(76, 20, 6, fill=True); p.circle(87, 20, 6, fill=True); p.poly([(70, 23), (93, 23), (81.5, 36)])
+
+
+def _cloud(p):
+    p.circle(80, 70, 8, 4); p.circle(88, 60, 6, 4)
+
+
+def _waves(p):
+    for y in (16, 26):
+        p.line([(68, y), (74, y - 4), (80, y), (86, y - 4), (92, y)], 4)
+
+
+def _grawlix(p):
+    p.text(80, 18, "#!", 26)
+
+
+EMOTES = {
+    "emote_wave": _wave, "emote_salute": _salute, "emote_greet": _greet,
+    "emote_agree": _thumb(True), "emote_disagree": _thumb(False),
+    "emote_cheer": _cheer, "emote_clap": _clap,
+    "emote_laugh": lambda p: _face(p, "happy", "open"), "emote_point": _point, "emote_come": _come,
+    "emote_wait": _wait, "emote_dance": _dance, "emote_bow": _bow, "emote_sit": _sit, "emote_flex": _flex,
+    "emote_atease": _atease, "emote_attention": _attention, "emote_threaten": _threaten,
+    "emote_taunt": lambda p: _face(p, "wink", "tongue"), "emote_gloat": lambda p: _face(p, "flat", "smirk"),
+    "emote_rude": lambda p: _face(p, "angry", "frown", _grawlix), "emote_angry": lambda p: _face(p, "angry", "frown"),
+    "emote_cry": lambda p: _face(p, "closed", "frown", _tear), "emote_gasp": lambda p: _face(p, "dots", "o"),
+    "emote_failure": lambda p: _face(p, "x", "frown"), "emote_bored": lambda p: _face(p, "flat", "flat"),
+    "emote_sleep": lambda p: _face(p, "closed", "flat", _zz), "emote_blah": lambda p: _face(p, "flat", "tongue"),
+    "emote_burp": lambda p: _face(p, "closed", "open", _cloud), "emote_smell": lambda p: _face(p, "closed", "frown", _waves),
+    "emote_whistle": lambda p: _face(p, "dots", "o", _note), "emote_flirt": lambda p: _face(p, "wink", "smile", _heart),
+    "emote_chicken": _chicken, "emote_launch": _launch,
+}
+DRAW.update(EMOTES)
+
+
 def key_for(btn):
     """Which icon a button uses: one chosen in the editor, else its field, action, page or special kind."""
     if btn.get("icon") in DRAW:
@@ -513,6 +736,8 @@ def key_for(btn):
     if btn.get("kind") == "goto":
         return "goto_" + btn["target"].rstrip("123").lower()
     a = btn.get("action") or ""
+    if a in DRAW:
+        return a
     if a.startswith("emote_"):
         return "emote"
     return btn.get("field") or a or btn.get("kind")
