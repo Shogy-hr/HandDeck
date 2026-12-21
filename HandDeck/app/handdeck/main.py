@@ -335,7 +335,7 @@ class Deck:
         """The main hand wins at the panel: when it is close to the panel, the other hand can't press.
         Away from the panel the other hand works as usual. Returns (tips that may press, main hand)."""
         anchor = self.cfg.get("anchor", "world")
-        if anchor in ("left", "right") and not vr.dash_mode:
+        if anchor in ("left", "right") and not vr.dash_mode and self.ui.get("attached", True):
             other = "right" if anchor == "left" else "left"     # the arm with the panel can't press it
             for side in list(self.hands):
                 if side != other and self.hands[side]["state"] != "far":
@@ -452,6 +452,7 @@ class Mover:
         self.cfg = cfg
         self.on = None
         self.on_moved = None
+        self.on_start = None
 
     def try_pinch(self, vr):
         if self.cfg["locked"] or self.on:
@@ -466,6 +467,8 @@ class Mover:
 
     def start(self, side, mode, pt, vr, dev=None):
         now = time.time()
+        if self.on_start:
+            self.on_start()
         self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
                    "lost": None, "dev": dev}
         log("moving the panel (%s)" % ("laser, device %s" % dev if mode == "laser" else
@@ -593,12 +596,29 @@ def main():
     if cfg["autostart"]:
         vr.set_autostart(True)
 
+    def recenter():
+        """RECENTER: on an arm panel that you moved off the arm, it goes back onto the arm; otherwise in front of you."""
+        if cfg["anchor"] != "world" and not vr.dash_mode:
+            if state.get("detached"):
+                state["detached"] = False
+                deck.ui["attached"] = True
+                deck.toast("BACK ON YOUR ARM")
+                log("panel back on the %s arm" % cfg["anchor"])
+            else:
+                deck.toast("RAISE YOUR %s HAND" % cfg["anchor"].upper())
+            return
+        vr.place_panel()
+
     def reset_position():
         for k, v in settings.DEFAULT_POSITION.items():
             cfg[k] = v
             settings.save(cfg["cfg_path"], "panel", k, "%.2f" % v)
         deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
-        vr.place_panel()
+        if cfg["anchor"] != "world":
+            state["detached"] = False
+            deck.ui["attached"] = True
+        else:
+            vr.place_panel()
         deck.toast("POSITION RESET")
         log("panel position reset to the start values")
 
@@ -648,6 +668,7 @@ def main():
         elif key in ("down_m", "forward_m"):
             vr.place_panel()
         elif key == "anchor":
+            state["detached"] = False
             vr.set_width(cfg["width_m"])
             if val == "world":
                 vr.place_panel()
@@ -663,6 +684,13 @@ def main():
     deck.on_setting = on_setting
     mover = Mover(cfg)
     mover.on_moved = lambda: deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
+
+    def _detach():
+        if cfg["anchor"] != "world" and not state.get("detached"):
+            state["detached"] = True
+            deck.ui["attached"] = False
+            log("panel taken off the %s arm: it stays where you put it (RECENTER puts it back)" % cfg["anchor"])
+    mover.on_start = _detach
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
@@ -724,7 +752,7 @@ def main():
                 if what == "show":
                     state["user_shown"] = not state["user_shown"]
                 elif what == "recenter":
-                    vr.place_panel()
+                    recenter()
                 elif what == "reset":
                     reset_position()
                 elif what in ("dec", "inc"):
@@ -773,7 +801,8 @@ def main():
             vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
         # one window at a time: the panel steps aside while the SteamVR dashboard is open
         visible = state["user_shown"] and game_up() and (vr.dash_mode or not vr.dashboard_open())
-        if visible and not vr.dash_mode and cfg["anchor"] != "world" and not mover.on:
+        deck.ui["attached"] = cfg["anchor"] != "world" and not state.get("detached")
+        if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
             visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
         vr.show_panel(visible)
         vr.follow_dash()
@@ -793,7 +822,7 @@ def main():
                 draw()
             time.sleep(1 / 30)
             return True
-        if not vr.dash_mode and cfg["anchor"] == "world" and (mover.on or mover.try_pinch(vr)):
+        if not vr.dash_mode and (mover.on or mover.try_pinch(vr)):
             deck.reset_hands()
             deck.ui["moving"] = mover.update(vr, tips)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
@@ -804,7 +833,7 @@ def main():
             tips, main_hand = deck.choose(tips, vr)
             res, nearest = deck.step(tips, vr)
             if res == "recenter":
-                vr.place_panel()
+                recenter()
             elif isinstance(res, tuple) and res[0] == "grab" and res[1] in tips and not vr.dash_mode:
                 mover.start(res[1], "poke", tips[res[1]], vr)
                 deck.ui["moving"] = True

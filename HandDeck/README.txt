@@ -71,7 +71,8 @@ config.ini) and RESTART HANDDECK.
 PANEL ON YOUR ARM (like a smartwatch)
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
 the panel shows above the wrist, between your eyes and the hand, and the other hand presses it. Lower the
-hand or turn it away and the panel hides.
+hand or turn it away and the panel hides. Grab its handle and move it: it comes off the arm and stays where you
+put it. RECENTER (the headset key) puts it back on the arm.
 
 THEMES
 SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat
