@@ -78,6 +78,8 @@ SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, H
 
 RESTART / QUIT
 On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.
+SC-HANDDECK.bat first closes any older HandDeck that is still running (also one stuck in the background), and
+SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running.
 
 SETTINGS IN VR
 SET tab on the panel: opacity, size, tilt, height, distance, reset position, hold time, main hand, click

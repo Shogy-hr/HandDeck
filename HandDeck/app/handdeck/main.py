@@ -506,6 +506,14 @@ def main():
     args = ap.parse_args()
 
     no_quick_edit()
+    import threading
+    import traceback
+
+    def _hook(t, v, tb):
+        log("HandDeck stopped by an error:\n" + "".join(traceback.format_exception(t, v, tb)).rstrip())
+    sys.excepthook = _hook
+    threading.excepthook = lambda a: log("error in %s:\n%s" % (a.thread.name if a.thread else "a thread",
+                                         "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)).rstrip()))
     log("=== HandDeck start ===")
     cfg = load_cfg()
     log("main hand: %s%s" % (cfg["primary_hand"], "; started by SteamVR" if args.steamvr else ""))
@@ -808,8 +816,10 @@ def main():
                 if not frame():
                     break
                 errors = 0
-            except openvr.OpenVRError as e:
-                # one bad frame (SteamVR busy, headset asleep) must not close HandDeck
+            except Exception as e:
+                # one bad frame (SteamVR busy, headset asleep, a bug) must not close HandDeck
+                if not isinstance(e, openvr.OpenVRError) and errors in (0, 9):
+                    log("error, carrying on:\n" + traceback.format_exc().rstrip())
                 errors += 1
                 if errors in (1, 10) or errors % 100 == 0:
                     log("SteamVR error (%r), carrying on (%d)" % (e, errors))

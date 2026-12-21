@@ -176,6 +176,7 @@ class VR:
         self.tex_w = self.tex_h = None
         self._buf = None
         self.shown = True
+        self._last_down = {}
         self.pinch = {}
         self._dash_flip = 0
         self.log_devices()
@@ -523,6 +524,12 @@ class VR:
             if ev.eventType == openvr.VREvent_MouseMove:
                 out.append(("move", ev.data.mouse.x, h - ev.data.mouse.y))
             elif ev.eventType == openvr.VREvent_MouseButtonDown:
+                # one click can arrive as two button-downs (e.g. the Frame's side button): count it once
+                now = time.time()
+                last = self._last_down.get(handle, 0)
+                self._last_down[handle] = now
+                if now - last < 0.35:
+                    continue
                 out.append(("down", ev.data.mouse.x, h - ev.data.mouse.y))
             elif ev.eventType == openvr.VREvent_MouseButtonUp:
                 out.append(("up", ev.data.mouse.x, h - ev.data.mouse.y))

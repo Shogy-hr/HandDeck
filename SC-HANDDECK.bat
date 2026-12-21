@@ -71,11 +71,22 @@ if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "FrameHandTracking\driver\fht")
   Write-Host "  For bare hands, run SC-HANDDECK-SETUP.bat once." -ForegroundColor Yellow
 }
 
+# an older HandDeck still running (started by SteamVR, or stuck in the background): close it first,
+# so this one can take its place without restarting SteamVR or the game
+$old = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '*\app\handdeck\main.py*' })
+foreach ($p in $old) {
+  Write-Host "  Closing an older HandDeck that was still running (process $($p.ProcessId))" -ForegroundColor DarkGray
+  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+}
+if ($old.Count) { Start-Sleep 2 }
+
 # 2) run
 $args2 = @(); if ($env:HD_ARGS -match 'demo') { $args2 += "--demo" }
 Write-Host ""
 Write-Host "  HandDeck is starting. Put the headset on: the panel appears in front of you, below your view." -ForegroundColor Cyan
-Write-Host "  Press buttons by touching them with your index finger. Hold RECENTER to move the panel to where you look." -ForegroundColor Cyan
+Write-Host "  Press buttons with your index finger or the controller laser. Hold RECENTER to bring the panel in front of you." -ForegroundColor Cyan
+Write-Host "  Stuck? SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running." -ForegroundColor DarkGray
 Write-Host "  In the game: Options > Comms, FOIP, VR & Head Tracking > Game Telemetry = Yes, Game Telemetry Actions = Yes." -ForegroundColor Cyan
 Write-Host "  Close this window (or SteamVR) to stop. Log: HandDeck\HandDeck_log.txt" -ForegroundColor DarkGray
 Write-Host ""

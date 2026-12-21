@@ -356,7 +356,7 @@ def _render_set(d, img, ui):
 
 # --- SteamVR dashboard page -------------------------------------------------------------------------
 DW = 1024
-DH = 220 + 60 * sum(1 for it in settings.ITEMS if it[0] != "reset_pos")
+DH = 230 + 60 * sum(1 for it in settings.ITEMS if it[0] != "reset_pos")
 
 
 class DashLayout:
@@ -365,7 +365,7 @@ class DashLayout:
     def __init__(self):
         self.buttons = {"show": (40, 110, 340, 180), "recenter": (362, 110, 662, 180), "reset": (684, 110, 984, 180)}
         self.rows = []
-        y = 210
+        y = 220
         for it in settings.ITEMS:
             if it[0] == "reset_pos":
                 continue          # it has its own button at the top
@@ -400,6 +400,9 @@ def render_dash(values, shown, status, hover=None):
         hov = hover == (name, None)
         d.rounded_rectangle(b, radius=12, fill=ACCENT_DARK if hov else TAB, outline=GOLD if hov else EDGE, width=3)
         _center(d, b, text, font(26), GOLD if hov else INK)
+    note = ("The panel is out of the way while this dashboard is open: close the dashboard to see it."
+            if shown else "The panel is hidden. SHOW PANEL brings it back when you close the dashboard.")
+    _center(d, (40, 184, DW - 40, 206), note, font(18, False), DIM)
     for key, y, dec, inc in DASH.rows:
         it = settings.BY_KEY[key]
         d.line((40, y - 4, DW - 40, y - 4), fill=EMPTY, width=1)
