@@ -22,8 +22,10 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   (34 emotes). They switch by themselves with your seat and job.
 - In front of you, or on your **forearm** (raise the arm, press with the other hand).
 - **INFO page**: health, oxygen, shields, hull, fuel, HIT / PROX / MISL lights, quantum ETA, location and mission.
-- **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) puts any of the game's 190+ telemetry
-  actions on any key and makes a `layout.json` for the HandDeck folder (plus an empty **MY** page to fill).
+- **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) is a virtual HandDeck in the browser
+  (PC or phone): drag cards with any of the game's 190+ telemetry actions onto the keys, swap and move keys between
+  pages, share your layout as a link or suggest it in an issue, and download `layout.json` for the HandDeck folder
+  (plus an empty **MY** page to fill).
 - **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
 - **REC** button in the SteamVR dashboard bar: start / stop OBS recording (reads OBS's WebSocket settings itself).
 - RESTART / QUIT from VR: never restart SteamVR (or the game).
