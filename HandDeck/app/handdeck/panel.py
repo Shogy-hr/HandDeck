@@ -125,7 +125,7 @@ class Layout:
         self.tabs = {}
         x = PAD
         names = model.PAGE_ORDER + ["SET", "RECENTER"]
-        rw = 70                                   # RECENTER: a small key with an icon at the end of the row
+        rw = 62                                   # RECENTER: a small key with an icon at the end of the row
         tw = (W - 2 * PAD - rw - (len(names) - 1) * GAP) // (len(names) - 1)
         # grab handle: the middle of the header (hold it, or pinch it, to move the panel)
         self.handle = (W // 2 - 130, PAD - 4, W // 2 + 130, PAD + HEAD_H - 6)
@@ -238,7 +238,7 @@ def render(ui, frame, allowed, status):
             ic = icons.get("hmd_recenter", 40, ink_t)
             img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
         else:
-            _center(d, box, name, font(21), ink_t)
+            _center(d, box, name, font(19), ink_t)
         hold = ui.get("hold")
         if hold and hold[0] == ("tab", name):
             frac = max(0.0, min(1.0, hold[1]))
@@ -247,9 +247,21 @@ def render(ui, frame, allowed, status):
     if ui["page"] == "SET":
         _render_set(d, img, ui)
         return img
+    if ui["page"] == "INFO":
+        _render_info(d, img, frame)
+        return img
 
     # buttons
     page = model.PAGES[ui["page"]]
+    if ui["page"] == "MY" and not any(page):
+        c = LAYOUT.cells
+        box = (c[0][0], c[0][1], c[15][2], c[15][3])
+        d.rounded_rectangle(box, radius=16, outline=EDGE, width=2)
+        _center(d, (box[0], box[1] + 150, box[2], box[1] + 200), "YOUR OWN PAGE", font(34), GOLD)
+        _center(d, (box[0], box[1] + 210, box[2], box[1] + 245), "Build it in the HandDeck editor:", font(20), INK)
+        _center(d, (box[0], box[1] + 250, box[2], box[1] + 285), "shogy-hr.com/handdeck/editor", font(22), GOLD)
+        _center(d, (box[0], box[1] + 300, box[2], box[1] + 330), "and put layout.json in the HandDeck folder", font(18), DIM)
+        return img
     for i, box in enumerate(LAYOUT.cells):
         btn = page[i] if i < len(page) else None
         if btn is None:
@@ -402,3 +414,69 @@ def render_dash(values, shown, status, hover=None):
             d.rounded_rectangle(b, radius=10, fill=ACCENT_DARK if hov else TAB, outline=GOLD if hov else EDGE, width=2)
             _center(d, b, sign, font(34), GOLD if hov else INK)
     return img
+
+
+# --- INFO page ----------------------------------------------------------------------------------------
+LEVEL_COL = {"ok": (121, 224, 180, 255), "warn": (240, 200, 80, 255), "bad": (240, 80, 70, 255), "lit": (226, 207, 120, 255)}
+
+
+def _lvl_col(level):
+    if level.endswith("blink"):
+        level = level[:-5] if int(time.time() * 3) % 2 else "none"
+    return LEVEL_COL.get(level, DIM)
+
+
+def _tile(d, box, title, big, small, bar, level):
+    x0, y0, x1, y1 = box
+    col = _lvl_col(level)
+    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=col if level in ("bad", "badblink") else EDGE, width=3 if level.startswith("bad") else 2)
+    _center(d, (x0, y0 + 6, x1, y0 + 34), title, font(18), DIM)
+    _center(d, (x0, y0 + 32, x1, y0 + (y1 - y0) - (34 if small or bar is not None else 14)), big, font(30 if len(big) <= 6 else 22), col if level != "none" else INK)
+    if small:
+        _center(d, (x0, y1 - 32, x1, y1 - 10), small, font(16), DIM)
+    if bar is not None:
+        bx0, bx1, by = x0 + 14, x1 - 14, y1 - 18
+        d.rounded_rectangle((bx0, by, bx1, by + 8), radius=4, fill=EMPTY)
+        d.rounded_rectangle((bx0, by, bx0 + max(6, (bx1 - bx0) * bar), by + 8), radius=4, fill=col if level != "none" else DIM)
+
+
+def _light(d, box, title, level):
+    x0, y0, x1, y1 = box
+    col = _lvl_col(level)
+    lit = level not in ("none",) and col != DIM
+    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=EDGE, width=2)
+    inner = (x0 + 12, y0 + 12, x1 - 12, y1 - 12)
+    d.rounded_rectangle(inner, radius=12, outline=col if lit else EDGE, width=5 if lit else 2)
+    _center(d, inner, title, font(32), col if lit else DIM)
+
+
+def _render_info(d, img, frame):
+    t = model.info_view(frame)
+    c = LAYOUT.cells
+    for i, k in enumerate(("health", "oxygen", "breath", "rad")):
+        _tile(d, c[i], *t[k])
+    for i, k in enumerate(("hit", "prox", "misl")):
+        _light(d, c[4 + i], t[k][0], t[k][4])
+    _tile(d, c[7], *t["h2"])
+    for i, k in enumerate(("boost", "shields", "hull", "qt")):
+        _tile(d, c[8 + i], *t[k])
+    # bottom row: pilot / location / mission strip, like the Stream Deck + touch strip
+    x0, y0, x1, y1 = c[12][0], c[12][1], c[15][2], c[15][3]
+    d.rounded_rectangle((x0, y0, x1, y1), radius=14, fill=_c(*[int(c * 0.55) for c in BG[:3]]), outline=EDGE, width=2)
+    w = (x1 - x0) / 3
+    name, crime_txt, crime = t["pilot"]
+    sec = [(x0, "PILOT", name, crime_txt, LEVEL_COL["ok"] if crime == 0 else LEVEL_COL["bad"]),
+           (x0 + w, t["where"][0] or "LOCATION", t["where"][1], t["where"][2], DIM),
+           (x0 + 2 * w, t["mission"][0], t["mission"][1], t["mission"][2], DIM)]
+    for i, (sx, head, main, sub, sc) in enumerate(sec):
+        if i:
+            d.line((sx, y0 + 12, sx, y1 - 12), fill=EDGE, width=2)
+        d.text((sx + 14, y0 + 10), head[:24], font=font(15), fill=GOLD)
+        f = font(26 if len(main) <= 12 else 19)
+        while main and d.textlength(main, font=f) > w - 24:
+            main = main[:-1]
+        d.text((sx + 14, y0 + 34), main, font=f, fill=INK)
+        sf = font(16)
+        while sub and d.textlength(sub, font=sf) > w - 24:
+            sub = sub[:-1]
+        d.text((sx + 14, y1 - 32), sub, font=sf, fill=sc)

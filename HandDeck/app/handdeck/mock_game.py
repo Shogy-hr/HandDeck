@@ -125,8 +125,39 @@ class MockGame(api_pb2_grpc.GameTelemetryServiceServicer):
             f.weapons.settings.gimbals_locked = s["gimbal_locked"]
             f.actor.state.locomotion = T.ActorLocomotionState.Value("ACTOR_LOCOMOTION_STATE_SEATED")
             f.actor.state.crew_role = T.ActorCrewRole.Value("ACTOR_CREW_ROLE_PILOT")
+            # gauges for the INFO page
+            v.health = 0.97
+            v.shields.level = 0.82 if s["shld"] else 0.0
+            ins = v.flight.instruments
+            ins.hydrogen_fuel, ins.quantum_fuel = 0.64, 0.91
+            ins.boost.reserves, ins.boost.output = 0.75, 0.0
+            an = v.annunciators
+            A = T.VehicleAnnunciator.AnnunciatorState
+            an.hit = A.Value("ANNUNCIATOR_STATE_NOMINAL")
+            an.prox = A.Value("ANNUNCIATOR_STATE_MINOR_ON" if not s["gear"] == 3 else "ANNUNCIATOR_STATE_NOMINAL")
+            an.misl = A.Value("ANNUNCIATOR_STATE_NOMINAL")
+            if s["qt"] == "ALIGNING":
+                q = v.quantum_travel
+                q.destination.display_name = "ArcCorp Mining Area 141"
+                q.eta_seconds = 214.0
+                q.remaining_distance_m = 61.36e9
         else:
             f.actor.state.locomotion = T.ActorLocomotionState.Value("ACTOR_LOCOMOTION_STATE_ON_FOOT")
+        a = f.actor
+        a.vitals.health.current, a.vitals.health.max = 100.0, 100.0
+        a.vitals.oxygen.current, a.vitals.oxygen.max = 1.0, 1.0
+        a.environment.breathable_atmosphere = not s["seated"]
+        a.environment.ambient_radiation_rate = 0.0
+        a.state.player_name = "Demo Pilot"
+        a.state.crime_stat = 0
+        for n in ("Stanton", "ArcCorp", "Area18"):
+            a.state.location.hierarchy.add(display_name=n)
+        a.state.location.jurisdiction.display_name = "ArcCorp"
+        a.state.location.armistice_zone = not s["seated"]
+        c = a.state.tracked_contract.details
+        c.title, c.giver_name = "Missing Mining Team", "Recco Battaglia"
+        c.objectives_completed, c.objectives_total = 0, 1
+        c.current_objective.text = "Find the mining team"
         return f
 
     def TelemetryStream(self, request, context):

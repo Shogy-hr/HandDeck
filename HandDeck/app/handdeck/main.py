@@ -282,6 +282,8 @@ class Deck:
                 self.toast("POSITION LOCKED")
                 return "done"
             return "grab" if held else "hold"
+        if self.ui["page"] == "INFO" and kind == "btn":
+            return "done"               # display only
         if self.ui["page"] == "SET" and kind == "btn":
             act = panel.set_action(val, self.ui["set_page"])
             if act is None:
@@ -417,7 +419,10 @@ class Deck:
         ship = self.tele.frame.vehicle.state.name if self.tele.frame is not None and self.tele.frame.HasField("vehicle") else ""
         hold = (self.ui["hold"][0], round(self.ui["hold"][1], 1)) if self.ui["hold"] else None
         toast = self.ui["toast"] if time.time() < self.ui["toast_until"] else ""
-        return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status,
+        info = tuple(sorted((k, v if len(v) == 3 else (v[0], v[1], v[2], v[4], round(v[3] or 0, 2)))
+                            for k, v in model.info_view(self.tele.frame).items())) if self.ui["page"] == "INFO" else None
+        blink = int(time.time() * 3) % 2 if self.ui["page"] == "INFO" else 0
+        return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"])
 
@@ -517,6 +522,7 @@ def main():
                 "set Game Telemetry and Game Telemetry Actions to Yes")
     tele = Telemetry(cfg["address"], pas, log)
     deck = Deck(cfg, tele)
+    model.load_layout(os.path.join(HOME, "layout.json"), log)
     deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY if k in cfg}
     panel.apply_theme(cfg["theme"])
 

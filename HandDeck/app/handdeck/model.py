@@ -203,7 +203,9 @@ PAGES = {
     "SOCIAL3": _emote_page(2),
 }
 # the tabs along the top; WORK and SOCIAL open the page of that group you used last
-PAGE_ORDER = ["PILOT", "SHIP", "WORK", "FOOT", "SOCIAL"]
+PAGES["INFO"] = [None] * 16          # drawn as gauges and lights (display only, nothing to press)
+PAGES["MY"] = [None] * 16            # your own page: build it in the editor (shogy-hr.com/handdeck/editor/)
+PAGE_ORDER = ["PILOT", "SHIP", "WORK", "FOOT", "SOCIAL", "INFO", "MY"]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
 
@@ -219,7 +221,6 @@ def context_page(frame):
     """The page that fits where the player is (display only: it never sends anything to the game)."""
     if frame is None or not frame.HasField("actor") or not frame.actor.HasField("state"):
         return None
-    st = frame.actor.state
     loco = enum_text(frame, "actor.state.locomotion")
     if loco in ("ON_FOOT", "EVA"):
         return "FOOT"
@@ -273,3 +274,153 @@ def button_view(btn, frame, allowed):
         st = ON if q in ("ALIGNING", "TRAVELING") else (OFF if q in ("OFF", "IDLE", "COOLDOWN") else UNKNOWN)
         return st, sub, act, ok
     return None
+
+
+# --- INFO page: what StarDeck shows on its gauges (display only) ----------------------------------
+def _ratio(frame, path):
+    v = _get(frame, path) if frame is not None else None
+    return None if v is None else max(0.0, min(1.0, float(v)))
+
+
+def _gauge(frame, path):
+    g = _get(frame, path) if frame is not None else None
+    if g is None or not g.max:
+        return None
+    return float(g.current), max(0.0, min(1.0, g.current / g.max))
+
+
+def _dur(s):
+    s = int(round(s))
+    h, m, sec = s // 3600, s % 3600 // 60, s % 60
+    return "%d:%02d:%02d" % (h, m, sec) if h else "%d:%02d" % (m, sec)
+
+
+def _dist(m):
+    if m < 1000:
+        return "%d m" % m
+    for div, unit in ((1e9, "Gm"), (1e6, "Mm"), (1e3, "km")):
+        if m >= div:
+            return "%.2f %s" % (m / div, unit) if unit != "km" else "%.1f km" % (m / div)
+    return "%d m" % m
+
+
+def _level(frac, warn=0.5, bad=0.25):
+    if frac is None:
+        return "none"
+    return "bad" if frac <= bad else "warn" if frac <= warn else "ok"
+
+
+def info_view(frame):
+    """Every INFO tile as (title, big text, small text, bar 0..1 or None, level: ok/warn/bad/none/lit)."""
+    t = {}
+    h = _gauge(frame, "actor.vitals.health")
+    t["health"] = ("HEALTH", "%.1f" % h[0] if h else "--", "", h[1] if h else None, _level(h[1] if h else None))
+    o = _gauge(frame, "actor.vitals.oxygen")
+    t["oxygen"] = ("OXYGEN", "%d%%" % round(o[1] * 100) if o else "--", "", o[1] if o else None, _level(o[1] if o else None))
+    env = _get(frame, "actor.environment") if frame is not None else None
+    if env is not None:
+        t["breath"] = ("BREATH", "AIR OK" if env.breathable_atmosphere else "NO AIR", "", None,
+                       "ok" if env.breathable_atmosphere else "warn")
+        r = env.ambient_radiation_rate
+        t["rad"] = ("RAD", "%.3f" % r, "SAFE" if r < 0.05 else "RADIATION", None, "ok" if r < 0.05 else "bad")
+    else:
+        t["breath"] = ("BREATH", "--", "", None, "none")
+        t["rad"] = ("RAD", "--", "", None, "none")
+    for k, lab in (("hit", "HIT"), ("prox", "PROX"), ("misl", "MISL")):
+        n = enum_text(frame, "vehicle.state.annunciators." + k)
+        lvl = {"NOMINAL": "ok", "OFF": "none", "MINOR_ON": "warn", "MINOR_FLASHING": "warnblink",
+               "MAJOR_ON": "bad", "MAJOR_FLASHING": "badblink"}.get(n, "none")
+        t[k] = (lab, "", "", None, lvl)
+    f2 = _ratio(frame, "vehicle.state.flight.instruments.hydrogen_fuel")
+    t["h2"] = ("H2 FUEL", "%d%%" % round(f2 * 100) if f2 is not None else "--", "", f2, _level(f2, 0.5, 0.2))
+    b = _ratio(frame, "vehicle.state.flight.instruments.boost.reserves")
+    t["boost"] = ("BOOST", "%d%%" % round(b * 100) if b is not None else "--", "", b, _level(b, 0.3, 0.1))
+    sh = _ratio(frame, "vehicle.state.shields.level")
+    t["shields"] = ("SHIELDS", "%d%%" % round(sh * 100) if sh is not None else "--", "", sh, _level(sh))
+    hu = _ratio(frame, "vehicle.state.health")
+    t["hull"] = ("HULL", "%d%%" % round(hu * 100) if hu is not None else "--", "", hu, _level(hu))
+    q = enum_text(frame, "vehicle.state.quantum_travel.state")
+    qt = _get(frame, "vehicle.state.quantum_travel") if frame is not None else None
+    if qt is not None and qt.HasField("eta_seconds"):
+        small = _dist(qt.remaining_distance_m) if qt.HasField("remaining_distance_m") else ""
+        t["qt"] = ({"ALIGNING": "ALIGNING", "TRAVELING": "TRAVELING"}.get(q, "QUANTUM"), _dur(qt.eta_seconds), small, None, "lit")
+    else:
+        t["qt"] = ("QUANTUM", {"IDLE": "READY", "OFF": "OFF", "COOLDOWN": "COOLDOWN"}.get(q, "--"), "", None,
+                   "ok" if q == "IDLE" else "none")
+    st = _get(frame, "actor.state") if frame is not None else None
+    if st is not None:
+        crime = st.crime_stat
+        t["pilot"] = (st.player_name or "--", "CLEAN" if crime == 0 else "CRIMESTAT %d" % crime, crime)
+        names = [n.display_name for n in st.location.hierarchy if n.display_name] if st.HasField("location") else []
+        jur = st.location.jurisdiction.display_name if st.HasField("location") and st.location.HasField("jurisdiction") else ""
+        arm = st.HasField("location") and st.location.armistice_zone
+        t["where"] = (" / ".join(names[:-1])[:28], (names[-1] if names else "--")[:20],
+                      ("ARMISTICE" if arm else (jur.upper() if jur else "")))
+        if st.HasField("tracked_contract") and st.tracked_contract.HasField("details"):
+            d = st.tracked_contract.details
+            obj = d.current_objective.text if d.HasField("current_objective") else ""
+            t["mission"] = (d.giver_name.upper()[:24], d.title[:30], "%d/%d  %s" % (d.objectives_completed, d.objectives_total, obj[:26]))
+        else:
+            t["mission"] = ("MISSION", "NO CONTRACT", "")
+    else:
+        t["pilot"], t["where"], t["mission"] = ("--", "", 0), ("", "--", ""), ("MISSION", "--", "")
+    return t
+
+
+# --- your own layout (layout.json from the editor) -----------------------------------------------
+EDITABLE = ("PILOT", "SHIP", "MINE", "SALV", "SCAN", "FOOT", "SOCIAL1", "SOCIAL2", "SOCIAL3", "MY")
+
+
+def key_to_json(btn):
+    if btn is None:
+        return None
+    out = {k: v for k, v in btn.items() if v not in (None, False)}
+    return out
+
+
+def _key_from_json(k):
+    """One key from layout.json, checked: anything unknown becomes an empty slot."""
+    if not isinstance(k, dict):
+        return None
+    kind = k.get("kind")
+    label = str(k.get("label", "")).upper()[:12]
+    icon = k.get("icon") if isinstance(k.get("icon"), str) else None
+    if kind == "trigger" and isinstance(k.get("action"), str) and k["action"]:
+        b = trigger(label or k["action"][:12].upper(), k["action"], hold=bool(k.get("hold")))
+        ms = k.get("hold_ms")
+        if isinstance(ms, (int, float)) and 50 <= ms <= 5000:
+            b["hold_ms"] = int(ms)
+    elif kind == "toggle" and k.get("field") in F:
+        b = toggle(label or k["field"].upper(), k["field"])
+    elif kind in ("master_mode", "quantum"):
+        b = special(label or ("NAV / SCM" if kind == "master_mode" else "QUANTUM"), kind)
+    elif kind == "goto" and k.get("target") in PAGES and k.get("target") not in ("INFO",):
+        b = goto(label or k["target"], k["target"])
+    else:
+        return None
+    if icon:
+        b["icon"] = icon
+    return b
+
+
+def load_layout(path, log):
+    """Replaces the pages named in layout.json (made with the HandDeck editor). Returns how many pages."""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError) as e:
+        log("layout.json could not be read (%r); using the built-in pages" % e)
+        return 0
+    pages = data.get("pages", {}) if isinstance(data, dict) else {}
+    n = 0
+    for name, keys in pages.items():
+        if name not in EDITABLE or not isinstance(keys, list):
+            continue
+        keys = (keys + [None] * 16)[:16]
+        PAGES[name] = [_key_from_json(k) for k in keys]
+        n += 1
+    log("layout.json: %d page(s) of your own" % n)
+    return n

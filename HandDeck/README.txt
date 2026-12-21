@@ -54,9 +54,19 @@ your hands are tracked; pick it up and switch it on when you need it. Whether a 
 off is up to its driver.
 
 PAGES
-PILOT, SHIP, WORK (MINE / SALVAGE / SCAN), FOOT and SOCIAL (34 emotes). They switch by themselves with your seat
+PILOT, SHIP, WORK (MINE / SALVAGE / SCAN), FOOT, SOCIAL (34 emotes), INFO and MY (your own). They switch by themselves with your seat
 and job (pilot, crew, mining, salvage, scanning, on foot), like CIG's StarDeck. The headset key next to SET is
 RECENTER (hold it).
+
+INFO PAGE
+Gauges and lights like StarDeck on a Stream Deck +: health, oxygen, breath, radiation, HIT / PROX / MISL,
+hydrogen fuel, boost, shields, hull, quantum (ETA and distance), your name and CrimeStat, location and mission.
+Display only: nothing on it sends anything to the game.
+
+YOUR OWN KEYS
+https://shogy-hr.com/handdeck/editor/ - put any of the game's telemetry actions on any key (label, icon,
+hold to confirm), or fill the empty MY page. Download layout.json, put it in this HandDeck folder (next to
+config.ini) and RESTART HANDDECK.
 
 PANEL ON YOUR FOREARM
 SET > PANEL ON: LEFT ARM or RIGHT ARM. The panel follows that arm and shows when you raise it in front of you;

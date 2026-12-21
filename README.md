@@ -21,6 +21,9 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - Pages like CIG's StarDeck: **PILOT**, **SHIP**, **WORK** (mining, salvage, scanning), **FOOT** and **SOCIAL**
   (34 emotes). They switch by themselves with your seat and job.
 - In front of you, or on your **forearm** (raise the arm, press with the other hand).
+- **INFO page**: health, oxygen, shields, hull, fuel, HIT / PROX / MISL lights, quantum ETA, location and mission.
+- **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) puts any of the game's 190+ telemetry
+  actions on any key and makes a `layout.json` for the HandDeck folder (plus an empty **MY** page to fill).
 - **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
 - RESTART / QUIT from VR: never restart SteamVR (or the game).
 - Switches show the real state of your ship (gear up/down, lights on/off), read from the game.

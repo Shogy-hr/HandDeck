@@ -507,7 +507,9 @@ DRAW.update({
 
 
 def key_for(btn):
-    """Which icon a button uses: its field, action, page or special kind."""
+    """Which icon a button uses: one chosen in the editor, else its field, action, page or special kind."""
+    if btn.get("icon") in DRAW:
+        return btn["icon"]
     if btn.get("kind") == "goto":
         return "goto_" + btn["target"].rstrip("123").lower()
     a = btn.get("action") or ""
