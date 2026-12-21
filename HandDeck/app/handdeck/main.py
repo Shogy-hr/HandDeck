@@ -473,7 +473,9 @@ class Deck:
                     tuple((values.text(b["field"], values.raw(fr, b["field"])), values.level(b["field"], values.raw(fr, b["field"])))
                           if b and b["kind"] in ("gauge", "annunciator") and b["field"] != "qt" else None for b in page),
                     tuple(sorted((str(k), v) for k, v in self.ui.get("views", {}).items())))
-        blink = int(time.time() * 3) % 2 if disp else 0
+        # redraw for blinking only while a warning light really flashes
+        flashing = bool(info) and any(x and str(x[1]).endswith("blink") for x in info[2])
+        blink = int(time.time() * 3) % 2 if flashing else 0
         st = self.tele.status
         if st not in ("streaming", "demo") and self.ui["page"] != "SET":
             blink = int(time.time() * 8)                       # the stand-by animation
@@ -926,6 +928,7 @@ def main():
         if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
             visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
         vr.show_panel(visible)
+        vr.flip()
         vr.follow_dash()
         if vr.dash_mode and vr.panel_m is None:
             visible = False          # window closed: nothing to press with a finger

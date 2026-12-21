@@ -90,7 +90,7 @@ class VR:
             self._close()          # so the next try can start OpenVR again, without restarting SteamVR
             raise
 
-    KEYS = ("shogy.handdeck.panel", "shogy.handdeck.dash", "shogy.handdeck.tip")
+    KEYS = ("shogy.handdeck.panel", "shogy.handdeck.panel2", "shogy.handdeck.dash", "shogy.handdeck.tip")
 
     @staticmethod
     def _close():
@@ -142,24 +142,34 @@ class VR:
             except openvr.error_code.OverlayError_KeyInUse:
                 raise AlreadyRunning()
             self.panel = self.dash
+            self.back = None
         else:
+            # two panels in turn: a new picture loads into the hidden one, which then takes the place of the one on
+            # show. SteamVR shows nothing for a moment while it loads a picture, so one panel alone flickers.
             try:
                 self.panel = self.ov.createOverlay("shogy.handdeck.panel", "HandDeck")
+                self.back = self.ov.createOverlay("shogy.handdeck.panel2", "HandDeck")
             except openvr.error_code.OverlayError_KeyInUse:
                 raise AlreadyRunning()
-            self.ov.setOverlayWidthInMeters(self.panel, self.width_m())
-            # the controller laser (or the Frame's side button) works on the panel too, even with the dashboard closed
-            try:
-                self.ov.setOverlayInputMethod(self.panel, openvr.VROverlayInputMethod_Mouse)
-                sc = openvr.HmdVector2_t()
-                sc.v[0], sc.v[1] = cfg["panel_size"]
-                self.ov.setOverlayMouseScale(self.panel, sc)
-                self.ov.setOverlayFlag(self.panel, openvr.VROverlayFlags_MakeOverlaysInteractiveIfVisible, True)
+            laser = True
+            for h in (self.panel, self.back):
+                self.ov.setOverlayWidthInMeters(h, self.width_m())
+                # the controller laser (or the Frame's side button) works on the panel too, even with the dashboard closed
+                try:
+                    self.ov.setOverlayInputMethod(h, openvr.VROverlayInputMethod_Mouse)
+                    sc = openvr.HmdVector2_t()
+                    sc.v[0], sc.v[1] = cfg["panel_size"]
+                    self.ov.setOverlayMouseScale(h, sc)
+                    self.ov.setOverlayFlag(h, openvr.VROverlayFlags_MakeOverlaysInteractiveIfVisible, True)
+                except Exception as e:
+                    laser = False
+                    self.log("no laser input on the panel (%r); fingers still work" % e)
+            if laser:
                 self.log("laser input on the panel: ready")
-            except Exception as e:
-                self.log("no laser input on the panel (%r); fingers still work" % e)
+        self._swap_at, self._queued = 0.0, None
         self.set_alpha(cfg["opacity"])
-        self.ov.setOverlaySortOrder(self.panel, 10)
+        for h in self._panels():
+            self.ov.setOverlaySortOrder(h, 10)
         self.dot = self.ov.createOverlay("shogy.handdeck.tip", "HandDeck fingertip")
         self.ov.setOverlayWidthInMeters(self.dot, 0.012)
         self.ov.setOverlaySortOrder(self.dot, 11)
@@ -475,16 +485,40 @@ class VR:
         if self.panel_m is not None and not self.dash_mode:
             self._set_panel(self.panel_m[:, 3].copy(), self.panel_m[:, 0].copy())
 
+    def _panels(self):
+        return [h for h in (self.panel, getattr(self, "back", None)) if h is not None]
+
     def set_alpha(self, a):
         try:
-            self.ov.setOverlayAlpha(self.panel, float(a))
+            for h in self._panels():
+                self.ov.setOverlayAlpha(h, float(a))
         except openvr.OpenVRError:
             pass
 
     def set_width(self, w):
         self.cfg["width_m"] = w
         if not self.dash_mode:
-            self.ov.setOverlayWidthInMeters(self.panel, self.width_m())
+            for h in self._panels():
+                self.ov.setOverlayWidthInMeters(h, self.width_m())
+
+    def flip(self):
+        """Once the hidden panel has its new picture: it shows where the panel is, and the old one hides."""
+        if self.back is None or not self._swap_at or time.time() < self._swap_at:
+            return
+        front, back = self.panel, self.back
+        try:
+            if self.panel_m is not None:
+                self.ov.setOverlayTransformAbsolute(back, openvr.TrackingUniverseStanding, np_to_m34(self.panel_m))
+            if self.shown:
+                self.ov.showOverlay(back)          # the new one first, so there is never a moment without a panel
+            self.ov.hideOverlay(front)
+        except openvr.OpenVRError:
+            pass
+        self.panel, self.back = back, front
+        self._swap_at = 0.0
+        if self._queued is not None:
+            img, self._queued = self._queued, None
+            self.upload_panel(img)
 
     def show_panel(self, on):
         if self.dash_mode or on == self.shown:
@@ -575,7 +609,10 @@ class VR:
         """Laser events on the panel (own-panel mode)."""
         if self.dash_mode:
             return []
-        return self._events(self.panel, self.cfg["panel_size"][1])
+        out = self._events(self.panel, self.cfg["panel_size"][1])
+        if self.back is not None:
+            out += self._events(self.back, self.cfg["panel_size"][1])
+        return out
 
     def dashboard_open(self):
         try:
@@ -633,8 +670,17 @@ class VR:
                     self._buf = (ctypes.c_ubyte * len(raw))()
                 ctypes.memmove(self._buf, raw, len(raw))
                 self.ov.setOverlayRaw(self.panel, self._buf, w, h, 4)
-            else:
+            elif self.back is not None:
+                if self._swap_at:                 # the hidden panel is still loading: show this picture after it
+                    self._queued = img
+                    return True
                 self._flip = 1 - getattr(self, "_flip", 0)      # two files in turn, so SteamVR never reads a half-written one
+                path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "panel_%d.png" % self._flip))
+                img.save(path, compress_level=1)
+                self.ov.setOverlayFromFile(self.back, path)
+                self._swap_at = time.time() + 0.15
+            else:
+                self._flip = 1 - getattr(self, "_flip", 0)
                 path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "panel_%d.png" % self._flip))
                 img.save(path, compress_level=1)
                 self.ov.setOverlayFromFile(self.panel, path)
@@ -892,12 +938,14 @@ class VR:
         try:
             sc = openvr.HmdVector2_t()
             sc.v[0], sc.v[1] = w, h
-            self.ov.setOverlayMouseScale(self.panel, sc)
+            for p in self._panels():
+                self.ov.setOverlayMouseScale(p, sc)
             if self.dash_mode:
                 self.mouse = (w, h)
             else:
                 self.tex_w = w
-                self.ov.setOverlayWidthInMeters(self.panel, self.width_m())
+                for p in self._panels():
+                    self.ov.setOverlayWidthInMeters(p, self.width_m())
         except Exception as e:
             self.log("panel size change: %r" % e)
 
@@ -969,7 +1017,8 @@ class VR:
 
     def shutdown(self):
         try:
-            self.ov.destroyOverlay(self.panel)
+            for h in self._panels():
+                self.ov.destroyOverlay(h)
             self.ov.destroyOverlay(self.dot)
         except Exception:
             pass
