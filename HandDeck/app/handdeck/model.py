@@ -159,9 +159,11 @@ _EMOTES = [("WAVE", "emote_wave"), ("SALUTE", "emote_salute"), ("GREET", "emote_
 
 
 def _emote_page(n):
-    part = _EMOTES[n * 15:(n + 1) * 15]
-    keys = [trigger(lab, act) for lab, act in part] + [None] * (15 - len(part))
-    return keys + [goto("MORE", "SOCIAL%d" % ((n + 1) % 3 + 1))]
+    """12 emotes, then < BACK, which page of how many, NEXT > (three pages, round and round)."""
+    part = _EMOTES[n * 12:(n + 1) * 12]
+    keys = [trigger(lab, act) for lab, act in part] + [None] * (12 - len(part))
+    info = {"kind": "pageinfo", "label": "SOCIAL %d / 3" % (n + 1)}
+    return keys + [goto("< BACK", "SOCIAL%d" % ((n - 1) % 3 + 1)), info, info, goto("NEXT >", "SOCIAL%d" % ((n + 1) % 3 + 1))]
 
 
 PAGES = {
@@ -256,6 +258,8 @@ def button_view(btn, frame, allowed):
         return st, sub, act, ok
     if kind == "goto":
         return "trigger", "", None, True
+    if kind == "pageinfo":
+        return "trigger", "", None, False
     if kind == "trigger":
         act = btn["action"]
         ok = allowed is None or act in allowed
@@ -396,6 +400,8 @@ def _key_from_json(k):
         b = special(label or ("NAV / SCM" if kind == "master_mode" else "QUANTUM"), kind)
     elif kind == "goto" and k.get("target") in PAGES and k.get("target") not in ("INFO",):
         b = goto(label or k["target"], k["target"])
+    elif kind == "pageinfo":
+        b = {"kind": "pageinfo", "label": label}
     else:
         return None
     if icon:

@@ -267,6 +267,15 @@ def render(ui, frame, allowed, status):
         if btn is None:
             d.rounded_rectangle(box, radius=14, outline=EMPTY, width=1)
             continue
+        if btn["kind"] == "pageinfo":            # which page of how many, across two keys
+            if i > 0 and page[i - 1] is btn:
+                continue
+            x0, y0, _x1, _y1 = box
+            if i + 1 < len(page) and page[i + 1] is btn:
+                box = (x0, y0, LAYOUT.cells[i + 1][2], LAYOUT.cells[i + 1][3])
+            d.rounded_rectangle(box, radius=14, outline=EDGE, width=1)
+            _center(d, box, btn["label"], font(24), DIM)
+            continue
         state, sub, _act, ok = model.button_view(btn, frame, allowed)
         if btn["kind"] == "goto" and btn["target"] == ui["page"]:
             state = model.ON                       # the page you are on
@@ -284,6 +293,9 @@ def render(ui, frame, allowed, status):
             frac = max(0.0, min(1.0, hold[1]))
             d.rounded_rectangle((x0 + 4, y1 - 14, x0 + 4 + (x1 - x0 - 8) * frac, y1 - 6), radius=4, fill=HOLD_RED)
         ink = PRESS_INK if prs else (INK if ok else DIM)
+        if btn["kind"] == "goto" and btn["label"] in ("< BACK", "NEXT >"):
+            _center(d, box, btn["label"], font(24), ink)
+            continue
         big = (btn.get("action") or "").startswith("emote_")       # emotes: the picture is the point
         isz = 58 if big else 38
         ic = icons.get(icons.key_for(btn), isz, ink)

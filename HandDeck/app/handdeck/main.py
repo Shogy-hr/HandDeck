@@ -296,8 +296,15 @@ class Deck:
         if kind == "tab":
             if val == "RECENTER":
                 return "recenter" if held else "hold"
-            # WORK and SOCIAL open the page of that group you used last
-            self.ui["page"] = self.last.get(val, model.GROUPS[val][0]) if val in model.GROUPS else val
+            # WORK and SOCIAL open the page of that group you used last; tapping the tab you are on (or tapping it
+            # twice) goes back to its first page
+            if val in model.GROUPS:
+                first = model.GROUPS[val][0]
+                again = model.tab_of(self.ui["page"]) == val
+                self.ui["page"] = first if again else self.last.get(val, first)
+                self.last[val] = self.ui["page"]
+            else:
+                self.ui["page"] = val
             return "done"
         page = model.PAGES[self.ui["page"]]
         btn = page[val] if val < len(page) else None
@@ -305,6 +312,8 @@ class Deck:
         if not view:
             return "done"
         _st, _sub, act, ok = view
+        if btn["kind"] == "pageinfo":
+            return "done"
         if btn["kind"] == "goto":
             self.ui["page"] = btn["target"]
             self.last[model.tab_of(btn["target"])] = btn["target"]
