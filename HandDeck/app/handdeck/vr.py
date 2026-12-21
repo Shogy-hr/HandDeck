@@ -263,15 +263,21 @@ class VR:
         return h[:, 3], fwd, np.cross(fwd, up), up
 
     def follow_dash(self):
-        """Version A: where SteamVR shows HandDeck's window (dashboard or "Float in World"), for finger presses.
-        None while the window is not visible."""
+        """Version A: where SteamVR shows HandDeck's window (dashboard tab, or pinned with "Float in World"),
+        for finger presses. Logs what SteamVR tells about the window, to learn how a pinned window behaves."""
         if not self.dash_mode:
             return
+        now = time.time()
+        if now - getattr(self, "_dash_t", 0) < 0.05:
+            return
+        self._dash_t = now
         try:
-            if not self.ov.isOverlayVisible(self.dash):
-                self.panel_m = None
-                self._note_dash("not visible (open the dashboard, or use Float in World)")
-                return
+            vis = bool(self.ov.isOverlayVisible(self.dash))
+        except openvr.OpenVRError:
+            vis = False
+        dash_open = self.dashboard_open()
+        m, width, why = None, None, ""
+        try:
             w, h = self.mouse
             pts = {}
             for name, (x, y) in (("c", (w / 2, h / 2)), ("r", (w, h / 2)), ("t", (w / 2, h))):
@@ -280,27 +286,38 @@ class VR:
                 pts[name] = m34_to_np(self.ov.getTransformForOverlayCoordinates(self.dash, openvr.TrackingUniverseStanding, v))[:, 3]
             xr, yt = pts["r"] - pts["c"], pts["t"] - pts["c"]
             half_w = float(np.linalg.norm(xr))
-            if half_w < 0.01 or np.linalg.norm(yt) < 0.01:
-                self.panel_m = None
-                self._note_dash("SteamVR gives no position for the window")
-                return
-            x = xr / half_w
-            y = yt - x * (yt @ x)
-            y /= np.linalg.norm(y)
-            m = np.zeros((3, 4))
-            m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, np.cross(x, y), pts["c"]
-            self.panel_m, self.dash_width = m, 2 * half_w
-            try:
-                kind = int(self.ov.getOverlayTransformType(self.dash))
-            except Exception:
-                kind = -1
-            hd = self.hmd_m()
-            dist = float(np.linalg.norm(pts["c"] - hd[:, 3])) if hd is not None else -1
-            self._note_dash("visible, %.0f cm wide, about %.0f cm from your head (transform type %d)" % (
-                self.dash_width * 100, dist * 100, kind), key="visible %d %d" % (kind, round(self.dash_width * 20)))
+            if half_w >= 0.01 and np.linalg.norm(yt) >= 0.01:
+                x = xr / half_w
+                y = yt - x * (yt @ x)
+                y /= np.linalg.norm(y)
+                m = np.zeros((3, 4))
+                m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, np.cross(x, y), pts["c"]
+                width = 2 * half_w
+            else:
+                why = "zero size"
         except openvr.OpenVRError as e:
-            self.panel_m = None
-            self._note_dash("position not available (%r)" % e)
+            why = repr(e)
+        try:
+            kind = int(self.ov.getOverlayTransformType(self.dash))
+        except Exception:
+            kind = -1
+        # finger presses: while SteamVR shows the window, or when it gives a position with the dashboard closed
+        # (what a window pinned with Float in World should do; config [panel] finger_when_pinned)
+        use = m is not None and (vis or (not dash_open and self.cfg.get("finger_when_pinned", True)))
+        self.panel_m = m if use else None
+        self.dash_width = width if use else None
+        hd = self.hmd_m()
+        if m is not None:
+            c = m[:, 3]
+            dist = float(np.linalg.norm(c - hd[:, 3])) if hd is not None else -1
+            where = "%.0f cm wide, %.0f cm from your head, at (%.2f, %.2f, %.2f)" % (width * 100, dist * 100, c[0], c[1], c[2])
+            key = (vis, dash_open, kind, tuple(np.round(c / 0.05).astype(int)), round(width * 20))
+        else:
+            where, key = "no position (%s)" % why, (vis, dash_open, kind, why)
+        if key != self._dash_note and now - getattr(self, "_dash_logged", 0) > 0.5:
+            self._dash_note, self._dash_logged = key, now
+            self.log("HandDeck window: visible=%s, dashboard open=%s, transform type %d, %s, finger presses %s" % (
+                vis, dash_open, kind, where, "on" if use else "off"))
 
     def _note_dash(self, what, key=None):
         key = key or what

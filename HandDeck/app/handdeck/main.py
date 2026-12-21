@@ -54,9 +54,12 @@ upload = file
 opacity = 1.0
 ; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
 locked = 0
+; steamvr = the panel is HandDeck's tab in the SteamVR dashboard: pin it with Float in World
 ; handdeck = HandDeck's own panel in front of you (hidden while the SteamVR dashboard is open)
-; steamvr = test: the panel only as HandDeck's tab in the SteamVR dashboard. Restart HandDeck after changing it.
-window = handdeck
+; Restart HandDeck after changing it.
+window = steamvr
+; 1 = finger presses on the window pinned with Float in World (test)
+finger_when_pinned = 1
 
 [touch]
 ; the fingertip counts as pressing this close to the panel (mm); it must come back this far to let go
@@ -179,7 +182,8 @@ def load_cfg():
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
-        "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
+        "window": "handdeck" if g("panel", "window").lower() == "handdeck" else "steamvr",
+        "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),
         "panel_size": (panel.W, panel.H), "ctl_off_s": None,
         "autostart": g("app", "autostart") in ("1", "yes", "true"),
         "home": HOME, "cfg_path": path,
@@ -584,6 +588,9 @@ def main():
     def laser(events):
         """The controller laser (or the Frame's side button) on the panel."""
         for kind, x, y in events:
+            if kind == "down":
+                log("laser click at (%d, %d)%s" % (x, y, "; window pinned or in dashboard: %s" % (
+                    "dashboard open" if vr.dashboard_open() else "dashboard closed") if vr.dash_mode else ""))
             hit = panel.LAYOUT.hit(x, y) if kind != "leave" else None
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
@@ -673,7 +680,7 @@ def main():
                 return True
             vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
         # one window at a time: the panel steps aside while the SteamVR dashboard is open
-        visible = state["user_shown"] and game_up() and not vr.dashboard_open()
+        visible = state["user_shown"] and game_up() and (vr.dash_mode or not vr.dashboard_open())
         vr.show_panel(visible)
         vr.follow_dash()
         if vr.dash_mode and vr.panel_m is None:
