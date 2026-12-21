@@ -124,6 +124,7 @@ class VR:
                 self.skel[side] = self.inp.getActionHandle("/actions/handdeck/in/skel_" + side)
             self.sets = (openvr.VRActiveActionSet_t * 1)()
             self.sets[0].ulActionSet = self.aset
+            self._global_input()
             self.log("skeletal input ready")
         except Exception as e:
             self.log("skeletal input not available: %r" % e)
@@ -204,6 +205,23 @@ class VR:
         self._dash_flip = 0
         self.log_devices()
         self._make_dashboard()
+
+    def _global_input(self):
+        """Finger data also while Star Citizen has the input focus. SteamVR gives an overlay app's actions to it
+        only while it has focus, unless its action set has a global priority (SteamVR's "globalActionSetPriority"
+        setting allows that). Without it the fingers drop out the moment the game is in front: only the hand's
+        pose is left. The skeleton is only read, so the game keeps all of its own input."""
+        try:
+            openvr.VRSettings().setBool(openvr.k_pch_SteamVR_Section, openvr.k_pch_SteamVR_AllowGlobalActionSetPriority, True)
+        except Exception as e:
+            self.log("global input priority: SteamVR setting not changed (%r)" % e)
+        self.sets[0].nPriority = openvr.k_nActionSetOverlayGlobalPriorityMin
+        try:
+            self.inp.updateActionState(self.sets)
+            self.log("finger data also while the game has focus (global input priority)")
+        except Exception as e:
+            self.sets[0].nPriority = 0
+            self.log("global input priority refused (%r): finger data only while HandDeck has focus" % e)
 
     def _manifest(self, action_manifest):
         """HandDeck's SteamVR app entry. SteamVR starts it with pythonw.exe (no window) when START WITH STEAMVR is on."""
@@ -836,6 +854,18 @@ class VR:
                     skel[side] = (info.trackedDeviceIndex, tip, thumb)
                 except Exception:
                     continue
+        # how often finger data comes in (logged every 30 s while hands are seen)
+        st = getattr(self, "_fstats", None) or {"t": now, "left": [0, 0], "right": [0, 0]}
+        self._fstats = st
+        for side in ("left", "right"):
+            if hands.get(side) is not None:
+                st[side][1] += 1
+                st[side][0] += side in skel
+        if now - st["t"] > 30:
+            parts = ["%s %d%%" % (sd, round(100.0 * st[sd][0] / st[sd][1])) for sd in ("left", "right") if st[sd][1]]
+            if parts:
+                self.log("finger data in the last 30 s: " + ", ".join(parts))
+            self._fstats = {"t": now, "left": [0, 0], "right": [0, 0]}
         out = {}
         self.pinch = {}
         for side, (dev, tip_l, thumb_l) in skel.items():
