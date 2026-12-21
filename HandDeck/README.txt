@@ -1,0 +1,63 @@
+HandDeck - Star Citizen finger panel for SteamVR (ShoGy-HR)
+=========================================================
+
+Unofficial fan project. Not made, endorsed or supported by Cloud Imperium Games or Roberts Space Industries.
+Free and non-commercial. Version 0.1 (beta).
+
+WHAT IT DOES
+A panel of buttons floats in your cockpit in VR. Touch a button with your index finger (Steam Frame hand
+tracking, or finger tracking on the controllers) and HandDeck sends that action to Star Citizen: landing gear,
+lights, VTOL, decoupled, cruise, power, quantum drive, NAV/SCM, doors, ATC, ping, hail and more.
+Switches show the real state of the ship (gear up/down, lights on/off ...). The page changes by itself:
+PILOT when you sit in the pilot seat, SHIP in a crew/gunner seat, FOOT when you walk. Red-edged buttons
+(eject, exit seat) and RECENTER must be held for 1.5 s.
+
+HOW IT TALKS TO THE GAME
+Only through the game's official telemetry interface on your own PC (127.0.0.1:2942), the same one CIG's
+StarDeck uses. In the game: Options > Comms, FOIP, VR & Head Tracking > Game Telemetry = Yes and
+Game Telemetry Actions = Yes. HandDeck reads the telemetry passphrase from your game profile (or from
+config.ini). It never presses anything by itself: an action is sent only when you touch a button.
+Combat actions are not available through the interface; fly and fight with your HOTAS as usual.
+
+DATA
+Telemetry stays on your PC. HandDeck sends nothing to the internet (the first start downloads Python from
+python.org). It writes a log, HandDeck_log.txt, in this folder.
+
+HAND TRACKING (bare hands)
+Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
+(free, MIT, github.com/Minty245/UmeFrame - an independent community project by Minty and Lumince) on the Frame
+and this PC with UmeFrame's own installer. Before it: on the Frame, Settings > System > Enable Developer Mode,
+and Settings > Developer > Set User Password. Without it, HandDeck works with the Frame controllers'
+finger tracking (point your index finger off the controller).
+A hand seen by hand tracking always wins over a controller lying on the desk.
+
+MAIN HAND
+The right hand is the main hand: when it is at the panel, only it presses (gold fingertip dot). The left hand
+presses when the right one is away from the panel (fainter blue dot). Change it in config.ini, [hands]
+primary_hand = right / left / both.
+
+START
+Start SteamVR, then double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
+
+SETTINGS IN VR
+SET tab on the panel: opacity, size, tilt, hold time, main hand, click sound, lock position, start with SteamVR.
+The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer), with SHOW/HIDE PANEL and
+RECENTER PANEL. Every change is saved in config.ini straight away.
+
+MOVING THE PANEL
+Grab the dotted handle at the top of the panel: pinch it (thumb and index together) and move your hand, then
+open your fingers to put it down. Or hold the handle with a fingertip until the bar fills, move, and keep your
+finger still for a second to put it down. The new place is saved. RECENTER puts the panel in front of you again.
+
+START WITH STEAMVR
+Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is
+still HandDeck_log.txt) and the panel shows only while Star Citizen is running.
+Settings (panel position, size, press depth, main hand): HandDeck\config.ini, created on the first start.
+Clicking into the black HandDeck window no longer pauses it.
+
+LIMITS (preview)
+Hand tracking quality depends on the headset and the light. The panel is drawn on top of the game.
+Pages: pilot, ship, on foot. Copilot/turret/FPS/mining pages come later.
+
+Support and privacy questions: https://github.com/Shogy-hr/HandDeck/issues (ShoGy-HR, https://shogy-hr.com/handdeck/)
+Uses CIG's telemetry protocol definitions under the Star Citizen Developer Terms and Licence.

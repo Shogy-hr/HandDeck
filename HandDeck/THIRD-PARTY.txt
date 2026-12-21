@@ -1,0 +1,15 @@
+HandDeck bundles these packages (as downloaded from PyPI, unmodified) and downloads Python itself from python.org:
+
+- pyopenvr (openvr) - BSD-3-Clause; includes Valve's openvr_api.dll (OpenVR SDK, BSD-3-Clause)
+- grpcio - Apache-2.0
+- protobuf - BSD-3-Clause
+- Pillow - MIT-CMU (HPND)
+- NumPy - BSD-3-Clause
+- typing_extensions - PSF-2.0
+- Python 3.12 embeddable package (downloaded on first start) - PSF-2.0
+
+The telemetry protocol definitions (sc/game/telemetry/v1) are Cloud Imperium Games', used under the Star Citizen
+Developer Terms and Licence (LICENSE-CIG-Developer-Terms.txt).
+
+SC-HANDDECK-SETUP.bat downloads and runs UmeFrame (MIT, https://github.com/Minty245/UmeFrame, by Minty and
+Lumince). UmeFrame builds Meta's public UmeTrack model on your PC (CC BY-NC 4.0, non-commercial use only).

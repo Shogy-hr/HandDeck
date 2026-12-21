@@ -1,0 +1,640 @@
+"""HandDeck: a SteamVR panel for Star Citizen that you press with your finger.
+
+Unofficial fan project; not made, endorsed or supported by Cloud Imperium Games or RSI.
+It reads the game's telemetry and sends only the game actions you press, through the game's own
+telemetry interface (Options > Comms, FOIP, VR & Head Tracking > Game Telemetry / Game Telemetry Actions).
+"""
+import argparse
+import configparser
+import glob
+import io
+import math
+import os
+import struct
+import sys
+import time
+import wave
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from handdeck import model, panel, settings  # noqa: E402
+from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa: E402
+
+HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
+LOG_PATH = os.path.join(HOME, "HandDeck_log.txt")
+_log_f = None
+
+
+def log(msg):
+    global _log_f
+    line = time.strftime("%H:%M:%S ") + msg
+    print(line, flush=True)
+    try:
+        if _log_f is None:
+            _log_f = open(LOG_PATH, "a", encoding="utf-8")
+        _log_f.write(line + "\n")
+        _log_f.flush()
+    except OSError:
+        pass
+
+
+DEFAULTS = """[panel]
+; where the panel appears, from your head when HandDeck starts or when you hold RECENTER
+forward_m = 0.42
+right_m = 0.0
+down_m = 0.30
+tilt_deg = 45
+width_m = 0.34
+; how the panel picture reaches SteamVR: file (default) or raw
+upload = file
+; 0.3 (see-through) to 1.0 (solid)
+opacity = 1.0
+; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
+locked = 0
+
+[touch]
+; the fingertip counts as pressing this close to the panel (mm); it must come back this far to let go
+press_mm = 6
+release_mm = 20
+; seconds to hold the red-edged buttons (eject, exit seat) and RECENTER
+hold_s = 1.5
+click_sound = 1
+
+[hands]
+; which hand presses when both are at the panel: right, left or both
+primary_hand = right
+; keep a hand's last fingertip this long when tracking drops for a moment (milliseconds)
+grace_ms = 250
+; a controller without finger data: fingertip offset from its pose (metres, x y z)
+fallback_tip_offset = 0.0 -0.03 -0.12
+; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
+hand_tip_offset = 0.0 0.0 -0.12
+
+[app]
+; 1 = SteamVR starts HandDeck by itself; it then shows the panel only while Star Citizen is running
+autostart = 0
+
+[game]
+address = 127.0.0.1:2942
+; leave empty to read it from the game profile; else paste it from Options > Comms, FOIP, VR & Head Tracking
+passphrase =
+; extra Star Citizen folders to search for the profile (separate with ;)
+game_dirs =
+"""
+
+
+def add_missing_keys(path):
+    """Copies settings added in newer versions (with their comments) into an older config.ini, keeping the user's values."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return
+    user = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    try:
+        user.read_string(text)
+    except configparser.Error:
+        return
+    lines, changed = text.splitlines(), False
+    section, comments = None, []
+    for line in DEFAULTS.splitlines():
+        t = line.strip()
+        if t.startswith("[") and t.endswith("]"):
+            section, comments = t[1:-1], []
+            continue
+        if t.startswith(";"):
+            comments.append(line)
+            continue
+        if "=" not in t or section is None:
+            comments = []
+            continue
+        key = t.split("=")[0].strip()
+        if not user.has_section(section):
+            lines += ["", "[%s]" % section]
+            user.add_section(section)
+        if not user.has_option(section, key):
+            at = next(i for i, l in enumerate(lines) if l.strip() == "[%s]" % section) + 1
+            while at < len(lines) and not lines[at].strip().startswith("["):
+                at += 1
+            while at > 0 and not lines[at - 1].strip():
+                at -= 1
+            lines[at:at] = comments + [line]
+            user.set(section, key, "")
+            changed = True
+        comments = []
+    if changed:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines).rstrip() + "\n")
+
+
+def no_quick_edit():
+    """Windows pauses a console program while text is being selected in its window (title "Select ...").
+    Turn that off so a stray click in the HandDeck window can't freeze the panel."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.GetStdHandle(-10)
+        mode = ctypes.c_uint32()
+        if k.GetConsoleMode(h, ctypes.byref(mode)):
+            k.SetConsoleMode(h, (mode.value & ~0x0040) | 0x0080)   # no QUICK_EDIT, keep EXTENDED_FLAGS
+    except Exception:
+        pass
+
+
+def make_icon_png(path):
+    """The dashboard tab icon, made once from handdeck.ico."""
+    if os.path.exists(path):
+        return
+    try:
+        from PIL import Image
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        ico = Image.open(os.path.join(HOME, "handdeck.ico"))
+        ico.size = max(ico.ico.sizes())
+        ico.convert("RGBA").resize((256, 256)).save(path)
+    except Exception as e:
+        log("no dashboard icon (%r)" % e)
+
+
+def load_cfg():
+    path = os.path.join(HOME, "config.ini")
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(DEFAULTS)
+    add_missing_keys(path)
+    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    cp.read_string(DEFAULTS)
+    cp.read(path, encoding="utf-8")
+    g = lambda s, k: cp.get(s, k, fallback="").strip()  # noqa: E731
+    return {
+        "forward_m": float(g("panel", "forward_m")), "right_m": float(g("panel", "right_m")),
+        "down_m": float(g("panel", "down_m")), "tilt_deg": float(g("panel", "tilt_deg")),
+        "width_m": float(g("panel", "width_m")),
+        "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
+        "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
+        "locked": g("panel", "locked") in ("1", "yes", "true"),
+        "autostart": g("app", "autostart") in ("1", "yes", "true"),
+        "home": HOME, "cfg_path": path,
+        "icon_png": os.path.join(ROOT, "input", "icon.png"), "dash_size": (panel.DW, panel.DH),
+        "press_m": float(g("touch", "press_mm")) / 1000, "release_m": float(g("touch", "release_mm")) / 1000,
+        "hold_s": float(g("touch", "hold_s")), "click": g("touch", "click_sound") not in ("0", "no", "false"),
+        "fallback_tip_offset": [float(x) for x in g("hands", "fallback_tip_offset").split()],
+        "hand_tip_offset": [float(x) for x in g("hands", "hand_tip_offset").split()],
+        "primary_hand": (g("hands", "primary_hand").lower() if g("hands", "primary_hand").lower() in ("left", "right", "both") else "right"),
+        "grace_s": max(0.0, float(g("hands", "grace_ms") or 250) / 1000),
+        "offsets_path": os.path.join(HOME, "hand_offsets.json"),
+        "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
+        "game_dirs": [d.strip() for d in g("game", "game_dirs").split(";") if d.strip()],
+        "actions_dir": os.path.join(ROOT, "input"),
+    }
+
+
+def game_roots(extra):
+    """Star Citizen install folders (LIVE, PTU, ...) on every drive, plus the ones named in config.ini."""
+    roots = list(extra)
+    for drive in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+        d = drive + ":\\"
+        if not os.path.exists(d):
+            continue
+        for pat in [r"*\Roberts Space Industries\StarCitizen\*", r"Roberts Space Industries\StarCitizen\*",
+                    r"*\*\Roberts Space Industries\StarCitizen\*"]:
+            roots += [p for p in glob.glob(os.path.join(d, pat)) if os.path.isdir(p)]
+    return roots
+
+
+# --- click sound ---------------------------------------------------------------------------------
+def make_click(path):
+    rate, n = 22050, 900
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(9000 * math.exp(-i / 140) * math.sin(i * 2 * math.pi * 1900 / rate))) for i in range(n)))
+    with open(path, "wb") as f:
+        f.write(buf.getvalue())
+
+
+def play(path, on):
+    if not on:
+        return
+    try:
+        import winsound
+        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+    except Exception:
+        pass
+
+
+# --- the interaction ----------------------------------------------------------------------------
+class Deck:
+    def __init__(self, cfg, tele):
+        self.cfg, self.tele = cfg, tele
+        self.ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0,
+                   "set_page": 0, "values": {}, "locked": cfg["locked"], "moving": False}
+        self.on_setting = None   # set by main(): on_setting(key, +1|-1)
+        self.ctx = None
+        self.hands = {}          # side -> {"state": far|armed|down, "target", "t0", "fired"}
+        self.last_press = (None, 0.0)   # a shaky fingertip must not press the same button twice in a row
+        self.click = os.path.join(ROOT, "input", "click.wav")
+        os.makedirs(os.path.dirname(self.click), exist_ok=True)
+        make_click(self.click)
+
+    def follow_context(self):
+        c = model.context_page(self.tele.frame)
+        if c and c != self.ctx:
+            self.ctx = c
+            if c != self.ui["page"] and self.ui["page"] in model.PAGE_ORDER:
+                log("context: %s page" % c)
+                self.ui["page"] = c
+
+    def toast(self, text, secs=2.0):
+        self.ui["toast"], self.ui["toast_until"] = text, time.time() + secs
+
+    def press(self, target, held):
+        """A deliberate finger press on target. held: True once a hold button has been held long enough."""
+        kind, val = target
+        log("press: %s%s" % (val if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
+        if kind == "move":
+            if self.cfg["locked"]:
+                self.toast("POSITION LOCKED")
+                return "done"
+            return "grab" if held else "hold"
+        if self.ui["page"] == "SET" and kind == "btn":
+            act = panel.set_action(val, self.ui["set_page"])
+            if act is None:
+                return "done"
+            if act[0] == "page":
+                self.ui["set_page"] = (self.ui["set_page"] + act[1]) % panel.set_pages()
+            elif self.on_setting:
+                self.on_setting(act[1], 1 if act[0] == "inc" else -1)
+            return "done"
+        if kind == "tab":
+            if val == "RECENTER":
+                return "recenter" if held else "hold"
+            self.ui["page"] = val
+            return "done"
+        page = model.PAGES[self.ui["page"]]
+        btn = page[val] if val < len(page) else None
+        view = model.button_view(btn, self.tele.frame, self.tele.allowed)
+        if not view:
+            return "done"
+        _st, _sub, act, ok = view
+        if btn.get("hold") and not held:
+            return "hold"
+        if not ok:
+            self.toast(btn["label"] + ": NOT AVAILABLE")
+            return "done"
+        label = btn["label"]
+        self.tele.fire(act, done=lambda r, label=label: self.toast("%s: %s" % (label, r)) if r != "OK" else None)
+        return "done"
+
+    def choose(self, tips, vr):
+        """The main hand wins at the panel: when it is close to the panel, the other hand can't press.
+        Away from the panel the other hand works as usual. Returns (tips that may press, main hand)."""
+        main = self.cfg["primary_hand"]
+        if main in ("left", "right") and main in tips and vr.near_panel(tips[main]):
+            for side in list(self.hands):
+                if side != main and self.hands[side]["state"] != "far":
+                    self.hands[side].update(state="far", target=None)
+            return {main: tips[main]}, main
+        return tips, main
+
+    def step(self, tips, vr):
+        """One frame of finger input. tips: {side: world point}. Returns 'recenter' when asked."""
+        hover = None
+        pressed = None
+        hold = None
+        result = None
+        nearest = None
+        for side, p in tips.items():
+            u, v, z, inside = vr.to_panel(p)
+            h = self.hands.setdefault(side, {"state": "far", "target": None, "t0": 0, "fired": False})
+            target = panel.LAYOUT.hit(u, v) if inside else None
+            if nearest is None or abs(z) < nearest[0]:
+                nearest = (abs(z), p, inside, side)
+            near = inside and -0.03 < z < (0.12 if h.get("near") else 0.08)
+            if near and not h.get("near"):
+                log("%s fingertip at the panel (%.0f mm in front)" % (side, z * 1000))
+            h["near"] = near
+            if h["state"] == "down":
+                h["z"] = z
+                holding = h["target"] is not None and not h["fired"]
+                # a held button forgives a shaky finger: it may come off the panel up to 4 cm and slide off the edge
+                rel = max(self.cfg["release_m"], 0.04) if holding else self.cfg["release_m"]
+                on_it = holding and panel.LAYOUT.near(h["target"], u, v, 45)
+                if z > rel or (not inside and not on_it):
+                    h["state"] = "armed" if (inside and z > 0) else "far"
+                    h["target"] = None
+                    continue
+                if h["target"] is not None:
+                    pressed = h["target"]
+                    if not h["fired"]:
+                        frac = (time.time() - h["t0"]) / self.cfg["hold_s"]
+                        hold = (h["target"], frac)
+                        if frac >= 1 and panel.LAYOUT.near(h["target"], u, v, 45):
+                            r = self.press(h["target"], True)
+                            h["fired"] = True
+                            play(self.click, self.cfg["click"])
+                            if r == "recenter":
+                                result = "recenter"
+                            elif r == "grab":
+                                result = ("grab", side)
+                continue
+            # not pressing
+            if not inside or z > 0.08 or z < -0.015:
+                h["state"], h["z"] = "far", z
+                continue
+            if z > self.cfg["press_m"] + 0.008:
+                h["state"] = "armed"
+            if target and z < 0.06:
+                hover = target
+            last_z, h["z"] = h.get("z", 1.0), z
+            # a press is the fingertip crossing the panel surface from the front, not a hand coming from behind
+            bounce = target == self.last_press[0] and time.time() - self.last_press[1] < 0.35
+            if h["state"] == "armed" and z <= self.cfg["press_m"] and last_z > self.cfg["press_m"] and z > -0.015 and target and not bounce:
+                self.last_press = (target, time.time())
+                h["state"], h["target"], h["t0"], h["fired"] = "down", target, time.time(), False
+                r = self.press(target, False)
+                if r == "hold":
+                    h["fired"] = False
+                else:
+                    h["fired"] = True
+                    play(self.click, self.cfg["click"])
+                pressed = target
+        self.ui["hover"], self.ui["pressed"], self.ui["hold"] = hover, pressed, hold
+        return result, nearest
+
+    def _label(self, i):
+        if self.ui["page"] == "SET":
+            a = panel.set_action(i, self.ui["set_page"])
+            return " ".join(str(x) for x in a) if a else "SET"
+        page = model.PAGES[self.ui["page"]]
+        return page[i]["label"] if i < len(page) and page[i] else "empty slot"
+
+    def reset_hands(self):
+        for h in self.hands.values():
+            h.update(state="far", target=None)
+
+    def signature(self):
+        page = model.PAGES.get(self.ui["page"], [])
+        views = tuple(model.button_view(b, self.tele.frame, self.tele.allowed)[:2] if b else None for b in page)
+        ship = self.tele.frame.vehicle.state.name if self.tele.frame is not None and self.tele.frame.HasField("vehicle") else ""
+        hold = (self.ui["hold"][0], round(self.ui["hold"][1], 1)) if self.ui["hold"] else None
+        toast = self.ui["toast"] if time.time() < self.ui["toast_until"] else ""
+        return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status,
+                self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
+                self.ui["locked"], self.ui["moving"])
+
+
+class Mover:
+    """Moving the panel: pinch its handle (thumb and index together), or hold the handle with a fingertip.
+    A pinch drops the panel when you open your fingers; a held fingertip drops it when it stays still for a second."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.on = None
+
+    def try_pinch(self, vr):
+        if self.cfg["locked"] or self.on:
+            return False
+        for side, (dist, pt) in vr.pinch.items():
+            if dist < 0.025:
+                u, v, z, _inside = vr.to_panel(pt)
+                if -0.04 < z < 0.06 and panel.LAYOUT.near(("move", None), u, v, 40):
+                    self.start(side, "pinch", pt, vr)
+                    return True
+        return False
+
+    def start(self, side, mode, pt, vr):
+        now = time.time()
+        self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now, "lost": None}
+        log("moving the panel (%s, %s hand)" % ("pinch" if mode == "pinch" else "held handle", side))
+
+    def update(self, vr, tips):
+        """Moves the panel with the hand. Returns True while moving."""
+        m = self.on
+        if not m:
+            return False
+        now = time.time()
+        if m["mode"] == "pinch":
+            pv = vr.pinch.get(m["side"])
+            if pv is not None and pv[0] > 0.045:
+                return self.drop(vr)
+            pt = pv[1] if pv is not None else None
+        else:
+            pt = tips.get(m["side"])
+        if pt is None:
+            m["lost"] = m["lost"] or now
+            if now - m["lost"] > 0.6:
+                return self.drop(vr)
+            return True
+        m["lost"] = None
+        if m["mode"] != "pinch":
+            if np.linalg.norm(pt - m["anchor"]) > 0.015:
+                m["anchor"], m["still_since"] = pt, now
+            elif now - m["still_since"] > 1.2:
+                return self.drop(vr)
+        vr.move_panel(pt + m["offset"])
+        return True
+
+    def drop(self, vr):
+        self.on = None
+        off = vr.panel_offsets()
+        if off:
+            for key, val in zip(("forward_m", "right_m", "down_m"), off):
+                self.cfg[key] = round(val, 3)
+                settings.save(self.cfg["cfg_path"], "panel", key, "%.3f" % val)
+            log("panel put down: %.2f m ahead, %.2f m right, %.2f m down (saved)" % off)
+        return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", action="store_true", help="use a built-in pretend game instead of Star Citizen")
+    ap.add_argument("--preview", metavar="PNG", help="draw the panel once to a PNG and quit (no VR)")
+    ap.add_argument("--steamvr", action="store_true", help="started by SteamVR (START WITH STEAMVR)")
+    args = ap.parse_args()
+
+    no_quick_edit()
+    log("=== HandDeck start ===")
+    cfg = load_cfg()
+    log("main hand: %s%s" % (cfg["primary_hand"], "; started by SteamVR" if args.steamvr else ""))
+    mock = None
+    if args.demo:
+        from handdeck.mock_game import MockGame
+        mock = MockGame(port=0)
+        cfg["address"], pas = "127.0.0.1:%d" % mock.port, mock.passphrase
+        log("demo mode: pretend game on %s" % cfg["address"])
+    else:
+        pas = cfg["passphrase"] or find_passphrase(game_roots(cfg["game_dirs"]), log)
+        if not pas:
+            log("no telemetry passphrase found yet: in the game open Options > Comms, FOIP, VR & Head Tracking, "
+                "set Game Telemetry and Game Telemetry Actions to Yes")
+    tele = Telemetry(cfg["address"], pas, log)
+    deck = Deck(cfg, tele)
+    deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY}
+
+    if args.preview:
+        time.sleep(2.0)
+        deck.follow_context()
+        panel.render(deck.ui, tele.frame, tele.allowed, tele.status).save(args.preview)
+        log("preview saved: " + args.preview)
+        os._exit(0)
+
+    import openvr
+    from handdeck.vr import VR, AlreadyRunning
+    make_icon_png(cfg["icon_png"])
+    vr = None
+    while vr is None:
+        try:
+            vr = VR(cfg, log)
+        except AlreadyRunning:
+            log("HandDeck is already running (maybe SteamVR started it): this copy closes")
+            os._exit(0)
+        except openvr.OpenVRError as e:
+            log("SteamVR is not running yet (%s); trying again in 5 s" % e)
+            time.sleep(5)
+    log("SteamVR connected")
+    if cfg["autostart"]:
+        vr.set_autostart(True)
+
+    def on_setting(key, direction):
+        """A setting changed in VR: use it now and write it to config.ini."""
+        old = cfg[key]
+        val = settings.step(key, old, direction)
+        if key == "autostart" and not vr.set_autostart(val):
+            deck.toast("START WITH STEAMVR: FAILED")
+            return
+        cfg[key] = val
+        _k, sec, ini_key, label, _kind, _spec = settings.BY_KEY[key]
+        settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
+        if key == "opacity":
+            vr.set_alpha(val)
+        elif key == "width_m":
+            vr.set_width(val)
+        elif key == "tilt_deg":
+            vr.retilt()
+        elif key == "locked":
+            deck.ui["locked"] = val
+        deck.ui["values"][key] = val
+        deck.toast("%s: %s" % (label, settings.show(key, val)))
+        log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
+
+    deck.on_setting = on_setting
+    mover = Mover(cfg)
+    state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
+             "user_shown": True, "dash_hover": None, "dash_sig": None}
+
+    def game_up():
+        return args.demo or not args.steamvr or tele.status in ("streaming", "connected")
+
+    def dashboard():
+        for kind, x, y in vr.dash_events():
+            if kind == "leave":
+                state["dash_hover"] = None
+                continue
+            hit = panel.DASH.hit(x, y)
+            if kind == "move":
+                state["dash_hover"] = hit
+            elif hit:
+                what, key = hit
+                log("dashboard: %s %s" % (what, key or ""))
+                if what == "show":
+                    state["user_shown"] = not state["user_shown"]
+                elif what == "recenter":
+                    vr.place_panel()
+                elif what in ("dec", "inc"):
+                    on_setting(key, 1 if what == "inc" else -1)
+        if vr.dash_visible():
+            sig = (tuple(sorted(deck.ui["values"].items())), state["user_shown"], tele.status, state["dash_hover"])
+            if sig != state["dash_sig"] and vr.upload_dash(panel.render_dash(deck.ui["values"], state["user_shown"], tele.status, state["dash_hover"])):
+                state["dash_sig"] = sig
+
+    def frame():
+        """One pass: hands, presses, panel picture, dashboard. Returns False when SteamVR is closing."""
+        if vr.quit_requested():
+            log("SteamVR is closing")
+            return False
+        vr.update_poses()
+        dashboard()
+        if not state["placed"]:
+            state["placed"] = vr.place_panel()
+            if not state["placed"]:
+                time.sleep(0.2)
+                return True
+            vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
+        visible = state["user_shown"] and game_up()
+        vr.show_panel(visible)
+        deck.follow_context()
+        tips = vr.fingertips()
+        if not visible:
+            deck.reset_hands()
+            time.sleep(1 / 30)
+            return True
+        if mover.on or mover.try_pinch(vr):
+            deck.reset_hands()
+            deck.ui["moving"] = mover.update(vr, tips)
+            deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
+            if not deck.ui["moving"]:
+                deck.toast("PANEL PLACED")
+            nearest = None
+        else:
+            tips, main_hand = deck.choose(tips, vr)
+            res, nearest = deck.step(tips, vr)
+            if res == "recenter":
+                vr.place_panel()
+            elif isinstance(res, tuple) and res[0] == "grab" and res[1] in tips:
+                mover.start(res[1], "poke", tips[res[1]], vr)
+                deck.ui["moving"] = True
+            # fingertip marker near the panel, so you can see where HandDeck thinks your finger is
+            show = bool(nearest and nearest[0] < 0.15 and nearest[2])
+            vr.show_dot(nearest[1] if show else None, dim=show and main_hand in ("left", "right") and nearest[3] != main_hand)
+        if mover.on:
+            vr.show_dot(None)
+        sig = deck.signature()
+        now = time.time()
+        if sig != state["last_sig"] and now - state["last_draw"] > 0.066:     # at most 15 pictures a second
+            state["last_draw"] = now
+            if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status)):
+                state["last_sig"] = sig          # on a refusal, draw again next time
+        if not args.demo and tele.status in ("no passphrase", "wrong passphrase") and now - state["last_pass_check"] > 10:
+            state["last_pass_check"] = now
+            p = cfg["passphrase"] or find_passphrase(game_roots(cfg["game_dirs"]), lambda m: None)
+            if p and p != tele.passphrase:
+                log("new passphrase found in the game profile")
+                tele.passphrase = p
+        time.sleep(1 / 90)
+        return True
+
+    errors = 0
+    try:
+        while True:
+            try:
+                if not frame():
+                    break
+                errors = 0
+            except openvr.OpenVRError as e:
+                # one bad frame (SteamVR busy, headset asleep) must not close HandDeck
+                errors += 1
+                if errors in (1, 10) or errors % 100 == 0:
+                    log("SteamVR error (%r), carrying on (%d)" % (e, errors))
+                if errors > 900:          # about 15 s of nothing but errors: SteamVR is gone
+                    log("SteamVR keeps failing; stopping")
+                    break
+                time.sleep(1 / 60)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        tele.stop()
+        try:
+            vr.shutdown()
+        except Exception:
+            pass
+        log("=== HandDeck stop ===")
+    os._exit(0)
+
+if __name__ == "__main__":
+    sys.exit(main())

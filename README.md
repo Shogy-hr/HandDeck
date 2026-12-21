@@ -1,0 +1,62 @@
+# HandDeck
+
+**A Star Citizen button panel in VR that you press with your finger.**
+Landing gear, lights, power, quantum, doors and more, right in your cockpit: no hunting for keys with the
+headset on. Made for the Steam Frame (bare-hand tracking or the controllers' finger tracking).
+
+> **Test phase · work in progress (beta 0.1).** Things may not work yet and can change at any time.
+> Please report problems under [Issues](https://github.com/Shogy-hr/HandDeck/issues).
+
+**Download and setup:** <https://shogy-hr.com/handdeck/>
+
+HandDeck is a free, non-commercial, **unofficial** fan tool. It is not made, endorsed or supported by
+Cloud Imperium Games, Roberts Space Industries or Valve.
+
+## What it does
+
+- A 4 × 4 button panel floats in front of you in SteamVR. Touch a button with your index finger and HandDeck
+  sends that action to Star Citizen.
+- Pages: **PILOT**, **SHIP**, **FOOT**. They switch by themselves with your seat (pilot, crew, on foot).
+- Switches show the real state of your ship (gear up/down, lights on/off), read from the game.
+- Hold-to-confirm for buttons that must not fire by accident (EJECT, EXIT SEAT, RECENTER).
+- Main hand: the right hand presses when it is at the panel; the left one when the right is away
+  (changeable).
+- **SET** page and a tab in the SteamVR dashboard: opacity, size, tilt, hold time, main hand, click sound,
+  lock position, start with SteamVR.
+- Move the panel by its handle: pinch it, or hold it with a fingertip.
+
+## How it talks to the game
+
+Only through Star Citizen's official **Game Telemetry** interface on your own PC (127.0.0.1), the same one
+CIG's StarDeck uses (in the game: Options › Comms, FOIP, VR & Head Tracking › Game Telemetry and
+Game Telemetry Actions = Yes). An action is sent **only when you press a button**; nothing happens by itself.
+Combat actions are not available through the interface.
+
+## Data and privacy
+
+Telemetry stays on your PC. HandDeck sends nothing to the internet. It keeps a log, `HandDeck\HandDeck_log.txt`.
+
+## Hand tracking
+
+Valve's Steam Frame has no bare-hand tracking of its own yet. `SC-HANDDECK-SETUP.bat` installs
+[UmeFrame](https://github.com/Minty245/UmeFrame) (MIT, by Minty and Lumince) with UmeFrame's own installer;
+it builds Meta's public UmeTrack model on your PC (CC BY-NC 4.0, non-commercial). Without it, HandDeck works
+with the Frame controllers' finger tracking.
+
+## Running from source
+
+Windows 10/11, SteamVR. Put the wheels listed in `HandDeck/wheels/README.txt` in that folder and start
+`SC-HANDDECK.bat` (first start downloads the Python 3.12 embeddable package from python.org).
+`SC-HANDDECK-DEMO.bat` runs with a pretend game.
+
+## Licence
+
+HandDeck's code: [GPL-3.0](LICENSE). The telemetry protocol definitions are Cloud Imperium Games' and are
+used under the Star Citizen Developer Terms and Licence (`HandDeck/LICENSE-CIG-Developer-Terms.txt`); those
+terms also apply to anyone using the game's telemetry, including forks (free, non-commercial, unofficial).
+Third-party packages: `HandDeck/THIRD-PARTY.txt`.
+
+Star Citizen®, Squadron 42®, Roberts Space Industries® and Cloud Imperium® are trademarks of Cloud Imperium
+Rights LLC.
+
+Made by [ShoGy-HR](https://shogy-hr.com).

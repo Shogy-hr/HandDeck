@@ -1,0 +1,607 @@
+"""SteamVR side: the panel overlay, a fingertip marker, and finger "pokes" on the panel.
+
+The fingertip comes from SteamVR's skeletal input (the same API the Steam Frame uses for hand and
+finger tracking). If a hand has no skeleton, the hand's own pose plus a fixed offset stands in.
+"""
+import ctypes
+import json
+import math
+import os
+import sys
+import time
+
+import numpy as np
+import openvr
+
+INDEX_TIP = 10          # HandSkeletonBone: eBone_IndexFinger4
+THUMB_TIP = 5           # eBone_Thumb3
+APP_KEY = "shogy.handdeck"
+BONES = 31
+
+
+def m34_to_np(m):
+    return np.array([[m.m[r][c] for c in range(4)] for r in range(3)], dtype=float)
+
+
+def np_to_m34(a):
+    m = openvr.HmdMatrix34_t()
+    for r in range(3):
+        for c in range(4):
+            m.m[r][c] = float(a[r][c])
+    return m
+
+
+def quat_to_m(w, x, y, z):
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def write_action_manifest(folder):
+    """Action manifest + default bindings: one skeleton action per hand."""
+    os.makedirs(folder, exist_ok=True)
+    manifest = {
+        "default_bindings": [],
+        "actions": [
+            {"name": "/actions/handdeck/in/skel_left", "type": "skeleton", "skeleton": "/skeleton/hand/left"},
+            {"name": "/actions/handdeck/in/skel_right", "type": "skeleton", "skeleton": "/skeleton/hand/right"},
+        ],
+        "action_sets": [{"name": "/actions/handdeck", "usage": "leftright"}],
+        "localization": [{"language_tag": "en_US", "/actions/handdeck": "HandDeck",
+                          "/actions/handdeck/in/skel_left": "Left hand skeleton",
+                          "/actions/handdeck/in/skel_right": "Right hand skeleton"}],
+    }
+    binding = {
+        "action_manifest_version": 0, "category": "steamvr_input", "name": "HandDeck skeleton",
+        "bindings": {"/actions/handdeck": {"skeleton": [
+            {"output": "/actions/handdeck/in/skel_left", "path": "/user/hand/left/input/skeleton/left"},
+            {"output": "/actions/handdeck/in/skel_right", "path": "/user/hand/right/input/skeleton/right"}]}},
+    }
+    # UmeFrame's tracked hands (fht_hand), the Frame's controllers, older Valve gear and common others; unknown types fall back to "generic".
+    for ct in ["fht_hand", "frame_controller", "frame_hand", "steam_frame_hand", "hand_tracking", "knuckles", "oculus_touch",
+               "vive_controller", "generic", "khr_simple_controller"]:
+        fn = "bindings_%s.json" % ct
+        with open(os.path.join(folder, fn), "w") as f:
+            json.dump(dict(binding, controller_type=ct), f, indent=1)
+        manifest["default_bindings"].append({"controller_type": ct, "binding_url": fn})
+    path = os.path.join(folder, "actions.json")
+    with open(path, "w") as f:
+        json.dump(manifest, f, indent=1)
+    return path
+
+
+class AlreadyRunning(Exception):
+    """Another HandDeck already has its panel in SteamVR."""
+
+
+class VR:
+    def __init__(self, cfg, log):
+        self.cfg, self.log = cfg, log
+        openvr.init(openvr.VRApplication_Overlay)
+        self.sys = openvr.VRSystem()
+        self.ov = openvr.VROverlay()
+        self.inp = None
+        self.skel = {}
+        try:
+            self.inp = openvr.VRInput()
+            path = write_action_manifest(cfg["actions_dir"])
+            self._identify(path)
+            self.inp.setActionManifestPath(path)
+            self.aset = self.inp.getActionSetHandle("/actions/handdeck")
+            for side in ("left", "right"):
+                self.skel[side] = self.inp.getActionHandle("/actions/handdeck/in/skel_" + side)
+            self.sets = (openvr.VRActiveActionSet_t * 1)()
+            self.sets[0].ulActionSet = self.aset
+            self.log("skeletal input ready")
+        except Exception as e:
+            self.log("skeletal input not available: %r" % e)
+            self.inp = None
+        self.bones = (openvr.VRBoneTransform_t * BONES)()
+        self.poses = (openvr.TrackedDevicePose_t * openvr.k_unMaxTrackedDeviceCount)()
+
+        try:
+            self.panel = self.ov.createOverlay("shogy.handdeck.panel", "HandDeck")
+        except openvr.error_code.OverlayError_KeyInUse:
+            raise AlreadyRunning()
+        self.ov.setOverlayWidthInMeters(self.panel, cfg["width_m"])
+        self.set_alpha(cfg["opacity"])
+        self.ov.setOverlaySortOrder(self.panel, 10)
+        self.dot = self.ov.createOverlay("shogy.handdeck.tip", "HandDeck fingertip")
+        self.ov.setOverlayWidthInMeters(self.dot, 0.012)
+        self.ov.setOverlaySortOrder(self.dot, 11)
+        self._upload_dot()
+        self.panel_m = None      # 3x4 panel pose in standing space
+        self.dot_shown = False
+        self.dot_dim = False
+        self._hand_src, self._last = {}, {}
+        self.learnt, self._learn_saved = {}, 0.0
+        try:
+            with open(cfg["offsets_path"]) as f:
+                self.learnt = {k: np.array(v, dtype=float) for k, v in json.load(f).items() if len(v) == 3}
+        except (OSError, ValueError):
+            pass
+        self.tex_w = self.tex_h = None
+        self._buf = None
+        self.shown = True
+        self.pinch = {}
+        self.dash = self.dash_thumb = None
+        self._dash_flip = 0
+        self.log_devices()
+        self._make_dashboard()
+
+    def _manifest(self, action_manifest):
+        """HandDeck's SteamVR app entry. SteamVR starts it with pythonw.exe (no window) when START WITH STEAMVR is on."""
+        home = self.cfg["home"]
+        pyw = os.path.join(home, "py", "pythonw.exe")
+        if not os.path.exists(pyw):
+            pyw = os.path.abspath(sys.executable)
+        vrm = os.path.join(self.cfg["actions_dir"], "handdeck.vrmanifest")
+        with open(vrm, "w") as f:
+            json.dump({"source": "builtin", "applications": [{
+                "app_key": APP_KEY, "launch_type": "binary",
+                "binary_path_windows": pyw,
+                "arguments": '"%s" --steamvr' % os.path.join(home, "app", "handdeck", "main.py"),
+                "is_dashboard_overlay": True, "action_manifest_path": os.path.abspath(action_manifest),
+                "image_path": os.path.abspath(self.cfg["icon_png"]),
+                "strings": {"en_us": {"name": "HandDeck (ShoGy-HR)", "description": "Star Citizen finger panel (unofficial)"}}}]}, f, indent=1)
+        return os.path.abspath(vrm)
+
+    def _identify(self, action_manifest):
+        """Registers HandDeck with SteamVR so its hand bindings and dashboard tab show under its own name.
+        Not needed for hand input: if SteamVR says no, everything else still works."""
+        try:
+            self.vrm = self._manifest(action_manifest)
+            apps = openvr.VRApplications()
+            apps.addApplicationManifest(self.vrm, not self.cfg["autostart"])
+        except Exception as e:
+            self.log("SteamVR app entry not added (%r); hand input still works" % e)
+            return
+        last = None
+        for pid in (os.getpid(), 0):
+            for _ in range(3):
+                try:
+                    apps.identifyApplication(pid, APP_KEY)
+                    self.log("registered with SteamVR as " + APP_KEY)
+                    return
+                except Exception as e:
+                    last = e
+                    time.sleep(0.2)
+        self.log("SteamVR did not take the HandDeck name (%r); not needed, hand input still works" % last)
+
+    def set_autostart(self, on):
+        """Lets SteamVR start HandDeck by itself (pythonw, no window), or stops that."""
+        try:
+            apps = openvr.VRApplications()
+            if on:
+                apps.addApplicationManifest(self.vrm, False)
+            apps.setApplicationAutoLaunch(APP_KEY, bool(on))
+            self.log("start with SteamVR: %s" % ("on" if on else "off"))
+            return True
+        except Exception as e:
+            self.log("could not change start with SteamVR (%r)" % e)
+            return False
+
+    # --- devices --------------------------------------------------------------------------------
+    def log_devices(self):
+        for i in range(openvr.k_unMaxTrackedDeviceCount):
+            cls = self.sys.getTrackedDeviceClass(i)
+            if cls == openvr.TrackedDeviceClass_Invalid:
+                continue
+            def prop(p):
+                try:
+                    return self.sys.getStringTrackedDeviceProperty(i, p)
+                except Exception:
+                    return "?"
+            role = self.sys.getControllerRoleForTrackedDeviceIndex(i)
+            self.log("device %d: class=%d role=%d type=%s model=%s" % (
+                i, cls, role, prop(openvr.Prop_ControllerType_String), prop(openvr.Prop_ModelNumber_String)))
+
+    def update_poses(self):
+        self.sys.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, 0, self.poses)
+
+    def device_m(self, idx):
+        if idx is None or idx >= openvr.k_unMaxTrackedDeviceCount:
+            return None
+        p = self.poses[idx]
+        if not p.bPoseIsValid:
+            return None
+        return m34_to_np(p.mDeviceToAbsoluteTracking)
+
+    def hmd_m(self):
+        return self.device_m(openvr.k_unTrackedDeviceIndex_Hmd)
+
+    # --- panel placement --------------------------------------------------------------------------
+    def _head_frame(self):
+        """(head position, level forward, right, up) from the headset, or None."""
+        h = self.hmd_m()
+        if h is None:
+            return None
+        fwd = -h[:, 2]
+        fwd = np.array([fwd[0], 0.0, fwd[2]])
+        n = np.linalg.norm(fwd)
+        fwd = fwd / n if n > 1e-6 else np.array([0.0, 0.0, -1.0])
+        up = np.array([0.0, 1.0, 0.0])
+        return h[:, 3], fwd, np.cross(fwd, up), up
+
+    def _set_panel(self, pos, right):
+        """Puts the panel at pos, with its x axis along right (level), tilted back by tilt_deg like a console."""
+        up = np.array([0.0, 1.0, 0.0])
+        fwd = np.cross(up, right)
+        t = math.radians(self.cfg["tilt_deg"])
+        y = up * math.cos(t) + fwd * math.sin(t)
+        z = np.cross(right, y)
+        m = np.zeros((3, 4))
+        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, z, pos
+        self.panel_m = m
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        if self.shown:
+            self.ov.showOverlay(self.panel)
+
+    def place_panel(self):
+        """Puts the panel in front of and below the head, facing the player."""
+        hf = self.hmd_m() is not None and self._head_frame()
+        if not hf:
+            return False
+        head, fwd, right, up = hf
+        c = self.cfg
+        self._set_panel(head + fwd * c["forward_m"] + right * c["right_m"] - up * c["down_m"], right)
+        self.log("panel placed %.2f m ahead, %.2f m down, tilt %d deg" % (c["forward_m"], c["down_m"], c["tilt_deg"]))
+        return True
+
+    def move_panel(self, pos):
+        """Moves the panel to pos, turned to face the head."""
+        hf = self._head_frame()
+        if hf is None:
+            return
+        to = pos - hf[0]
+        to = np.array([to[0], 0.0, to[2]])
+        n = np.linalg.norm(to)
+        fwd = to / n if n > 0.05 else hf[1]
+        self._set_panel(pos, np.cross(fwd, np.array([0.0, 1.0, 0.0])))
+
+    def panel_offsets(self):
+        """Where the panel is now, as (forward_m, right_m, down_m) from the head: saved, so it comes back there."""
+        hf = self._head_frame()
+        if hf is None or self.panel_m is None:
+            return None
+        head, fwd, right, up = hf
+        d = self.panel_m[:, 3] - head
+        return float(d @ fwd), float(d @ right), float(-(d @ up))
+
+    def retilt(self):
+        if self.panel_m is not None:
+            self._set_panel(self.panel_m[:, 3].copy(), self.panel_m[:, 0].copy())
+
+    def set_alpha(self, a):
+        try:
+            self.ov.setOverlayAlpha(self.panel, float(a))
+        except openvr.OpenVRError:
+            pass
+
+    def set_width(self, w):
+        self.cfg["width_m"] = w
+        self.ov.setOverlayWidthInMeters(self.panel, w)
+
+    def show_panel(self, on):
+        if on == self.shown:
+            return
+        self.shown = on
+        if on:
+            self.ov.showOverlay(self.panel)
+        else:
+            self.ov.hideOverlay(self.panel)
+            self.show_dot(None)
+
+    # --- SteamVR dashboard tab -------------------------------------------------------------------
+    def _make_dashboard(self):
+        try:
+            self.dash, self.dash_thumb = self.ov.createDashboardOverlay("shogy.handdeck.dash", "HandDeck")
+            self.ov.setOverlayWidthInMeters(self.dash, 2.4)
+            self.ov.setOverlayInputMethod(self.dash, openvr.VROverlayInputMethod_Mouse)
+            scale = openvr.HmdVector2_t()
+            scale.v[0], scale.v[1] = self.cfg["dash_size"]
+            self.ov.setOverlayMouseScale(self.dash, scale)
+            self.ov.setOverlayFromFile(self.dash_thumb, os.path.abspath(self.cfg["icon_png"]))
+            self.log("SteamVR dashboard tab ready")
+        except Exception as e:
+            self.dash = None
+            self.log("no SteamVR dashboard tab (%r)" % e)
+
+    def upload_dash(self, img):
+        if self.dash is None:
+            return False
+        self._dash_flip = 1 - self._dash_flip
+        path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "dash_%d.png" % self._dash_flip))
+        try:
+            img.convert("RGB").save(path, compress_level=1)
+            self.ov.setOverlayFromFile(self.dash, path)
+            return True
+        except (openvr.OpenVRError, OSError):
+            return False
+
+    def dash_events(self):
+        """Laser-pointer events on the dashboard tab: [("move"|"down", x, y)] in page pixels, origin top left."""
+        out = []
+        if self.dash is None:
+            return out
+        ev = openvr.VREvent_t()
+        h = self.cfg["dash_size"][1]
+        for _ in range(50):
+            ok, ev = self.ov.pollNextOverlayEvent(self.dash, ev)
+            if not ok:
+                break
+            if ev.eventType == openvr.VREvent_MouseMove:
+                out.append(("move", ev.data.mouse.x, h - ev.data.mouse.y))
+            elif ev.eventType == openvr.VREvent_MouseButtonDown:
+                out.append(("down", ev.data.mouse.x, h - ev.data.mouse.y))
+            elif ev.eventType == openvr.VREvent_MouseLeave:
+                out.append(("leave", 0, 0))
+        return out
+
+    def dash_visible(self):
+        try:
+            return self.dash is not None and self.ov.isOverlayVisible(self.dash)
+        except openvr.OpenVRError:
+            return False
+
+    # --- textures -------------------------------------------------------------------------------
+    def upload_panel(self, img):
+        """Gives SteamVR the panel picture. Default: through a PNG file (SteamVR loads it itself). Raw pixel
+        uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame."""
+        w, h = img.size
+        self.tex_w, self.tex_h = w, h
+        try:
+            if self.cfg.get("upload", "file") == "raw":
+                raw = img.tobytes()
+                if self._buf is None or len(self._buf) != len(raw):
+                    self._buf = (ctypes.c_ubyte * len(raw))()
+                ctypes.memmove(self._buf, raw, len(raw))
+                self.ov.setOverlayRaw(self.panel, self._buf, w, h, 4)
+            else:
+                self._flip = 1 - getattr(self, "_flip", 0)      # two files in turn, so SteamVR never reads a half-written one
+                path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "panel_%d.png" % self._flip))
+                img.save(path, compress_level=1)
+                self.ov.setOverlayFromFile(self.panel, path)
+        except (openvr.OpenVRError, OSError) as e:
+            # skip this picture and try the next one; never take the panel away
+            self.upload_fails = getattr(self, "upload_fails", 0) + 1
+            if self.upload_fails in (1, 10) or self.upload_fails % 100 == 0:
+                self.log("SteamVR refused the panel picture (%r), trying again (%d)" % (e, self.upload_fails))
+            return False
+        self.uploads = getattr(self, "uploads", 0) + 1
+        if getattr(self, "upload_fails", 0):
+            self.log("panel picture accepted again after %d refusals" % self.upload_fails)
+            self.upload_fails = 0
+        return True
+
+    def _upload_dot(self, dim=False):
+        """Gold dot for the main hand; a smaller, fainter blue-white one for the other hand."""
+        n = 32
+        a = np.zeros((n, n, 4), dtype=np.uint8)
+        yy, xx = np.mgrid[0:n, 0:n]
+        r = np.hypot(xx - n / 2 + 0.5, yy - n / 2 + 0.5)
+        if dim:
+            a[..., 0], a[..., 1], a[..., 2] = 150, 205, 225
+            a[..., 3] = (np.clip((n / 2 - 3 - r) * 80, 0, 255) * 0.55).astype(np.uint8)
+        else:
+            a[..., 0], a[..., 1], a[..., 2] = 255, 220, 120
+            a[..., 3] = np.clip((n / 2 - r) * 80, 0, 255).astype(np.uint8)
+        raw = a.tobytes()
+        self._dotbuf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        self.ov.setOverlayRaw(self.dot, self._dotbuf, n, n, 4)
+
+    # --- fingertips -----------------------------------------------------------------------------
+    HAND_TYPES = ("fht_hand", "frame_hand", "steam_frame_hand", "hand_tracking")
+
+    def _hand_devices(self, now):
+        """{side: device index} of bare-hand tracking devices (UmeFrame's fht_hand and similar). Refreshed every 2 s."""
+        if now - getattr(self, "_hands_t", 0) < 2.0:
+            return self._hands
+        self._hands_t, found = now, {}
+        for i in range(1, openvr.k_unMaxTrackedDeviceCount):
+            if self.sys.getTrackedDeviceClass(i) != openvr.TrackedDeviceClass_Controller:
+                continue
+            try:
+                ct = self.sys.getStringTrackedDeviceProperty(i, openvr.Prop_ControllerType_String).lower()
+            except Exception:
+                continue
+            if not any(h in ct for h in self.HAND_TYPES):
+                continue
+            side = None
+            try:
+                hint = self.sys.getInt32TrackedDeviceProperty(i, openvr.Prop_ControllerRoleHint_Int32)
+                side = {openvr.TrackedControllerRole_LeftHand: "left", openvr.TrackedControllerRole_RightHand: "right"}.get(hint)
+            except Exception:
+                pass
+            if side is None:
+                try:
+                    name = (self.sys.getStringTrackedDeviceProperty(i, openvr.Prop_ModelNumber_String) + " " +
+                            self.sys.getStringTrackedDeviceProperty(i, openvr.Prop_RenderModelName_String)).lower()
+                except Exception:
+                    name = ""
+                side = "left" if "left" in name else "right" if "right" in name else None
+            if side and side not in found:
+                found[side] = i
+        if found != getattr(self, "_hands", None):
+            self.log("tracked hands found: %s" % (", ".join("%s = device %d" % kv for kv in sorted(found.items())) or "none"))
+        self._hands = found
+        return found
+
+    def pose_ok(self, idx):
+        if idx is None or idx >= openvr.k_unMaxTrackedDeviceCount:
+            return False
+        p = self.poses[idx]
+        return bool(p.bPoseIsValid and p.bDeviceIsConnected and p.eTrackingResult == openvr.TrackingResult_Running_OK)
+
+    def _hand_offset(self, side):
+        """Fingertip offset from a tracked hand's pose, learnt from finger tracking (either hand, mirrored)."""
+        off = self.learnt.get(side)
+        if off is not None:
+            return off
+        other = self.learnt.get("left" if side == "right" else "right")
+        if other is not None:
+            return other * np.array([-1.0, 1.0, 1.0])
+        return np.array(self.cfg["hand_tip_offset"])
+
+    def _learn(self, side, p):
+        """Remembers where the index fingertip sits when the finger is stretched out (for frames without finger data)."""
+        if np.linalg.norm(p) < 0.09:      # finger bent: not a pointing pose
+            return
+        old = self.learnt.get(side)
+        self.learnt[side] = p.copy() if old is None else old * 0.95 + p * 0.05
+        now = time.time()
+        if now - self._learn_saved > 30:
+            self._learn_saved = now
+            try:
+                with open(self.cfg["offsets_path"], "w") as f:
+                    json.dump({k: [float(x) for x in v] for k, v in self.learnt.items()}, f)
+            except OSError:
+                pass
+
+    def fingertips(self):
+        """{side: world position of the index fingertip} for every tracked hand.
+
+        Order per hand: a bare hand with finger tracking; a bare hand seen by hand tracking without finger data
+        (for example while a controller lying on the desk still holds that hand's slot in SteamVR); a controller's
+        finger tracking; any device in the hand's slot plus a fixed offset. A hand lost for a moment keeps its last
+        fingertip for grace_ms, so a short tracking drop doesn't blink the dot or break a press."""
+        now = time.time()
+        hands = self._hand_devices(now)
+        hand_idx = set(hands.values())
+        skel = {}
+        if self.inp is not None:
+            try:
+                self.inp.updateActionState(self.sets)
+            except Exception:
+                pass
+            for side, act in self.skel.items():
+                try:
+                    data = self.inp.getSkeletalActionData(act)
+                    if not data.bActive:
+                        continue
+                    info = self.inp.getOriginTrackedDeviceInfo(data.activeOrigin)
+                    self.inp.getSkeletalBoneData(act, openvr.VRSkeletalTransformSpace_Model,
+                                                 openvr.VRSkeletalMotionRange_WithoutController, self.bones)
+                    p = self.bones[INDEX_TIP].position.v
+                    q = self.bones[THUMB_TIP].position.v
+                    skel[side] = (info.trackedDeviceIndex, np.array([p[0], p[1], p[2]], dtype=float),
+                                  np.array([q[0], q[1], q[2]], dtype=float))
+                except Exception:
+                    continue
+        out = {}
+        self.pinch = {}
+        for side, (dev, tip_l, thumb_l) in skel.items():
+            dm = self.device_m(dev)
+            if dm is not None:      # thumb and index tips together = a pinch (used to grab the panel)
+                a, b = dm[:, :3] @ tip_l + dm[:, 3], dm[:, :3] @ thumb_l + dm[:, 3]
+                self.pinch[side] = (float(np.linalg.norm(a - b)), (a + b) / 2)
+        for side, role in (("left", openvr.TrackedControllerRole_LeftHand), ("right", openvr.TrackedControllerRole_RightHand)):
+            s = skel.get(side)
+            hd = hands.get(side)
+            tip, bare = None, True
+            if s and s[0] in hand_idx and self.pose_ok(s[0]):
+                dm = self.device_m(s[0])
+                tip = dm[:, :3] @ s[1] + dm[:, 3]
+                self._learn(side, s[1])
+                self._note(side, "finger tracking, bare hand (device %d, tip %.3f m from the hand pose)" % (s[0], float(np.linalg.norm(s[1]))))
+            elif hd is not None and self.pose_ok(hd):
+                dm = self.device_m(hd)
+                tip = dm[:, :3] @ self._hand_offset(side) + dm[:, 3]
+                ctl = self.sys.getTrackedDeviceIndexForControllerRole(role)
+                why = ("; the controller (device %d) still holds the %s-hand slot, HandDeck ignores it" % (ctl, side)
+                       if ctl not in (openvr.k_unTrackedDeviceIndexInvalid, hd) else "")
+                self._note(side, "bare hand without finger data (device %d): fingertip from the hand pose%s" % (hd, why))
+            elif self._recent_bare(side, now):
+                out[side] = self._last[side][0]      # bare hand lost for a moment: don't jump to the controller
+                continue
+            elif s and self.device_m(s[0]) is not None:
+                bare = False
+                dm = self.device_m(s[0])
+                tip = dm[:, :3] @ s[1] + dm[:, 3]
+                self._note(side, "finger tracking, controller (device %d, tip %.3f m from the hand pose)" % (s[0], float(np.linalg.norm(s[1]))))
+            else:
+                idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
+                dm = self.device_m(idx) if idx != openvr.k_unTrackedDeviceIndexInvalid else None
+                if dm is not None:
+                    bare = idx in hand_idx
+                    off = self._hand_offset(side) if bare else np.array(self.cfg["fallback_tip_offset"])
+                    tip = dm[:, :3] @ off + dm[:, 3]
+                    self._note(side, "hand pose only, no finger data (device %d): using the fixed fingertip offset" % idx)
+            if tip is not None:
+                self._last[side] = (tip, now, bare)
+                out[side] = tip
+            elif side in self._last and now - self._last[side][1] <= self.cfg["grace_s"]:
+                out[side] = self._last[side][0]
+            else:
+                self._last.pop(side, None)
+                self._note(side, "not tracked")
+        return out
+
+    def _recent_bare(self, side, now):
+        last = self._last.get(side)
+        return bool(last and last[2] and now - last[1] <= self.cfg["grace_s"])
+
+    def _note(self, side, what):
+        """Logs how each hand is tracked, once per change."""
+        key = what.split(" (")[0]
+        if self._hand_src.get(side) != key:
+            self._hand_src[side] = key
+            self.log("%s hand: %s" % (side, what))
+
+    def near_panel(self, p, front=0.12, margin=0.05):
+        """True when a point is in front of the panel (or just behind its surface) and over it, give or take margin."""
+        if self.panel_m is None or self.tex_w is None:
+            return False
+        m = self.panel_m
+        loc = m[:, :3].T @ (p - m[:, 3])
+        wm = self.cfg["width_m"]
+        hm = wm * self.tex_h / self.tex_w
+        return -0.03 <= loc[2] <= front and abs(loc[0]) <= wm / 2 + margin and abs(loc[1]) <= hm / 2 + margin
+
+    def to_panel(self, p):
+        """World point -> (u, v) texture pixels and signed distance in front of the panel (m)."""
+        m = self.panel_m
+        loc = m[:, :3].T @ (p - m[:, 3])
+        wm = self.cfg["width_m"]
+        hm = wm * self.tex_h / self.tex_w
+        u = (loc[0] / wm + 0.5) * self.tex_w
+        v = (0.5 - loc[1] / hm) * self.tex_h
+        return u, v, loc[2], (abs(loc[0]) <= wm / 2 and abs(loc[1]) <= hm / 2)
+
+    def show_dot(self, p, dim=False):
+        try:
+            self._show_dot(p, dim)
+        except openvr.OpenVRError:
+            pass
+
+    def _show_dot(self, p, dim=False):
+        if p is not None and dim != self.dot_dim:
+            self.dot_dim = dim
+            self._upload_dot(dim)
+        if p is None:
+            if self.dot_shown:
+                self.ov.hideOverlay(self.dot)
+                self.dot_shown = False
+            return
+        m = np.array(self.panel_m) if self.panel_m is not None else np.eye(3, 4)
+        m[:, 3] = p
+        self.ov.setOverlayTransformAbsolute(self.dot, openvr.TrackingUniverseStanding, np_to_m34(m))
+        if not self.dot_shown:
+            self.ov.showOverlay(self.dot)
+            self.dot_shown = True
+
+    def quit_requested(self):
+        ev = openvr.VREvent_t()
+        while self.sys.pollNextEvent(ev):
+            if ev.eventType == openvr.VREvent_Quit:
+                return True
+        return False
+
+    def shutdown(self):
+        try:
+            self.ov.destroyOverlay(self.panel)
+            self.ov.destroyOverlay(self.dot)
+        except Exception:
+            pass
+        openvr.shutdown()

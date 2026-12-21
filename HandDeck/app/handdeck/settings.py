@@ -1,0 +1,90 @@
+"""The settings you can change in VR (SET page on the panel, and HandDeck's tab in the SteamVR dashboard).
+
+Each one lives in config.ini; a change is written back there straight away, keeping the file's comments.
+"""
+import re
+
+# key in cfg, ini section, ini key, label, kind, (min, max, step) or choices
+ITEMS = [
+    ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
+    ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
+    ("tilt_deg", "panel", "tilt_deg", "TILT", "num", (0, 80, 5)),
+    ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.8, 3.0, 0.1)),
+    ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
+    ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
+    ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
+    ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
+]
+BY_KEY = {it[0]: it for it in ITEMS}
+
+
+def show(key, value):
+    """Text for a value, as the panel shows it."""
+    kind = BY_KEY[key][4]
+    if key == "opacity":
+        return "%d %%" % round(value * 100)
+    if key == "width_m":
+        return "%d cm" % round(value * 100)
+    if key == "tilt_deg":
+        return "%d deg" % round(value)
+    if key == "hold_s":
+        return "%.1f s" % value
+    if kind == "bool":
+        return "ON" if value else "OFF"
+    return str(value).upper()
+
+
+def step(key, value, direction):
+    """The next value up (+1) or down (-1); bools and choices go round."""
+    _k, _s, _i, _l, kind, spec = BY_KEY[key]
+    if kind == "bool":
+        return not value
+    if kind == "choice":
+        i = spec.index(value) if value in spec else 0
+        return spec[(i + direction) % len(spec)]
+    lo, hi, st = spec
+    v = round((value + direction * st) / st) * st
+    return round(min(hi, max(lo, v)), 3)
+
+
+def ini_text(key, value):
+    kind = BY_KEY[key][4]
+    if kind == "bool":
+        return "1" if value else "0"
+    if key == "width_m":
+        return "%.2f" % value
+    if kind == "num":
+        return ("%g" % round(value, 3))
+    return str(value)
+
+
+def save(path, section, key, text):
+    """Sets key = text in [section] of an ini file, keeping everything else (comments too) as it is."""
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        lines = []
+    sec = None
+    start = end = None
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if t.startswith("[") and t.endswith("]"):
+            if sec == section and end is None:
+                end = i
+            sec = t[1:-1]
+            if sec == section:
+                start = i
+            continue
+        if sec == section and re.match(r"\s*%s\s*=" % re.escape(key), line):
+            lines[i] = "%s = %s" % (key, text)
+            break
+    else:
+        if start is None:
+            lines += ["", "[%s]" % section, "%s = %s" % (key, text)]
+        else:
+            at = end if end is not None else len(lines)
+            while at > start + 1 and not lines[at - 1].strip():
+                at -= 1
+            lines.insert(at, "%s = %s" % (key, text))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines).rstrip() + "\n")
