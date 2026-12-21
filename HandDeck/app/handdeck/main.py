@@ -491,12 +491,23 @@ def main():
     from handdeck.vr import VR, AlreadyRunning
     make_icon_png(cfg["icon_png"])
     vr = None
+    takeover = os.path.join(ROOT, "input", "take_over.flag")
+    started = time.time()
+    tries = 0
     while vr is None:
         try:
             vr = VR(cfg, log)
         except AlreadyRunning:
-            log("HandDeck is already running (maybe SteamVR started it): this copy closes")
-            os._exit(0)
+            # one started by SteamVR stays; one started by hand asks the running one to close and takes its place
+            tries += 1
+            if args.steamvr or tries > 10:
+                log("HandDeck is already running: this copy closes")
+                os._exit(0)
+            if tries == 1:
+                log("another HandDeck is running (maybe SteamVR started it): asking it to close")
+                with open(takeover, "w") as f:
+                    f.write(str(os.getpid()))
+            time.sleep(1)
         except openvr.OpenVRError as e:
             log("SteamVR is not running yet (%s); trying again in 5 s" % e)
             time.sleep(5)
@@ -578,6 +589,15 @@ def main():
         if vr.quit_requested():
             log("SteamVR is closing")
             return False
+        now = time.time()
+        if now - state.get("flag_check", 0) > 1:
+            state["flag_check"] = now
+            try:
+                if os.path.getmtime(takeover) > started and open(takeover).read().strip() != str(os.getpid()):
+                    log("another HandDeck was started by hand: this one closes")
+                    return False
+            except OSError:
+                pass
         vr.update_poses()
         dashboard()
         if not state["placed"]:
