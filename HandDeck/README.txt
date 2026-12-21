@@ -68,9 +68,10 @@ https://shogy-hr.com/handdeck/editor/ - put any of the game's telemetry actions 
 hold to confirm), or fill the empty MY page. Download layout.json, put it in this HandDeck folder (next to
 config.ini) and RESTART HANDDECK.
 
-PANEL ON YOUR FOREARM
-SET > PANEL ON: LEFT ARM or RIGHT ARM. The panel follows that arm and shows when you raise it in front of you;
-the other hand presses it.
+PANEL ON YOUR ARM (like a smartwatch)
+SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
+the panel shows above the wrist, between your eyes and the hand, and the other hand presses it. Lower the
+hand or turn it away and the panel hides.
 
 THEMES
 SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat

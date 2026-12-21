@@ -295,41 +295,68 @@ class VR:
         return h[:, 3], fwd, np.cross(fwd, up), up
 
     def follow_wrist(self, side):
-        """Panel on the forearm of one hand (side = "left" / "right"): it follows that hand and faces your eyes,
-        and shows only while the arm is raised in front of you. Returns True while it shows."""
+        """Panel on one forearm, like a smartwatch (side = "left" / "right"): raise that hand in front of you and
+        turn it so you look at it, and the panel shows above the wrist, between your eyes and the hand.
+        Lower or turn the hand away and it hides. Returns True while it shows."""
+        now = time.time()
         hf = self._head_frame()
-        hands = self._hand_devices(time.time())
+        hands = self._hand_devices(now)
         idx = hands.get(side) if self.pose_ok(hands.get(side)) else None
         if idx is None:
             role = openvr.TrackedControllerRole_LeftHand if side == "left" else openvr.TrackedControllerRole_RightHand
             idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
         dm = self.device_m(idx) if idx not in (None, openvr.k_unTrackedDeviceIndexInvalid) else None
+        w = self._watch = getattr(self, "_watch", {"on": False, "since": 0.0, "pos": None})
         if hf is None or dm is None:
-            return False
+            return self._watch_keep(w, now, False)
         head, fwd, _right, up = hf
         wrist = dm[:, 3]
         to_head = head - wrist
         dist = float(np.linalg.norm(to_head))
-        raised = dist < 0.7 and (wrist - head) @ fwd > 0.05 and (head - wrist)[1] < 0.55
-        if not raised:
+        look = to_head / max(dist, 1e-6)
+        # which way the fingers point: from finger tracking when we have it, else the hand's forward axis
+        live = self._live.get(side)
+        fv = live[0] if live is not None else self.learnt.get(side)
+        fingers = dm[:, :3] @ fv if fv is not None else -dm[:, 2]
+        fingers = fingers / max(float(np.linalg.norm(fingers)), 1e-6)
+        raised = dist < 0.65 and (wrist - head) @ fwd > 0.08 and to_head[1] < 0.55
+        # looking at a watch: the fingers point across your view, not at you or away from you
+        across = abs(float(fingers @ look)) < 0.55
+        if not self._watch_keep(w, now, raised and across):
             return False
-        # a little towards the elbow and up from the wrist, upright, turned to the eyes
-        pos = wrist + dm[:, 2] * 0.10 + up * 0.05
-        look = head - pos
-        look = np.array([look[0], 0.0, look[2]])
-        n = np.linalg.norm(look)
+        # above the wrist, a little towards the elbow, and pulled towards your eyes so the hand stays behind it
+        elbow = -fingers
+        pos = wrist + elbow * 0.07 + up * 0.03 + look * 0.06
+        w["pos"] = pos if w["pos"] is None else w["pos"] * 0.6 + pos * 0.4    # steady
+        pos = w["pos"]
+        facing = head - pos
+        facing /= max(float(np.linalg.norm(facing)), 1e-6)
+        level = np.array([facing[0], 0.0, facing[2]])
+        n = float(np.linalg.norm(level))
         if n < 1e-3:
             return False
-        facing = look / n                          # from panel to head, level
-        right = np.cross(up, facing)
-        t = math.radians(self.cfg["wrist_tilt_deg"])
-        y = up * math.cos(t) - facing * math.sin(t)
-        z = np.cross(right, y)
+        right = np.cross(up, level / n)
+        right /= max(float(np.linalg.norm(right)), 1e-6)
+        y = np.cross(facing, right)              # face the eyes exactly
         m = np.zeros((3, 4))
-        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, z, pos
+        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, facing, pos
         self.panel_m = m
         self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
         return True
+
+    @staticmethod
+    def _watch_keep(w, now, want):
+        """Shows after the pose is held 0.25 s, hides after it is gone 0.6 s: no flicker."""
+        if want != w["on"]:
+            if not w.get("pend_t") or w.get("pend") != want:
+                w["pend"], w["pend_t"] = want, now
+            elif now - w["pend_t"] >= (0.25 if want else 0.6):
+                w["on"], w["pend_t"] = want, 0.0
+                if not want:
+                    w["pos"] = None
+        else:
+            w["pend_t"] = 0.0
+        return w["on"]
 
     def follow_dash(self):
         """Version A: where SteamVR shows HandDeck's window (dashboard tab, or pinned with "Float in World"),
