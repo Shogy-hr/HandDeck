@@ -623,7 +623,7 @@ class VR:
         """Gives SteamVR the panel picture. Default: through a PNG file (SteamVR loads it itself). Raw pixel
         uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame."""
         w, h = img.size
-        if (self.tex_w, self.tex_h) != (w, h) and self.tex_w is not None:
+        if (getattr(self, "tex_w", None), getattr(self, "tex_h", None)) != (w, h) and getattr(self, "tex_w", None) is not None:
             self._resized(w, h)
         self.tex_w, self.tex_h = w, h
         try:
@@ -881,7 +881,7 @@ class VR:
         A wider picture (a Stream Deck XL's 8 columns) makes the panel wider, so the keys keep their size."""
         if self.dash_mode and self.dash_width:
             return self.dash_width
-        wide = (self.tex_w or 768) / 768.0
+        wide = (getattr(self, "tex_w", None) or 768) / 768.0
         if self.cfg.get("anchor", "world") != "world":
             return self.cfg["width_m"] * 0.6 * wide
         return self.cfg["width_m"] * wide
