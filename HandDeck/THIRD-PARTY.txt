@@ -9,7 +9,8 @@ HandDeck bundles these packages (as downloaded from PyPI, unmodified) and downlo
 - Python 3.12 embeddable package (downloaded on first start) - PSF-2.0
 
 The telemetry protocol definitions (sc/game/telemetry/v1), and the game action names, short labels and field paths
-taken from CIG's StarDeck (actions.toml, assets.toml, fields.toml; adapted: our own labels, layouts and icons), are
+taken from CIG's StarDeck (actions.toml, assets.toml, fields.toml, and its standard Stream Deck profiles in
+profiles/*.toml, converted to HandDeck's decks/*.json; adapted: our own labels, layouts, icons and drawings), are
 Cloud Imperium Games', used under the Star Citizen Developer Terms and Licence (LICENSE-CIG-Developer-Terms.txt).
 
 SC-HANDDECK-SETUP.bat downloads and runs UmeFrame (MIT, https://github.com/Minty245/UmeFrame, by Minty and

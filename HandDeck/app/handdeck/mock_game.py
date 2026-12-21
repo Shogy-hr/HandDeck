@@ -116,7 +116,11 @@ class MockGame(api_pb2_grpc.GameTelemetryServiceServicer):
             st.ifcs_proximity_assist.CopyFrom(av(s["prox"]))
             st.ifcs_gravity_compensation.CopyFrom(av(s["grav"]))
             st.flight_light_amplification = s["lamp"]
-            v.flight.instruments.speed = 0.0
+            ins0 = v.flight.instruments
+            ins0.speed = 0.0
+            ins0.g_meter.current, ins0.g_meter.max = 0.0, 3.9
+            ins0.radar_altitude, ins0.vertical_speed_indicator, ins0.heading = 12.0, 0.0, 271.0
+            ins0.atmospheric_density = 0.0
             p = v.power
             p.powerplants = p.coolers = p.life_support = p.gravity_generators = p.sensors = p.shield_emitters = s["power"]
             p.engines, p.shield_generators, p.weapons = s["eng"], s["shld"], s["wpn"]
@@ -125,6 +129,8 @@ class MockGame(api_pb2_grpc.GameTelemetryServiceServicer):
             f.weapons.settings.gimbals_locked = s["gimbal_locked"]
             f.actor.state.locomotion = T.ActorLocomotionState.Value("ACTOR_LOCOMOTION_STATE_SEATED")
             f.actor.state.crew_role = T.ActorCrewRole.Value("ACTOR_CREW_ROLE_PILOT")
+            f.actor.state.seat_name = "Pilot Seat"
+            f.actor.state.operator_mode = T.ActorOperatorMode.Value("ACTOR_OPERATOR_MODE_FLIGHT")
             # gauges for the INFO page
             v.health = 0.97
             v.shields.level = 0.82 if s["shld"] else 0.0
@@ -148,12 +154,17 @@ class MockGame(api_pb2_grpc.GameTelemetryServiceServicer):
         a.vitals.oxygen.current, a.vitals.oxygen.max = 1.0, 1.0
         a.environment.breathable_atmosphere = not s["seated"]
         a.environment.ambient_radiation_rate = 0.0
-        a.state.player_name = "Demo Pilot"
+        a.state.player_name = "ShoGy_HR"
         a.state.crime_stat = 0
         for n in ("Stanton", "ArcCorp", "Area18"):
             a.state.location.hierarchy.add(display_name=n)
         a.state.location.jurisdiction.display_name = "ArcCorp"
         a.state.location.armistice_zone = not s["seated"]
+        g = f.game
+        g.state = T.GameState.Value("GAME_STATE_IN_GAME")
+        g.game_mode = "Persistent Universe"
+        g.debug.fps, g.debug.frame_time_ms, g.debug.main_thread_ms, g.debug.render_thread_ms = 72.0, 13.9, 9.1, 7.4
+        g.debug.network.ping_ms, g.debug.server.fps = 38.0, 30.0
         c = a.state.tracked_contract.details
         c.title, c.giver_name = "Missing Mining Team", "Recco Battaglia"
         c.objectives_completed, c.objectives_total = 0, 1

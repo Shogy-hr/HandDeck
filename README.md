@@ -26,6 +26,11 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   (PC or phone): drag cards with any of the game's 190+ telemetry actions onto the keys, swap and move keys between
   pages, share your layout as a link or suggest it in an issue, and download `layout.json` for the HandDeck folder
   (plus an empty **MY** page to fill).
+- **Like your Stream Deck**: SET › LAYOUT › STREAM DECK gives HandDeck the shape and pages of a Stream Deck (+ with
+  its touch strip and dial panels, XL, MK.2, Mini, Neo, + XL, Galleon). It reads your own Stream Deck profile from
+  the Stream Deck app and follows your changes live, or uses StarDeck's standard pages, or a `deck.json` from the
+  editor (where you can also open an exported `.streamDeckProfile`). Gauges, warning lights and dial panels are
+  display only.
 - **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
 - **REC** button in the SteamVR dashboard bar: start / stop OBS recording (reads OBS's WebSocket settings itself).
 - RESTART / QUIT from VR: never restart SteamVR (or the game).

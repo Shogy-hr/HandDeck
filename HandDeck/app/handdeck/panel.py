@@ -12,6 +12,7 @@ PAD = 16
 HEAD_H = 64
 TAB_H = 60
 GAP = 10
+STRIP_H = 230          # the Stream Deck + touch strip (dial panels)
 
 BG = (8, 24, 24, 235)
 EDGE = (36, 80, 76, 255)
@@ -122,7 +123,23 @@ def font(size, bold=True):
 
 
 class Layout:
+    """Where everything is on the panel picture. The HandDeck style is 4 x 4 keys; the Stream Deck style takes
+    the shape of the deck (columns x rows keys, and a strip of dial panels below)."""
+
     def __init__(self):
+        global W, H
+        cols, rows, ndial = model.shape()
+        self.sd = model.STYLE == "streamdeck"
+        top = PAD + HEAD_H + TAB_H + GAP + 4
+        if self.sd:
+            kw = max(150, (768 - 2 * PAD - (cols - 1) * GAP) // cols)
+            kh = 140
+            W = 2 * PAD + cols * kw + (cols - 1) * GAP
+            H = top + rows * kh + (rows - 1) * GAP + ((GAP + 8 + STRIP_H) if ndial else 0) + PAD
+        else:
+            W, H = 768, 720
+        self.W, self.H = W, H
+        self.page = None                          # set by HandDeck: which page the hits are for
         self.tabs = {}
         x = PAD
         names = model.PAGE_ORDER + ["SET", "RECENTER"]
@@ -134,15 +151,26 @@ class Layout:
             w = rw if name == "RECENTER" else tw
             self.tabs[name] = (x, PAD + HEAD_H, x + w, PAD + HEAD_H + TAB_H)
             x += w + GAP
-        top = PAD + HEAD_H + TAB_H + GAP + 4
-        bw = (W - 2 * PAD - (model.COLS - 1) * GAP) // model.COLS
-        bh = (H - top - PAD - (model.ROWS - 1) * GAP) // model.ROWS
-        self.cells = []
-        for r in range(model.ROWS):
-            for c in range(model.COLS):
-                x0 = PAD + c * (bw + GAP)
-                y0 = top + r * (bh + GAP)
-                self.cells.append((x0, y0, x0 + bw, y0 + bh))
+        # the 4 x 4 grid (HandDeck pages, and SET in either style)
+        bw = (W - 2 * PAD - 3 * GAP) / 4
+        bh = (H - top - PAD - 3 * GAP) / 4
+        self.grid4 = [(PAD + c * (bw + GAP), top + r * (bh + GAP), PAD + c * (bw + GAP) + bw, top + r * (bh + GAP) + bh)
+                      for r in range(4) for c in range(4)]
+        self.strip = None
+        if self.sd:
+            self.deck = [(PAD + c * (kw + GAP), top + r * (kh + GAP), PAD + c * (kw + GAP) + kw, top + r * (kh + GAP) + kh)
+                         for r in range(rows) for c in range(cols)]
+            if ndial:
+                sy = top + rows * kh + (rows - 1) * GAP + GAP + 8
+                dw = (W - 2 * PAD - (ndial - 1) * GAP) / ndial
+                self.deck += [(PAD + i * (dw + GAP), sy, PAD + i * (dw + GAP) + dw, sy + STRIP_H) for i in range(ndial)]
+                self.strip = (PAD - 6, sy - 6, W - PAD + 6, sy + STRIP_H + 6)
+        else:
+            self.deck = self.grid4
+
+    @property
+    def cells(self):
+        return self.deck if (self.sd and model.is_sd(self.page)) else self.grid4
 
     def hit(self, u, v):
         x0, y0, x1, y1 = self.handle
@@ -156,23 +184,30 @@ class Layout:
                 return ("btn", i)
         return None
 
-
     def box(self, target):
         kind, val = target
         if kind == "move":
             return self.handle
         if kind == "tab":
             return self.tabs.get(val)
-        return self.cells[val] if 0 <= val < len(self.cells) else None
+        c = self.cells
+        return c[val] if 0 <= val < len(c) else None
 
     def near(self, target, u, v, margin):
         """True when (u, v) is on target or within margin pixels of it."""
         b = self.box(target)
         return b is not None and b[0] - margin <= u <= b[2] + margin and b[1] - margin <= v <= b[3] + margin
 
-
 LAYOUT = Layout()
 apply_theme("handdeck")
+
+
+def relayout(page=None):
+    """After the style or the deck changed: new tabs, new shape (and a new picture size)."""
+    global LAYOUT
+    LAYOUT = Layout()
+    LAYOUT.page = page
+    return LAYOUT
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 
 
@@ -188,6 +223,8 @@ def _center(d, box, text, f, fill):
 
 def render(ui, frame, allowed, status):
     """ui: dict(page, hover, pressed, hold, toast, toast_until). Returns an RGBA Image."""
+    _SHIP_FRAME[0] = frame
+    LAYOUT.page = ui["page"]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, W - 1, H - 1), radius=22, fill=BG, outline=EDGE, width=3)
@@ -239,7 +276,8 @@ def render(ui, frame, allowed, status):
             ic = icons.get("hmd_recenter", 40, ink_t)
             img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
         else:
-            _center(d, box, name, font(18), ink_t)
+            lab = model.tab_label(name)
+            _center(d, box, lab, font(_fit_size(d, lab, box[2] - box[0] - 8, 18)), ink_t)
         hold = ui.get("hold")
         if hold and hold[0] == ("tab", name):
             frac = max(0.0, min(1.0, hold[1]))
@@ -254,14 +292,10 @@ def render(ui, frame, allowed, status):
     if time.time() - ui.get("linked_at", 0) < 2.5:
         _render_linked(d, img)
         return img
-    if ui["page"] == "INFO":
-        _render_info(d, img, frame)
-        return img
-
-    # buttons
+    # keys (and, on a Stream Deck page, the dial panels of its touch strip)
     page = model.PAGES[ui["page"]]
     if ui["page"] == "MY" and not any(page):
-        c = LAYOUT.cells
+        c = LAYOUT.grid4
         box = (c[0][0], c[0][1], c[15][2], c[15][3])
         d.rounded_rectangle(box, radius=16, outline=EDGE, width=2)
         _center(d, (box[0], box[1] + 150, box[2], box[1] + 200), "YOUR OWN PAGE", font(34), GOLD)
@@ -269,56 +303,477 @@ def render(ui, frame, allowed, status):
         _center(d, (box[0], box[1] + 250, box[2], box[1] + 285), "shogy-hr.com/handdeck/editor", font(22), GOLD)
         _center(d, (box[0], box[1] + 300, box[2], box[1] + 330), "and put layout.json in the HandDeck folder", font(18), DIM)
         return img
-    for i, box in enumerate(LAYOUT.cells):
+    cells = LAYOUT.cells
+    sd = model.is_sd(ui["page"])
+    if sd and LAYOUT.strip:
+        d.rounded_rectangle(LAYOUT.strip, radius=16, fill=_c(*[int(c * 0.45) for c in BG[:3]]), outline=EDGE, width=2)
+    data = None
+    for i, box in enumerate(cells):
         btn = page[i] if i < len(page) else None
-        if btn is None:
-            d.rounded_rectangle(box, radius=14, outline=EMPTY, width=1)
-            continue
-        if btn["kind"] == "pageinfo":            # which page of how many, across two keys
-            if i > 0 and page[i - 1] is btn:
-                continue
-            x0, y0, _x1, _y1 = box
-            if i + 1 < len(page) and page[i + 1] is btn:
-                box = (x0, y0, LAYOUT.cells[i + 1][2], LAYOUT.cells[i + 1][3])
-            d.rounded_rectangle(box, radius=14, outline=EDGE, width=1)
-            _center(d, box, btn["label"], font(24), DIM)
-            continue
-        state, sub, _act, ok = model.button_view(btn, frame, allowed)
-        if btn["kind"] == "goto" and btn["target"] == ui["page"]:
-            state = model.ON                       # the page you are on
-        base, lamp = COL.get(state, COL[model.UNKNOWN])
-        if not ok and state == "trigger":
-            base, lamp = COL[model.UNKNOWN]
-        hov = ui.get("hover") == ("btn", i)
-        prs = ui.get("pressed") == ("btn", i)
-        fill = PRESS if prs else base
-        outline = GOLD if hov else (HOLD_RED if btn.get("hold") else EDGE)
-        d.rounded_rectangle(box, radius=14, fill=fill, outline=outline, width=4 if hov else 2)
-        x0, y0, x1, y1 = box
-        hold = ui.get("hold")
-        if hold and hold[0] == ("btn", i):   # hold-to-confirm progress
-            frac = max(0.0, min(1.0, hold[1]))
-            d.rounded_rectangle((x0 + 4, y1 - 14, x0 + 4 + (x1 - x0 - 8) * frac, y1 - 6), radius=4, fill=HOLD_RED)
-        ink = PRESS_INK if prs else (INK if ok else DIM)
-        if btn["kind"] == "goto" and btn["label"] in ("< BACK", "NEXT >"):
-            _center(d, box, btn["label"], font(24), ink)
-            continue
-        big = (btn.get("action") or "").startswith("emote_")       # emotes: the picture is the point
-        isz = 58 if big else 38
-        ic = icons.get(icons.key_for(btn), isz, ink)
-        if ic is not None:
-            img.alpha_composite(ic, (int((x0 + x1) / 2 - isz / 2), int(y0 + 8)))
-        if big:
-            _center(d, (x0, y0 + 70, x1, y0 + 96), btn["label"], font(20), ink)
-        else:
-            _center(d, (x0, y0 + 50, x1, y0 + 80), btn["label"], font(23), ink)
-        if btn["kind"] == "goto":
-            pass
-        elif state != "trigger" or sub:
-            lc = lamp if ok or state != "trigger" else DIM
-            d.ellipse((x0 + 14, y1 - 33, x0 + 26, y1 - 21), fill=lc if state in (model.ON, model.DEPLOYING, model.RETRACTING) else None, outline=lc, width=2)
-            d.text((x0 + 33, y1 - 37), sub, font=font(18), fill=PRESS_INK if prs else lc)
+        if btn is not None and btn["kind"] in model.DISPLAY + ("opmode",) or (btn and btn["kind"] == "quantum" and sd):
+            if data is None:
+                data = model.strip_data(frame)
+        _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd)
     return img
+
+
+def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):
+    btn = page[i] if i < len(page) else None
+    if btn is None:
+        d.rounded_rectangle(box, radius=14, outline=EMPTY, width=1)
+        return
+    kind = btn["kind"]
+    hov = ui.get("hover") == ("btn", i)
+    prs = ui.get("pressed") == ("btn", i)
+    if kind == "panel":
+        _draw_panel(d, img, box, btn, data, view_of(ui, ui["page"], i, btn, data), hov or prs)
+        return
+    if kind == "gauge":
+        _draw_gauge(d, img, box, btn, frame, hov)
+        return
+    if kind == "annunciator":
+        from . import values
+        v = values.raw(frame, btn["field"])
+        _light(d, box, btn.get("label") or "", values.level(btn["field"], v), hov)
+        return
+    if kind == "status":
+        online = data and data.get("online")
+        col = OK if online else WARN
+        d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=GOLD if hov else EDGE, width=2)
+        x0, y0, x1, y1 = box
+        _center(d, (x0, y0 + 10, x1, y0 + 40), "TELEMETRY", font(17), DIM)
+        _center(d, (x0, y0 + 40, x1, y1 - 20), "LINKED" if online else "OFFLINE", font(26), col)
+        return
+    if kind == "foreign":
+        x0, y0, x1, y1 = box
+        d.rounded_rectangle(box, radius=14, outline=EMPTY, width=2)
+        _center(d, (x0, y0 + 10, x1, y1 - 30), btn.get("label") or "", font(19), DIM)
+        _center(d, (x0, y1 - 32, x1, y1 - 8), "OTHER PLUGIN", font(13), HANDLE)
+        return
+    if btn["kind"] == "pageinfo":            # which page of how many, across two keys
+        if i > 0 and page[i - 1] is btn:
+            return
+        x0, y0, _x1, _y1 = box
+        cells = LAYOUT.cells
+        if i + 1 < len(page) and page[i + 1] is btn:
+            box = (x0, y0, cells[i + 1][2], cells[i + 1][3])
+        d.rounded_rectangle(box, radius=14, outline=EDGE, width=1)
+        _center(d, box, btn["label"], font(24), DIM)
+        return
+    state, sub, _act, ok = model.button_view(btn, frame, allowed)
+    if btn["kind"] == "goto" and btn.get("target") == ui["page"]:
+        state = model.ON                       # the page you are on
+    base, lamp = COL.get(state, COL[model.UNKNOWN])
+    if not ok and state == "trigger":
+        base, lamp = COL[model.UNKNOWN]
+    fill = PRESS if prs else base
+    outline = GOLD if hov else (HOLD_RED if btn.get("hold") else EDGE)
+    d.rounded_rectangle(box, radius=14, fill=fill, outline=outline, width=4 if hov else 2)
+    x0, y0, x1, y1 = box
+    hold = ui.get("hold")
+    if hold and hold[0] == ("btn", i):   # hold-to-confirm progress
+        frac = max(0.0, min(1.0, hold[1]))
+        d.rounded_rectangle((x0 + 4, y1 - 14, x0 + 4 + (x1 - x0 - 8) * frac, y1 - 6), radius=4, fill=HOLD_RED)
+    ink = PRESS_INK if prs else (INK if ok else DIM)
+    if kind == "opmode":
+        _center(d, (x0, y0 + 10, x1, y0 + 40), btn.get("label") or "OPER", font(20), DIM if not prs else ink)
+        _center(d, (x0, y0 + 40, x1, y1 - 14), _fit_text(d, sub or "---", x1 - x0 - 16, 28), font(_fit_size(d, sub or "---", x1 - x0 - 16, 28)), ink)
+        return
+    if kind == "quantum" and sd and data and data.get("qt") in ("ALIGNING", "TRAVELING") and not prs:
+        _draw_qt_key(d, box, data, hov)
+        return
+    if btn["kind"] in ("goto", "back") and btn["label"] in ("< BACK", "NEXT >"):
+        _center(d, box, btn["label"], font(24), ink)
+        return
+    big = (btn.get("action") or "").startswith("emote_")       # emotes: the picture is the point
+    isz = 58 if big else 38
+    ic = icons.get(icons.key_for(btn), isz, ink)
+    if ic is not None:
+        img.alpha_composite(ic, (int((x0 + x1) / 2 - isz / 2), int(y0 + 8)))
+    label = btn["label"]
+    if big:
+        _center(d, (x0, y0 + 70, x1, y0 + 96), label, font(20), ink)
+    else:
+        _center(d, (x0, y0 + 50, x1, y0 + 80), label, font(_fit_size(d, label, x1 - x0 - 10, 23)), ink)
+    if btn["kind"] in ("goto", "back"):
+        pass
+    elif state != "trigger" or sub:
+        lc = lamp if ok or state != "trigger" else DIM
+        d.ellipse((x0 + 14, y1 - 33, x0 + 26, y1 - 21), fill=lc if state in (model.ON, model.DEPLOYING, model.RETRACTING) else None, outline=lc, width=2)
+        d.text((x0 + 33, y1 - 37), sub, font=font(18), fill=PRESS_INK if prs else lc)
+
+
+# --- display keys: gauges, lamps and the dial panels (they never send anything to the game) ---------------
+def _fit_size(d, text, maxw, size, smallest=12):
+    while size > smallest and d.textlength(text, font=font(size)) > maxw:
+        size -= 1
+    return size
+
+
+def _fit_text(d, text, maxw, size, smallest=14):
+    """The text, shortened with … only when even the smallest size is too wide."""
+    f = font(_fit_size(d, text, maxw, size, smallest))
+    if d.textlength(text, font=f) <= maxw:
+        return text
+    while text and d.textlength(text + "…", font=f) > maxw:
+        text = text[:-1]
+    return text + "…"
+
+
+def _wrap(d, text, f, maxw, lines):
+    out, cur = [], ""
+    for w in text.split():
+        t = (cur + " " + w).strip()
+        if d.textlength(t, font=f) <= maxw:
+            cur = t
+        else:
+            if cur:
+                out.append(cur)
+            cur = w
+        if len(out) == lines:
+            break
+    if cur and len(out) < lines:
+        out.append(cur)
+    if len(out) == lines and " ".join(out) != " ".join(text.split()):
+        last = out[-1]
+        while last and d.textlength(last + "…", font=f) > maxw:
+            last = last[:-1]
+        out[-1] = last + "…"
+    return out
+
+
+def _hex(c, default):
+    try:
+        c = c.lstrip("#")
+        if len(c) == 3:
+            c = "".join(x * 2 for x in c)
+        return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 255)
+    except (ValueError, AttributeError, IndexError):
+        return default
+
+
+def _draw_gauge(d, img, box, btn, frame, hov):
+    from . import values
+    x0, y0, x1, y1 = box
+    fid, look = btn["field"], btn.get("look", "number")
+    if fid == "qt":
+        t = model.info_view(frame)["qt"]
+        _tile(d, box, *t)
+        if hov:
+            d.rounded_rectangle(box, radius=14, outline=GOLD, width=3)
+        return
+    v = values.raw(frame, fid)
+    txt = values.text(fid, v)
+    lvl = values.level(fid, v)
+    frac = values.fraction(fid, v, btn.get("range"))
+    col = _lvl_col(lvl) if lvl != "none" else INK
+    title = btn.get("label") or ""
+    w, h = x1 - x0, y1 - y0
+    if look == "fill" and frac is not None:
+        accent = _hex(btn.get("color"), None) if btn.get("color") else None
+        if accent is None:
+            accent = _c(*[int(c * 0.55) for c in (col if lvl != "none" else GOLD)[:3]])
+        d.rounded_rectangle(box, radius=14, fill=_c(*[int(c * 0.35) for c in accent[:3]]), outline=GOLD if hov else EDGE, width=3 if hov else 2)
+        fy = y1 - 3 - (h - 6) * frac
+        if frac > 0:
+            d.rounded_rectangle((x0 + 3, max(y0 + 3, fy), x1 - 3, y1 - 3), radius=12, fill=accent)
+        _center(d, (x0, y0 + 8, x1, y0 + 36), title, font(19), INK)
+        _center(d, (x0, y0 + 34, x1, y1 - 8), txt, font(_fit_size(d, txt, w - 14, 34)), INK)
+        return
+    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=GOLD if hov else (col if lvl.startswith("bad") else EDGE),
+                        width=3 if (hov or lvl.startswith("bad")) else 2)
+    _center(d, (x0, y0 + 6, x1, y0 + 32), title, font(18), DIM)
+    if look in ("ring", "arc") and frac is not None:
+        r = min(w, h - 34) / 2 - 8
+        cx, cy = (x0 + x1) / 2, y0 + 34 + (h - 34) / 2 - 2
+        n = 24
+        span, start = (360, -90) if look == "ring" else (270, 135)
+        lit = int(round(frac * n))
+        for k in range(n):
+            a0 = start + span * k / n
+            a1 = a0 + span / n * 0.62
+            d.arc((cx - r, cy - r, cx + r, cy + r), a0, a1, fill=col if k < lit else EMPTY, width=max(5, int(r * 0.2)))
+        if look == "ring":
+            _center(d, (cx - r, cy - r, cx + r, cy + r), txt, font(_fit_size(d, txt, r * 1.4, 22)), INK)
+        else:
+            _center(d, (cx - r, cy - r * 0.5, cx + r, cy + r * 0.35), txt, font(_fit_size(d, txt, r * 1.4, 18)), INK)
+            word = {"ok": "SAFE", "warn": "WARNING", "bad": "DANGER", "badblink": "DANGER"}.get(lvl, "")
+            _center(d, (cx - r, cy + r * 0.3, cx + r, cy + r * 0.8), word, font(13), col)
+        return
+    sm = 26 if (frac is not None) else 12
+    _center(d, (x0, y0 + 30, x1, y1 - sm), txt, font(_fit_size(d, txt, w - 14, 32)), col if lvl not in ("none", "lit") else INK)
+    if frac is not None:
+        bx0, bx1, by = x0 + 12, x1 - 12, y1 - 20
+        if look == "bar":
+            n = 12
+            sw = (bx1 - bx0) / n
+            for k in range(n):
+                on = k < int(round(frac * n))
+                d.rectangle((bx0 + k * sw + 1, by, bx0 + (k + 1) * sw - 2, by + 9), fill=col if on and lvl != "none" else (DIM if on else EMPTY))
+        else:
+            d.rounded_rectangle((bx0, by, bx1, by + 8), radius=4, fill=EMPTY)
+            d.rounded_rectangle((bx0, by, bx0 + max(6, (bx1 - bx0) * frac), by + 8), radius=4, fill=col if lvl != "none" else DIM)
+
+
+def _draw_qt_key(d, box, data, hov):
+    x0, y0, x1, y1 = box
+    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=GOLD if hov else LEVEL_COL["lit"], width=3)
+    _center(d, (x0, y0 + 6, x1, y0 + 30), data["qt"], font(17), INK)
+    eta = model._dur(data["qt_eta"]) if data.get("qt_eta") is not None else "--"
+    _center(d, (x0, y0 + 28, x1, y0 + 44), "ETA", font(12), DIM)
+    _center(d, (x0, y0 + 42, x1, y1 - 36), eta, font(32), GOLD)
+    if data.get("qt_dist") is not None:
+        _center(d, (x0, y1 - 38, x1, y1 - 20), model._dist(data["qt_dist"]).upper().replace(" ", " "), font(15), INK)
+    d.line((x0 + 18, y1 - 12, x1 - 18, y1 - 12), fill=DIM, width=2)
+    d.ellipse((x1 - 24, y1 - 17, x1 - 14, y1 - 7), outline=INK, width=2)
+
+
+VIEW_ALIAS = {"SPEED": "SPD", "HEADING": "HDG", "ALTITUDE": "ALT", "ATMO": "ATM", "ATMOSPHERE": "ATM", "GFORCE": "G",
+              "G-FORCE": "G", "LOCATION": "LOC", "CONTRACT": "MSN", "OBJECTIVE": "OBJ"}
+
+
+def view_of(ui, page, i, btn, data):
+    """The view a dial panel shows: the one tapped to, else its start view (AUTO: what fits the flight)."""
+    views = model.PANELS[btn["panel"]]
+    v = ui.get("views", {}).get((page, i))
+    if v is None:
+        st = VIEW_ALIAS.get(str(btn.get("start", "")).upper(), str(btn.get("start", "")).upper())
+        if st == "AUTO" or (btn["panel"] == "flight" and st not in views):
+            ins = (data or {}).get("ins") or {}
+            st = "ALT" if ins.get("alt") is not None else "G"
+        v = st if st in views else views[0]
+    if btn["panel"] == "nav" and v == "LOC" and data and data.get("qt") in ("ALIGNING", "TRAVELING"):
+        v = "QT"                                   # the quantum drive takes over while it spools or travels
+    return v
+
+
+def _chips(d, x0, y, x1, views, cur, compact):
+    """The tab chips across the top of a dial panel (tap the panel for the next one)."""
+    if compact:
+        f = font(13)
+        tw = d.textlength(cur, font=f) + 12
+        d.rounded_rectangle((x1 - tw - 6, y, x1 - 6, y + 20), radius=4, fill=GOLD)
+        _center(d, (x1 - tw - 6, y, x1 - 6, y + 20), cur, f, PRESS_INK)
+        return
+    f = font(12 if len(views) > 4 else 13)
+    widths = [d.textlength(v, font=f) + 10 for v in views]
+    x = x0 + 8
+    if sum(widths) + 4 * len(views) > x1 - x0 - 12:
+        f = font(10)
+        widths = [d.textlength(v, font=f) + 7 for v in views]
+    for v, w in zip(views, widths):
+        on = v == cur
+        d.rounded_rectangle((x, y, x + w, y + 20), radius=4, fill=GOLD if on else None, outline=GOLD if on else EDGE, width=1)
+        _center(d, (x, y, x + w, y + 20), v, f, PRESS_INK if on else DIM)
+        x += w + 4
+
+
+def _draw_panel(d, img, box, btn, data, view, hot):
+    x0, y0, x1, y1 = box
+    h = y1 - y0
+    compact = h < 200
+    d.rounded_rectangle(box, radius=14, fill=_c(*[int(c * 0.7) for c in BG[:3]]), outline=GOLD if hot else EDGE, width=3 if hot else 2)
+    d.text((x0 + 10, y0 + 7), btn.get("label") or "", font=font(15), fill=GOLD)
+    p = btn["panel"]
+    if compact:
+        _chips(d, x0, y0 + 6, x1, model.PANELS[p], view, True)
+        top = y0 + 30
+    else:
+        _chips(d, x0, y0 + 30, x1, model.PANELS[p], view, False)
+        top = y0 + 58
+    L, R = x0 + 10, x1 - 10
+    cw = R - L
+    data = data or {}
+    if not data.get("online"):
+        _center(d, (x0, top, x1, y1 - 10), "OFFLINE", font(24), DIM)
+        return
+
+    def line(y, text, size, col, center=False):
+        if text == "":
+            return y
+        t = _fit_text(d, text or "--", cw, size, min(size, 14))
+        f = font(_fit_size(d, t, cw, size, min(size, 14)))
+        if center:
+            _center(d, (L, y, R, y + size + 6), t, f, col)
+        else:
+            d.text((L, y), t, font=f, fill=col)
+        return y + size + 6
+
+    big = 30 if compact else 34
+    y = top + (2 if compact else 8)
+    if p == "pilot":
+        if view == "PILOT":
+            y = line(y, (data.get("name") or "--"), big - 6, INK)
+            cs = data.get("crime")
+            y = line(y + (0 if compact else 6), "CRIMESTAT", 14, DIM)
+            line(y, "CLEAN" if not cs else "CS %d" % cs, 24, LEVEL_COL["ok"] if not cs else LEVEL_COL["bad"])
+            if not compact:
+                r = 30
+                cx, cy = R - r, y1 - r - 14
+                colb = LEVEL_COL["ok"] if not cs else LEVEL_COL["bad"]
+                d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=colb, width=5)
+                _center(d, (cx - r, cy - r, cx + r, cy + r), str(cs or 0), font(26), colb)
+        elif view == "LAW":
+            y = line(y, "JURISDICTION", 14, DIM)
+            y = line(y, data.get("jur") or "UNGOVERNED", big - 8, INK)
+            arm = data.get("armistice")
+            line(y + 4, "ARMISTICE ZONE" if arm else "NO ARMISTICE", 17, LEVEL_COL["ok"] if arm else LEVEL_COL["warn"])
+        else:
+            loco = data.get("loco")
+            role = {"PILOT": "PILOT", "GUNNER": "GUNNER", "CREW": "CREW"}.get(data.get("role")) if loco == "SEATED" else \
+                {"ON_FOOT": "ON FOOT", "EVA": "EVA"}.get(loco, "--")
+            y = line(y, role, big - 6, INK)
+            y = line(y, (data.get("seat") or "").upper() or "NO SEAT", 15, DIM)
+            if not compact:
+                y = line(y, (data.get("ship") or "").upper(), 15, DIM)
+                line(y + 4, "OPS: " + str(data.get("opmode") or "---").replace("_", " "), 15, GOLD)
+    elif p == "nav":
+        if view == "LOC":
+            pl = data.get("places") or []
+            y = line(y, " / ".join(pl[:-1]).upper(), 13, DIM)
+            y = line(y, (pl[-1] if pl else "--").upper(), big - 6, INK)
+            if not compact:
+                y = line(y + 4, (data.get("jur") or "UNGOVERNED").upper(), 15, DIM)
+                arm = data.get("armistice")
+                line(y, "ARMISTICE" if arm else "", 15, LEVEL_COL["ok"])
+            else:
+                line(y, (data.get("jur") or "UNGOVERNED").upper(), 13, DIM)
+        else:
+            q = data.get("qt")
+            y = line(y, "TO " + (data.get("qt_dest") or "--").upper(), 13, DIM)
+            if q in ("ALIGNING", "TRAVELING") and data.get("qt_eta") is not None:
+                y = line(y, model._dur(data["qt_eta"]), big, GOLD)
+            else:
+                word = {"IDLE": "READY", "OFF": "OFF", "COOLDOWN": "COOLDOWN", "ALIGNING": "SPOOLING"}.get(q, "--")
+                y = line(y, word, big - 6, LEVEL_COL["ok"] if q == "IDLE" else INK)
+            if data.get("qt_dist") is not None:
+                y = line(y, model._dist(data["qt_dist"]).upper() + " LEFT", 15, INK)
+            if not compact:
+                ly = y1 - 22
+                d.line((L + 8, ly, R - 10, ly), fill=INK, width=2)
+                d.polygon([(L, ly - 6), (L + 14, ly), (L, ly + 6)], fill=GOLD)
+                d.ellipse((R - 14, ly - 6, R - 2, ly + 6), outline=INK, width=2)
+    elif p == "mission":
+        m = data.get("msn")
+        if not m:
+            _center(d, (x0, top, x1, y1 - 10), "NO CONTRACT", font(20), INK)
+        elif view == "MSN":
+            y = line(y, (m["giver"] or "").upper(), 13, GOLD)
+            f = font(17 if compact else 20)
+            for t in _wrap(d, (m["title"] or "").upper(), f, cw, 2 if compact else 4):
+                d.text((L, y), t, font=f, fill=INK)
+                y += (17 if compact else 20) + 4
+            left = "NO TIME LIMIT"
+            if m.get("ends"):
+                import time as _t
+                left = model._dur(max(0, m["ends"] - _t.time())) + " LEFT"
+            d.text((L, y1 - 28), "%d/%d" % (m["done"], m["total"]), font=font(20), fill=INK)
+            sz = _fit_size(d, left, cw - 50, 13)
+            d.text((R - d.textlength(left, font=font(sz)), y1 - 24), left, font=font(sz), fill=DIM)
+        else:
+            y = line(y, "OBJECTIVE", 13, GOLD)
+            f = font(16 if compact else 19)
+            for t in _wrap(d, (m["obj"] or "--").upper(), f, cw, 3 if compact else 6):
+                d.text((L, y), t, font=f, fill=INK)
+                y += (16 if compact else 19) + 4
+    elif p == "flight":
+        ins = data.get("ins")
+        if not ins:
+            _center(d, (x0, top, x1, y1 - 10), "NOT FLYING", font(20), DIM)
+        else:
+            from . import values
+            spd = values.text("speed", ins["speed"])
+            alt = "--" if ins["alt"] is None else values.text("alt", ins["alt"])
+            g = "--" if ins["g"] is None else "%.1f G" % ins["g"]
+            if view == "ALL":
+                rows = [("SPD", spd), ("ALT", alt), ("HDG", "%03d°" % round(ins["hdg"] or 0)), ("VSI", "%.0f m/s" % (ins["vsi"] or 0)),
+                        ("ATM", "%.2f" % (ins["atm"] or 0)), ("G", g)]
+                for lab, val in rows[:4 if compact else 6]:
+                    d.text((L, y), lab, font=font(14), fill=DIM)
+                    vv = _fit_text(d, val, cw - 44, 17)
+                    d.text((R - d.textlength(vv, font=font(17)), y - 2), vv, font=font(17), fill=INK)
+                    y += 22 if compact else 26
+            elif view == "HDG":
+                line(y + 10, "%03d°" % round(ins["hdg"] or 0), big + 4, INK, True)
+            elif view == "SPD":
+                line(y + 10, spd, big - 4, INK, True)
+            elif view == "ALT":
+                y = line(y + 4, alt, big - 4, INK, True)
+                line(y, "VSI %.0f m/s" % (ins["vsi"] or 0), 15, DIM, True)
+            elif view == "ATM":
+                y = line(y + 4, "%.2f" % (ins["atm"] or 0), big - 2, INK, True)
+                line(y, "kg/m³", 15, DIM, True)
+            else:
+                y = line(y + 2, g, big, GOLD, True)
+                if ins.get("gpeak") is not None:
+                    line(y, "PEAK %.1f" % ins["gpeak"], 14, DIM, True)
+                # scale -3 .. +12, blue / yellow / red
+                by = y1 - (26 if compact else 36)
+                lo, hi = -3.0, 12.0
+                for k in range(30):
+                    gv = lo + (hi - lo) * k / 30
+                    col = (90, 170, 220, 255) if gv < 6 else (230, 200, 70, 255) if gv < 9 else (230, 80, 70, 255)
+                    xa = L + cw * k / 30
+                    d.rectangle((xa, by, xa + cw / 30 - 1, by + 6), fill=col)
+                if ins["g"] is not None:
+                    xm = L + cw * (max(lo, min(hi, ins["g"])) - lo) / (hi - lo)
+                    d.polygon([(xm - 6, by + 18), (xm + 6, by + 18), (xm, by + 6)], fill=INK)
+                if not compact:
+                    d.text((L, by + 10), "-3", font=font(12), fill=DIM)
+                    d.text((R - 22, by + 10), "+12", font=font(12), fill=DIM)
+    elif p == "game":
+        gm = data.get("game")
+        if not gm:
+            _center(d, (x0, top, x1, y1 - 10), "NO DATA", font(20), DIM)
+        elif view == "STATE":
+            st = "PAUSED" if gm.get("menu") and gm.get("state") == "IN_GAME" else \
+                {"IN_GAME": "IN GAME", "LOADING": "LOADING", "FRONT_END": "MENUS"}.get(gm.get("state"), "--")
+            y = line(y, st, big - 6, INK)
+            y = line(y, (gm.get("mode") or "").upper(), 14, DIM)
+            if gm.get("shard") and not compact:
+                line(y, gm["shard"].upper(), 13, DIM)
+        else:
+            def num(v, fmt):
+                return "--" if v is None else fmt % v
+            if view == "PERF":
+                rows = [("FPS", num(gm.get("fps"), "%.0f")), ("FRAME", num(gm.get("ft"), "%.1f ms"))]
+            elif view == "LOAD":
+                vr_ = gm.get("vram")
+                rows = [("MAIN", num(gm.get("main"), "%.1f ms")), ("RENDER", num(gm.get("render"), "%.1f ms")),
+                        ("GPU", num(gm.get("gpu"), "%.1f ms")), ("VRAM", "%d/%d MB" % vr_ if vr_ else "--")]
+            else:
+                rows = [("PING", num(gm.get("ping"), "%.0f ms")), ("SRV FPS", num(gm.get("sfps"), "%.0f")),
+                        ("LOSS", num(gm.get("loss"), "%.1f%%"))]
+            if all(r[1] == "--" for r in rows):
+                line(y, "DEBUG STATS OFF", 14, DIM)
+                if not compact:
+                    for t in _wrap(d, "In the game: server.game.telemetry.debug.displayinfo=1", font(13), cw, 3):
+                        y += 20
+                        d.text((L, y + 6), t, font=font(13), fill=DIM)
+            else:
+                for lab, val in rows[:3 if compact else 4]:
+                    d.text((L, y), lab, font=font(14), fill=DIM)
+                    vv = _fit_text(d, val, cw - 60, 18)
+                    d.text((R - d.textlength(vv, font=font(18)), y - 2), vv, font=font(18), fill=INK)
+                    y += 22 if compact else 28
+    elif p == "ship":
+        from . import values
+        rows = {"ALL": ("shields", "hull", "h2_fuel", "qt_fuel"), "DEF": ("shields", "hull"), "FUEL": ("h2_fuel", "qt_fuel")}[view]
+        y = line(y, (data.get("ship") or "NO SHIP").upper(), 15, INK)
+        for fid in rows[:3 if compact else 4]:
+            v = _SHIP_FRAME[0] and values.raw(_SHIP_FRAME[0], fid)
+            frac = values.fraction(fid, v)
+            d.text((L, y), values.FIELDS[fid]["label"], font=font(13), fill=DIM)
+            vv = values.text(fid, v)
+            d.text((R - d.textlength(vv, font=font(15)), y - 1), vv, font=font(15), fill=INK)
+            y += 18
+            d.rounded_rectangle((L, y, R, y + 6), radius=3, fill=EMPTY)
+            if frac:
+                d.rounded_rectangle((L, y, L + cw * frac, y + 6), radius=3, fill=_lvl_col(values.level(fid, v)))
+            y += 12
+
+
+_SHIP_FRAME = [None]       # the frame the ship panel reads (set by render)
 
 
 def set_action(i, set_page):
@@ -467,51 +922,19 @@ def _tile(d, box, title, big, small, bar, level):
         d.rounded_rectangle((bx0, by, bx0 + max(6, (bx1 - bx0) * bar), by + 8), radius=4, fill=col if level != "none" else DIM)
 
 
-def _light(d, box, title, level):
+def _light(d, box, title, level, hov=False):
     x0, y0, x1, y1 = box
     col = _lvl_col(level)
     lit = level not in ("none",) and col != DIM
-    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=EDGE, width=2)
+    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=GOLD if hov else EDGE, width=3 if hov else 2)
     inner = (x0 + 12, y0 + 12, x1 - 12, y1 - 12)
     d.rounded_rectangle(inner, radius=12, outline=col if lit else EDGE, width=5 if lit else 2)
-    _center(d, inner, title, font(32), col if lit else DIM)
-
-
-def _render_info(d, img, frame):
-    t = model.info_view(frame)
-    c = LAYOUT.cells
-    for i, k in enumerate(("health", "oxygen", "breath", "rad")):
-        _tile(d, c[i], *t[k])
-    for i, k in enumerate(("hit", "prox", "misl")):
-        _light(d, c[4 + i], t[k][0], t[k][4])
-    _tile(d, c[7], *t["h2"])
-    for i, k in enumerate(("boost", "shields", "hull", "qt")):
-        _tile(d, c[8 + i], *t[k])
-    # bottom row: pilot / location / mission strip, like the Stream Deck + touch strip
-    x0, y0, x1, y1 = c[12][0], c[12][1], c[15][2], c[15][3]
-    d.rounded_rectangle((x0, y0, x1, y1), radius=14, fill=_c(*[int(c * 0.55) for c in BG[:3]]), outline=EDGE, width=2)
-    w = (x1 - x0) / 3
-    name, crime_txt, crime = t["pilot"]
-    sec = [(x0, "PILOT", name, crime_txt, LEVEL_COL["ok"] if crime == 0 else LEVEL_COL["bad"]),
-           (x0 + w, t["where"][0] or "LOCATION", t["where"][1], t["where"][2], DIM),
-           (x0 + 2 * w, t["mission"][0], t["mission"][1], t["mission"][2], DIM)]
-    for i, (sx, head, main, sub, sc) in enumerate(sec):
-        if i:
-            d.line((sx, y0 + 12, sx, y1 - 12), fill=EDGE, width=2)
-        d.text((sx + 14, y0 + 10), head[:24], font=font(15), fill=GOLD)
-        f = font(26 if len(main) <= 12 else 19)
-        while main and d.textlength(main, font=f) > w - 24:
-            main = main[:-1]
-        d.text((sx + 14, y0 + 34), main, font=f, fill=INK)
-        sf = font(16)
-        while sub and d.textlength(sub, font=sf) > w - 24:
-            sub = sub[:-1]
-        d.text((sx + 14, y1 - 32), sub, font=sf, fill=sc)
+    _center(d, inner, title, font(_fit_size(d, title, inner[2] - inner[0] - 10, 32)), col if lit else DIM)
 
 
 # --- waiting for the game / link made ------------------------------------------------------------
 def _grid_box():
-    c = LAYOUT.cells
+    c = LAYOUT.grid4
     return (c[0][0], c[0][1], c[15][2], c[15][3])
 
 

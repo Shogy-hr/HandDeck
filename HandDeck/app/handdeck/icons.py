@@ -729,18 +729,30 @@ EMOTES = {
 DRAW.update(EMOTES)
 
 
+# StarDeck's field ids (Stream Deck keys) -> HandDeck's icons
+FIELD_ICON = {"ifcs_coupled": "decouple", "ifcs_cruise": "cruise", "doors_open": "doors", "doors_lock": "door_lock",
+              "pwr_engines": "pwr_eng", "pwr_shields": "pwr_shld", "pwr_weapons": "pwr_wpn", "ifcs_g_safe": "g_safe",
+              "ifcs_esp": "esp", "ifcs_speed_limiter": "spd_lim", "ifcs_prox_assist": "prox", "ifcs_gravity_comp": "gravcomp",
+              "wpn_gimbal": "gimbal", "flight_light_amp": "light_amp", "turret_light_amp": "light_amp"}
+PAGE_ICON = {"flight": "master_mode", "pilot": "master_mode", "mining": "goto_mine", "salvage": "goto_salv",
+             "scanning": "goto_scan", "social": "goto_social", "on foot": "mobiglas", "ship": "pwr_all"}
+
+
 def key_for(btn):
     """Which icon a button uses: one chosen in the editor, else its field, action, page or special kind."""
     if btn.get("icon") in DRAW:
         return btn["icon"]
     if btn.get("kind") == "goto":
-        return "goto_" + btn["target"].rstrip("123").lower()
+        t = str(btn.get("target", ""))
+        n = "goto_" + t.rstrip("123").lower()
+        return n if n in DRAW else PAGE_ICON.get(t.lower())
     a = btn.get("action") or ""
     if a in DRAW:
         return a
     if a.startswith("emote_"):
         return "emote"
-    return btn.get("field") or a or btn.get("kind")
+    f = btn.get("field")
+    return FIELD_ICON.get(f, f) or a or btn.get("kind")
 
 
 def get(name, size, color):

@@ -134,6 +134,42 @@ def special(label, what):
     return {"kind": what, "label": label}
 
 
+# --- display keys: they show the game's state and never send anything to the game ------------------
+# gauges and lamps read StarDeck's fields (fields.py); "qt" is HandDeck's own quantum travel tile
+GAUGE_LOOKS = ("number", "fill", "ring", "arc", "bar")
+# the Stream Deck + dials (here: panels you tap for the next view) and their views
+PANELS = {"pilot": ("PILOT", "LAW", "SEAT"), "nav": ("LOC", "QT"), "mission": ("MSN", "OBJ"),
+          "flight": ("ALL", "HDG", "SPD", "ALT", "ATM", "G"), "game": ("STATE", "PERF", "LOAD", "NET"),
+          "ship": ("ALL", "DEF", "FUEL")}
+PANEL_LABEL = {"pilot": "PILOT", "nav": "NAVIGATION", "mission": "MISSION", "flight": "FLIGHT", "game": "GAME", "ship": "SHIP"}
+DISPLAY = ("gauge", "annunciator", "panel", "status", "foreign")
+
+
+def _field_label(fid):
+    from .fields import FIELDS
+    return "QUANTUM" if fid == "qt" else FIELDS[fid]["label"]
+
+
+def gauge(field, look="number"):
+    return {"kind": "gauge", "label": _field_label(field), "field": field, "look": look}
+
+
+def lamp(field):
+    return {"kind": "annunciator", "label": _field_label(field), "field": field}
+
+
+def dial(what, start=None):
+    b = {"kind": "panel", "label": PANEL_LABEL[what], "panel": what}
+    if start:
+        b["start"] = start
+    return b
+
+
+def opmode():
+    """Shows the operator mode (FLIGHT, MINING ...); a press steps to the next one."""
+    return {"kind": "opmode", "label": "OPER"}
+
+
 # --- pages: 4 columns x 4 rows ---------------------------------------------------------------------
 # Actions and labels follow StarDeck's catalogue (actions.toml / assets.toml, CIG, Star Citizen Developer Terms).
 def goto(label, page):
@@ -205,11 +241,82 @@ PAGES = {
     "SOCIAL3": _emote_page(2),
 }
 # the tabs along the top; WORK and SOCIAL open the page of that group you used last
-PAGES["INFO"] = [None] * 16          # drawn as gauges and lights (display only, nothing to press)
+PAGES["INFO"] = [                   # gauges, lights and panels: display only (a panel's tap shows its next view)
+    gauge("health"), gauge("oxygen", "ring"), gauge("breathable"), gauge("ambient_radiation", "arc"),
+    lamp("ann_hit"), lamp("ann_prox"), lamp("ann_misl"), gauge("h2_fuel", "bar"),
+    gauge("boost_reserves", "bar"), gauge("shields", "bar"), gauge("hull", "bar"), gauge("qt"),
+    dial("pilot"), dial("nav"), dial("mission"), dial("flight", "AUTO"),
+]
 PAGES["MY"] = [None] * 16            # your own page: build it in the editor (shogy-hr.com/handdeck/editor/)
 PAGE_ORDER = ["PILOT", "SHIP", "WORK", "FOOT", "SOCIAL", "INFO", "MY"]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
+HD_PAGES, HD_ORDER, HD_GROUPS = PAGES, PAGE_ORDER, GROUPS
+
+
+# --- STREAM DECK style: any Stream Deck model, from StarDeck's standard profile or the user's own --------
+# A deck (streamdeck.py) has pages of cols x rows keys and a strip of dials; here a page is one list:
+# the keys first, then the dials. Pages that are folders have no tab (a key opens them).
+DECK = None
+SD_PAGES, SD_ROLES, SD_LABELS, SD_TABS = {}, {}, {}, []
+STYLE = "handdeck"
+
+
+def set_deck(deck):
+    """Uses this deck (from streamdeck.py) for the Stream Deck style."""
+    global DECK, SD_PAGES, SD_ROLES, SD_LABELS, SD_TABS
+    DECK = deck
+    SD_PAGES = {p["name"]: list(p["keys"]) + list(p["dials"]) for p in deck["pages"]}
+    SD_ROLES = {p["name"]: p.get("role") for p in deck["pages"]}
+    SD_LABELS = {p["name"]: p["label"] for p in deck["pages"]}
+    SD_TABS = [p["name"] for p in deck["pages"] if p.get("tab", True)][:12]
+    if STYLE == "streamdeck":
+        set_style("streamdeck")
+
+
+def set_style(style):
+    """'handdeck' (4 x 4 keys) or 'streamdeck' (the shape and pages of a Stream Deck)."""
+    global PAGES, PAGE_ORDER, GROUPS, STYLE
+    STYLE = "streamdeck" if style == "streamdeck" and DECK else "handdeck"
+    if STYLE == "streamdeck":
+        PAGES, PAGE_ORDER, GROUPS = dict(SD_PAGES), list(SD_TABS), {}
+    else:
+        PAGES, PAGE_ORDER, GROUPS = HD_PAGES, HD_ORDER, HD_GROUPS
+
+
+def is_sd(page):
+    return STYLE == "streamdeck" and page in SD_PAGES
+
+
+def shape():
+    """(columns, rows, dials) of the pages on show."""
+    if STYLE == "streamdeck":
+        return DECK["cols"], DECK["rows"], DECK["dials"]
+    return COLS, ROWS, 0
+
+
+def tab_label(name):
+    return SD_LABELS.get(name, name) if STYLE == "streamdeck" else name
+
+
+def first_page():
+    return PAGE_ORDER[0] if PAGE_ORDER[0] not in GROUPS else GROUPS[PAGE_ORDER[0]][0]
+
+
+def _add_stardeck_toggles():
+    """Every switch StarDeck knows (fields.py) can be a toggle key too, by its StarDeck field id."""
+    from .fields import FIELDS
+    for fid, f in FIELDS.items():
+        if "action" in f and fid not in F:
+            path = f.get("path") or ("@all_power" if f.get("extract") == "AllPowerOn" else "@light_amp")
+            F[fid] = {"path": path, "action": f["action"]}
+            if f.get("invert"):
+                F[fid]["invert"] = True
+            if f.get("back"):
+                F[fid]["back"] = f["back"]
+
+
+_add_stardeck_toggles()
 
 
 def tab_of(page):
@@ -224,6 +331,20 @@ def context_page(frame):
     if frame is None or not frame.HasField("actor") or not frame.actor.HasField("state"):
         return None
     loco = enum_text(frame, "actor.state.locomotion")
+    if STYLE == "streamdeck":
+        op = enum_text(frame, "actor.state.operator_mode")
+        crew = enum_text(frame, "actor.state.crew_role")
+        role = None
+        if loco in ("ON_FOOT", "EVA"):
+            role = "foot"
+        elif loco == "SEATED":
+            role = {"MINING": "mining", "SALVAGE": "salvage", "SCANNING": "scanning"}.get(op) or \
+                ("ship" if crew in ("GUNNER", "CREW") else "flight")
+        for want in (role, "flight" if role in ("mining", "salvage", "scanning", "ship") else None):
+            for name, r in SD_ROLES.items():
+                if want and r == want:
+                    return name
+        return None
     if loco in ("ON_FOOT", "EVA"):
         return "FOOT"
     if loco == "SEATED":
@@ -244,9 +365,11 @@ def button_view(btn, frame, allowed):
         return None
     kind = btn["kind"]
     if kind == "toggle":
-        f = F[btn["field"]]
+        f = F.get(btn["field"])
+        if f is None:
+            return UNKNOWN, "--", None, False
         st = read_state(frame, f)
-        act = f["action"]
+        act = f["back"] if f.get("back") and st == ON else f["action"]
         ok = (allowed is None or act in allowed) and st in (ON, OFF)
         sub = {ON: "ON", OFF: "OFF", DEPLOYING: "MOVING", RETRACTING: "MOVING", UNKNOWN: "--"}[st]
         if btn["field"] == "gear" and st in (ON, OFF):
@@ -256,7 +379,7 @@ def button_view(btn, frame, allowed):
         if btn["field"] == "door_lock" and st in (ON, OFF):
             sub = "LOCKED" if st == ON else "UNLOCKED"
         return st, sub, act, ok
-    if kind == "goto":
+    if kind in ("goto", "back"):
         return "trigger", "", None, True
     if kind == "pageinfo":
         return "trigger", "", None, False
@@ -270,6 +393,14 @@ def button_view(btn, frame, allowed):
         ok = m in ("SCM", "NAVIGATION") and (allowed is None or act in allowed)
         sub = {"SCM": "SCM", "NAVIGATION": "NAV", "STEALTH": "STEALTH"}.get(m, "--")
         return (ON if m == "NAVIGATION" else OFF if m == "SCM" else UNKNOWN), sub, act, ok
+    if kind in DISPLAY:
+        return "display", "", None, False
+    if kind == "opmode":
+        op = enum_text(frame, "actor.state.operator_mode")
+        act = "v_operator_mode_cycle_forward"
+        ok = op is not None and (allowed is None or act in allowed)
+        sub = {None: "---", "UNSPECIFIED": "---", "INACTIVE": "---", "QUANTUM_NAVIGATION": "QT NAV"}.get(op, op)
+        return "trigger", sub, act, ok
     if kind == "quantum":
         q = enum_text(frame, "vehicle.state.quantum_travel.state")
         act = "v_toggle_qdrive_engagement"
@@ -335,6 +466,8 @@ def info_view(frame):
         lvl = {"NOMINAL": "ok", "OFF": "none", "MINOR_ON": "warn", "MINOR_FLASHING": "warnblink",
                "MAJOR_ON": "bad", "MAJOR_FLASHING": "badblink"}.get(n, "none")
         t[k] = (lab, "", "", None, lvl)
+    fq = _ratio(frame, "vehicle.state.flight.instruments.quantum_fuel")
+    t["qfuel"] = ("QT FUEL", "%d%%" % round(fq * 100) if fq is not None else "--", "", fq, _level(fq, 0.5, 0.2))
     f2 = _ratio(frame, "vehicle.state.flight.instruments.hydrogen_fuel")
     t["h2"] = ("H2 FUEL", "%d%%" % round(f2 * 100) if f2 is not None else "--", "", f2, _level(f2, 0.5, 0.2))
     b = _ratio(frame, "vehicle.state.flight.instruments.boost.reserves")
@@ -371,8 +504,62 @@ def info_view(frame):
     return t
 
 
+def strip_data(frame):
+    """Everything the dial panels show (display only), as plain values; None where the game sends nothing."""
+    d = {"online": frame is not None}
+    st = _get(frame, "actor.state") if frame is not None else None
+    d["name"] = st.player_name if st is not None and st.player_name else None
+    d["crime"] = st.crime_stat if st is not None else None
+    d["role"] = enum_text(frame, "actor.state.crew_role")
+    d["loco"] = enum_text(frame, "actor.state.locomotion")
+    d["seat"] = st.seat_name if st is not None and st.seat_name else None
+    d["opmode"] = enum_text(frame, "actor.state.operator_mode")
+    loc = _get(frame, "actor.state.location") if frame is not None else None
+    d["places"] = [n.display_name for n in loc.hierarchy if n.display_name] if loc is not None else []
+    d["jur"] = loc.jurisdiction.display_name if loc is not None and loc.HasField("jurisdiction") else None
+    d["armistice"] = bool(loc.armistice_zone) if loc is not None else None
+    qt = _get(frame, "vehicle.state.quantum_travel") if frame is not None else None
+    d["qt"] = enum_text(frame, "vehicle.state.quantum_travel.state")
+    d["qt_dest"] = qt.destination.display_name if qt is not None and qt.HasField("destination") else None
+    d["qt_eta"] = qt.eta_seconds if qt is not None and qt.HasField("eta_seconds") else None
+    d["qt_dist"] = qt.remaining_distance_m if qt is not None and qt.HasField("remaining_distance_m") else None
+    d["qt_spool"] = qt.spool_ratio if qt is not None else None
+    c = _get(frame, "actor.state.tracked_contract.details") if frame is not None else None
+    if c is not None:
+        d["msn"] = {"giver": c.giver_name, "title": c.title, "done": c.objectives_completed, "total": c.objectives_total,
+                    "obj": c.current_objective.text if c.HasField("current_objective") else "",
+                    "ends": c.ends_at_unix_ms / 1000.0 if c.HasField("ends_at_unix_ms") else None}
+    else:
+        d["msn"] = None
+    ins = _get(frame, "vehicle.state.flight.instruments") if frame is not None else None
+    if ins is not None:
+        g = ins.g_meter if ins.HasField("g_meter") else None
+        d["ins"] = {"speed": ins.speed, "alt": ins.altitude if ins.HasField("altitude") else None, "radar": ins.radar_altitude,
+                    "vsi": ins.vertical_speed_indicator, "atm": ins.atmospheric_density, "hdg": ins.heading,
+                    "g": g.current if g is not None else None, "gpeak": g.max if g is not None else None}
+    else:
+        d["ins"] = None
+    gm = _get(frame, "game") if frame is not None else None
+    if gm is not None:
+        dbg = gm.debug if gm.HasField("debug") else None
+        d["game"] = {"state": enum_text(frame, "game.state"), "menu": gm.menu_open, "mode": gm.game_mode,
+                     "fps": dbg.fps if dbg else None, "ft": dbg.frame_time_ms if dbg else None,
+                     "main": dbg.main_thread_ms if dbg else None, "render": dbg.render_thread_ms if dbg else None,
+                     "gpu": dbg.gpu_ms if dbg is not None and dbg.HasField("gpu_ms") else None,
+                     "vram": (dbg.vram.used_mb, dbg.vram.budget_mb) if dbg is not None and dbg.HasField("vram") else None,
+                     "ping": dbg.network.ping_ms if dbg is not None and dbg.HasField("network") else None,
+                     "loss": dbg.network.packet_loss_percent if dbg is not None and dbg.HasField("network") else None,
+                     "sfps": dbg.server.fps if dbg is not None and dbg.HasField("server") else None,
+                     "shard": dbg.shard_name if dbg is not None and dbg.HasField("shard_name") else None}
+    else:
+        d["game"] = None
+    v = _get(frame, "vehicle.state") if frame is not None else None
+    d["ship"] = (v.name or v.class_name) if v is not None else None
+    return d
+
+
 # --- your own layout (layout.json from the editor) -----------------------------------------------
-EDITABLE = ("PILOT", "SHIP", "MINE", "SALV", "SCAN", "FOOT", "SOCIAL1", "SOCIAL2", "SOCIAL3", "MY")
+EDITABLE = ("PILOT", "SHIP", "MINE", "SALV", "SCAN", "FOOT", "SOCIAL1", "SOCIAL2", "SOCIAL3", "INFO", "MY")
 
 
 def key_to_json(btn):
@@ -380,6 +567,11 @@ def key_to_json(btn):
         return None
     out = {k: v for k, v in btn.items() if v not in (None, False)}
     return out
+
+
+def _fields():
+    from .fields import FIELDS
+    return FIELDS
 
 
 def _key_from_json(k):
@@ -402,6 +594,17 @@ def _key_from_json(k):
         b = goto(label or k["target"], k["target"])
     elif kind == "pageinfo":
         b = {"kind": "pageinfo", "label": label}
+    elif kind == "gauge" and (k.get("field") in _fields() or k.get("field") == "qt"):
+        b = gauge(k["field"], k.get("look") if k.get("look") in GAUGE_LOOKS else "number")
+        b["label"] = label or b["label"]
+    elif kind == "annunciator" and str(k.get("field")).startswith("ann_") and k.get("field") in _fields():
+        b = lamp(k["field"])
+        b["label"] = label or b["label"]
+    elif kind == "panel" and k.get("panel") in PANELS:
+        b = dial(k["panel"], k.get("start") if k.get("start") in PANELS[k["panel"]] + ("AUTO",) else None)
+        b["label"] = label or b["label"]
+    elif kind == "opmode":
+        b = opmode()
     else:
         return None
     if icon:
@@ -426,7 +629,7 @@ def load_layout(path, log):
         if name not in EDITABLE or not isinstance(keys, list):
             continue
         keys = (keys + [None] * 16)[:16]
-        PAGES[name] = [_key_from_json(k) for k in keys]
+        HD_PAGES[name] = [_key_from_json(k) for k in keys]
         n += 1
     log("layout.json: %d page(s) of your own" % n)
     return n

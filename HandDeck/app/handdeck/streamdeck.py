@@ -1,0 +1,435 @@
+"""Stream Deck pages in HandDeck: any Stream Deck model (+, XL, MK.2, Mini, Neo, + XL, Galleon, Mobile).
+
+A "deck" is HandDeck's own description of a Stream Deck profile:
+
+    {"version": 1, "name": "StarDeck Plus", "deck": "plus", "cols": 4, "rows": 2, "dials": 4,
+     "pages": [{"name": "Flight", "label": "PILOT", "role": "flight", "tab": true,
+                "keys": [cols*rows keys or null], "dials": [dials or null]}]}
+
+It comes from one of three places:
+  * StarDeck's standard profile for that model (decks/<id>.json, built from CIG's StarDeck profiles)
+  * the user's own Stream Deck: the Stream Deck app's profile folder on this PC, read live (sync)
+  * a deck.json made with the HandDeck editor (also from an uploaded .streamDeckProfile)
+
+Only StarDeck's keys (CIG's Star Citizen plugin) can be mirrored: they talk to the game through its telemetry,
+like HandDeck. Keys of other plugins show their title, greyed out, and do nothing.
+"""
+import glob
+import json
+import os
+
+PLUGIN = "com.cloudimperiumgames.stardeck."
+OPEN_CHILD = "com.elgato.streamdeck.profile.openchild"
+BACK_TO_PARENT = "com.elgato.streamdeck.profile.backtoparent"
+
+# Stream Deck models: Device.Model in a profile -> (id, columns, rows, dials, name)
+MODELS = {
+    "20GBD9901": ("plus", 4, 2, 4, "Stream Deck +"),
+    "20GBX9901": ("plus-xl", 9, 4, 6, "Stream Deck + XL"),
+    "20GAT9901": ("xl", 8, 4, 0, "Stream Deck XL"), "20GAT9902": ("xl", 8, 4, 0, "Stream Deck XL"),
+    "20GBA9901": ("mk2", 5, 3, 0, "Stream Deck MK.2"), "20GAA9901": ("mk2", 5, 3, 0, "Stream Deck"),
+    "20GAA9902": ("mk2", 5, 3, 0, "Stream Deck"), "20GBA9902": ("mk2", 5, 3, 0, "Stream Deck MK.2"),
+    "20GAI9901": ("mini", 3, 2, 0, "Stream Deck Mini"), "20GAI9902": ("mini", 3, 2, 0, "Stream Deck Mini"),
+    "20GBJ9901": ("neo", 4, 2, 0, "Stream Deck Neo"),
+    "GRETSCH": ("galleon", 3, 4, 4, "Galleon 100 SD"),
+    "VSD/WiFi": ("mobile", 5, 3, 0, "Stream Deck Mobile"),
+    "UI Stream Deck": ("virtual", 3, 4, 0, "Virtual Stream Deck"),
+}
+DANGER = {"v_eject", "v_emergency_exit", "v_self_destruct", "v_jettison_volatile_cargo"}
+ROLES = {"flight": "flight", "pilot": "flight", "ship": "ship", "on foot": "foot", "foot": "foot", "self": "foot",
+         "mining": "mining", "salvage": "salvage", "scanning": "scanning"}
+PANEL_OF = {"encoder-pilot": "pilot", "encoder-navigation": "nav", "encoder-mission": "mission",
+            "encoder-instruments": "flight", "encoder-game": "game", "encoder-ship": "ship",
+            "pilot": "pilot", "navigation": "nav", "mission": "mission", "flight-instrument": "flight",
+            "game": "game", "ship-status": "ship"}
+START_KEY = {"pilot": "pld_start", "nav": "navd_start", "mission": "msd_start", "flight": "fd_start", "game": "gmd_start",
+             "ship": "ssd_start"}
+
+
+def _fields():
+    from .fields import FIELDS
+    return FIELDS
+
+
+def _labels():
+    from .labels import LABELS
+    return LABELS
+
+
+def map_key(action, settings, title=None, pages=None, folders=None):
+    """One Stream Deck key or dial -> a HandDeck key (dict) or None.
+    action: the action's UUID (StarDeck's, or Elgato's folder actions); settings: its settings."""
+    s = settings or {}
+    F = _fields()
+    if action == OPEN_CHILD:
+        target = (folders or {}).get(str(s.get("ProfileUUID", "")).lower())
+        return {"kind": "goto", "target": target, "label": (title or target or "FOLDER")[:12].upper()} if target else None
+    if action == BACK_TO_PARENT:
+        return {"kind": "back", "label": "< BACK"}
+    if not action.startswith(PLUGIN):
+        return {"kind": "foreign", "label": (title or action.rsplit(".", 1)[-1])[:12].upper()} if (title or action) else None
+    a = action[len(PLUGIN):]
+    if a == "trigger":
+        act = s.get("action_name")
+        if not act:
+            return None
+        k = {"kind": "trigger", "action": act, "label": (_labels().get(act) or act[:12]).upper()}
+        if s.get("press_hold") == "held":
+            k["hold_ms"] = 1500
+        if act in DANGER:
+            k["hold"] = True
+        return k
+    if a == "state-toggle":
+        f = s.get("field_id")
+        if f not in F or "action" not in F[f]:
+            return None
+        return {"kind": "toggle", "field": f, "label": F[f]["label"]}
+    if a == "gauge" or a == "boost":
+        f = "boost_reserves" if a == "boost" else s.get("field_id")
+        if f not in F:
+            return None
+        vis = s.get("visual", "progress" if a == "boost" else "none")
+        look = {"ring": "ring", "rings": "ring", "led_arc": "arc", "pointer": "arc", "vu": "bar", "bars": "bar",
+                "tape": "bar"}.get(vis)
+        if vis == "progress":
+            look = "fill" if s.get("progress_layout", "fill") == "fill" else "bar"
+        k = {"kind": "gauge", "field": f, "label": F[f]["label"], "look": look or "number"}
+        if s.get("range_min") not in (None, "") and s.get("range_max") not in (None, ""):
+            try:
+                k["range"] = [float(s["range_min"]), float(s["range_max"])]
+            except ValueError:
+                pass
+        if s.get("accent_color"):
+            k["color"] = str(s["accent_color"])[:9]
+        return k
+    if a == "annunciator":
+        f = s.get("field_id")
+        return {"kind": "annunciator", "field": f, "label": F[f]["label"]} if f in F else None
+    if a == "quantum-drive":
+        return {"kind": "quantum", "label": "QUANTUM"}
+    if a in ("master-mode", "encoder-master-mode"):
+        return {"kind": "master_mode", "label": "NAV / SCM"}
+    if a == "operator-mode":
+        return {"kind": "opmode", "label": "OPER"}
+    if a == "status":
+        return {"kind": "status", "label": "LINK"}
+    if a == "page-nav":
+        n = s.get("nav_page")
+        try:
+            target = (pages or [])[int(n) - 1]
+        except (TypeError, ValueError, IndexError):
+            return None
+        return {"kind": "goto", "target": target, "label": str(s.get("nav_label") or target)[:12].upper()}
+    if a in PANEL_OF:
+        p = PANEL_OF[a]
+        k = {"kind": "panel", "panel": p, "label": {"pilot": "PILOT", "nav": "NAVIGATION", "mission": "MISSION",
+                                                     "flight": "FLIGHT", "game": "GAME", "ship": "SHIP"}[p]}
+        st = s.get(START_KEY[p]) or s.get("fi_metric")
+        if st:
+            k["start"] = str(st).split(":")[0].upper()
+        if p == "flight" and s.get("fd_view_space"):
+            k["start"] = "AUTO"
+        return k
+    return {"kind": "foreign", "label": (title or a)[:12].upper()}
+
+
+def _role(name):
+    return ROLES.get(name.strip().lower())
+
+
+def _at(at):
+    c, r = at.split(",")
+    return int(c), int(r)
+
+
+# --- StarDeck's standard profiles (profiles/<id>.toml, CIG) -----------------------------------------
+def from_stardeck_toml(prof, dev):
+    cols, rows, ndial = dev["columns"], dev["rows"], dev.get("encoders", 0)
+    folders = {f["name"]: f for f in prof.get("folder", [])}
+
+    def conv(entry):
+        kind, s = entry.get("kind"), dict(entry.get("settings", {}))
+        if kind == "trigger":
+            s["action_name"] = entry["game_action"]
+            return map_key(PLUGIN + "trigger", s)
+        if kind in ("state-toggle", "gauge", "annunciator"):
+            s["field_id"] = entry["field"]
+            return map_key(PLUGIN + kind, s)
+        if kind == "status":
+            return map_key(PLUGIN + "status", s)
+        if kind == "page":
+            target = entry["target"]
+            label = entry.get("label") or next((p.get("label") for p in prof["page"] if p["name"] == target), target)
+            return {"kind": "goto", "target": target, "label": label.upper()[:12]}
+        if kind == "folder":
+            f = folders.get(entry["target"], {})
+            return {"kind": "goto", "target": entry["target"], "label": (f.get("label") or entry["target"]).upper()[:12]}
+        if entry.get("action"):
+            return map_key(PLUGIN + entry["action"], s)
+        return None
+
+    def page(p, tab, parent=None):
+        keys, dials = [None] * (cols * rows), [None] * ndial
+        for e in p.get("key", []):
+            c, r = _at(e["at"])
+            if c < cols and r < rows:
+                keys[r * cols + c] = conv(e)
+        if parent:
+            keys[0] = {"kind": "back", "label": "< BACK", "target": parent}
+        for e in p.get("dial", []):
+            i = int(e["at"])
+            if i < ndial:
+                d = dict(e.get("settings", {}))
+                dials[i] = map_key(PLUGIN + e["dial"], d) if e.get("dial") else map_key(PLUGIN + "encoder-instruments", d)
+        return {"name": p["name"], "label": (p.get("label") or p["name"]).upper()[:8], "role": _role(p["name"]),
+                "tab": tab, "keys": keys, "dials": dials}
+
+    pages = [page(p, True) for p in prof.get("page", [])]
+    pages += [page(f, False, f.get("parent")) for f in prof.get("folder", [])]
+    return {"version": 1, "name": prof.get("name", dev["label"]), "deck": dev["id"], "cols": cols, "rows": rows,
+            "dials": ndial, "pages": pages, "source": "StarDeck standard (%s)" % dev["label"]}
+
+
+# --- the user's own Stream Deck (the Stream Deck app's profiles on this PC) ---------------------------
+def profile_roots():
+    app = os.environ.get("APPDATA", "")
+    return [os.path.join(app, "Elgato", "StreamDeck", d) for d in ("ProfilesV3", "ProfilesV2") if app]
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def list_profiles(roots=None):
+    """[(name, folder, model, stardeck_key_count, modified)] for every Stream Deck profile with StarDeck keys."""
+    out = []
+    for root in roots or profile_roots():
+        for d in glob.glob(os.path.join(root, "*.sdProfile")):
+            m = _read(os.path.join(d, "manifest.json"))
+            if not m:
+                continue
+            n, newest = 0, 0.0
+            for pm in glob.glob(os.path.join(d, "Profiles", "*", "manifest.json")):
+                try:
+                    newest = max(newest, os.path.getmtime(pm))
+                    with open(pm, encoding="utf-8-sig") as f:
+                        n += f.read().count('"' + PLUGIN)
+                except OSError:
+                    pass
+            if n:
+                out.append((m.get("Name", os.path.basename(d)), d, (m.get("Device") or {}).get("Model", ""), n, newest))
+    return out
+
+
+def pick_profile(profiles, wanted=""):
+    """The named profile, else the one with the most StarDeck keys (newest first on a tie)."""
+    if wanted:
+        for p in profiles:
+            if p[0].lower() == wanted.lower():
+                return p
+    return max(profiles, key=lambda p: (p[3], p[4]), default=None)
+
+
+def stamp(folder):
+    """Changes whenever the profile changes (so HandDeck can follow it live)."""
+    t = 0.0
+    for pm in glob.glob(os.path.join(folder, "manifest.json")) + glob.glob(os.path.join(folder, "Profiles", "*", "manifest.json")):
+        try:
+            t = max(t, os.path.getmtime(pm))
+        except OSError:
+            pass
+    return t
+
+
+def from_profile_dir(folder):
+    """A Stream Deck app profile folder (*.sdProfile) -> deck, or None."""
+    m = _read(os.path.join(folder, "manifest.json"))
+    if not m:
+        return None
+    return from_manifests(m, lambda pid: _read(_page_path(folder, pid)), os.path.basename(folder))
+
+
+def _page_path(folder, pid):
+    p = os.path.join(folder, "Profiles", pid.upper(), "manifest.json")
+    if os.path.exists(p):
+        return p
+    # ProfilesV2 spells the page folder differently: find the page whose folder name matches any spelling
+    for cand in glob.glob(os.path.join(folder, "Profiles", "*", "manifest.json")):
+        if os.path.basename(os.path.dirname(cand)).lower().startswith(pid.lower()[:8]):
+            return cand
+    return p
+
+
+def from_manifests(top, read_page, fallback_name=""):
+    """Converts a profile: top = the profile's manifest.json, read_page(page_uuid) -> that page's manifest."""
+    model = (top.get("Device") or {}).get("Model", "")
+    did, cols, rows, ndial, label = MODELS.get(model, ("custom", 0, 0, 0, model or "Stream Deck"))
+    listed = [p.lower() for p in (top.get("Pages") or {}).get("Pages", [])]
+    pages_raw = []
+    for pid in listed:
+        pm = read_page(pid)
+        if pm is not None:
+            pages_raw.append((pid, pm))
+    # folders: unlisted pages that an "open folder" key points at
+    folder_ids = []
+    for _pid, pm in pages_raw:
+        for c in pm.get("Controllers") or []:
+            for a in (c.get("Actions") or {}).values():
+                if a.get("UUID") == OPEN_CHILD:
+                    fid = str((a.get("Settings") or {}).get("ProfileUUID", "")).lower()
+                    if fid and fid not in listed and fid not in folder_ids:
+                        folder_ids.append(fid)
+    folders_raw = [(fid, read_page(fid)) for fid in folder_ids]
+    folders_raw = [(fid, pm) for fid, pm in folders_raw if pm is not None]
+    if not cols:     # unknown model: size the grid from the keys it uses
+        for _pid, pm in pages_raw + folders_raw:
+            for c in pm.get("Controllers") or []:
+                for at in (c.get("Actions") or {}):
+                    x, y = _at(at)
+                    if c.get("Type") == "Encoder":
+                        ndial = max(ndial, x + 1)
+                    else:
+                        cols, rows = max(cols, x + 1), max(rows, y + 1)
+        cols, rows = max(cols, 1), max(rows, 1)
+    names, seen = [], set()
+    for i, (pid, pm) in enumerate(pages_raw):
+        n = (pm.get("Name") or "PAGE %d" % (i + 1)).strip()
+        while n in seen:
+            n += "+"
+        seen.add(n)
+        names.append(n)
+    fnames = {}
+    for i, (fid, pm) in enumerate(folders_raw):
+        n = (pm.get("Name") or "FOLDER %d" % (i + 1)).strip()
+        while n in seen:
+            n += "+"
+        seen.add(n)
+        fnames[fid] = n
+
+    def page(name, pm, tab):
+        keys, dials = [None] * (cols * rows), [None] * ndial
+        for c in pm.get("Controllers") or []:
+            for at, a in (c.get("Actions") or {}).items():
+                x, y = _at(at)
+                states = a.get("States") or [{}]
+                title = (states[min(a.get("State", 0) or 0, len(states) - 1)] or {}).get("Title") or a.get("Name")
+                k = map_key(a.get("UUID", ""), a.get("Settings"), title, names, fnames)
+                if c.get("Type") == "Encoder":
+                    if x < ndial:
+                        dials[x] = k
+                elif x < cols and y < rows:
+                    keys[y * cols + x] = k
+        return {"name": name, "label": _short(name), "role": _role(name), "tab": tab, "keys": keys, "dials": dials}
+
+    pages = [page(n, pm, True) for n, (_pid, pm) in zip(names, pages_raw)]
+    pages += [page(fnames[fid], pm, False) for fid, pm in folders_raw]
+    if not pages:
+        return None
+    return {"version": 1, "name": top.get("Name") or fallback_name, "deck": did, "cols": cols, "rows": rows,
+            "dials": ndial, "pages": pages, "source": "Stream Deck profile: %s" % (top.get("Name") or fallback_name)}
+
+
+SHORT = {"flight": "PILOT", "on foot": "SELF", "mining": "MINE", "salvage": "SALV", "scanning": "SCAN",
+         "ship weapons": "WEP", "ship ifcs": "IFCS"}
+
+
+def _short(name):
+    return SHORT.get(name.lower(), name.upper()[:8])
+
+
+# --- checking a deck (from a file or the editor) ------------------------------------------------------
+KINDS = ("trigger", "toggle", "gauge", "annunciator", "panel", "quantum", "master_mode", "opmode", "status", "goto",
+         "back", "pageinfo", "foreign")
+
+
+def clean(deck):
+    """A deck from outside (deck.json, a shared link) checked: wrong parts become empty, never an error."""
+    if not isinstance(deck, dict):
+        return None
+    try:
+        cols, rows, nd = int(deck.get("cols", 0)), int(deck.get("rows", 0)), int(deck.get("dials", 0))
+    except (TypeError, ValueError):
+        return None
+    if not (1 <= cols <= 10 and 1 <= rows <= 6 and 0 <= nd <= 8):
+        return None
+    F = _fields()
+    pages, names = [], set()
+    for p in deck.get("pages") or []:
+        if not isinstance(p, dict) or not isinstance(p.get("name"), str) or p["name"] in names:
+            continue
+        names.add(p["name"])
+    for p in deck.get("pages") or []:
+        if not isinstance(p, dict) or not isinstance(p.get("name"), str) or any(q["name"] == p["name"] for q in pages):
+            continue
+        keys = (list(p.get("keys") or []) + [None] * (cols * rows))[:cols * rows]
+        dials = (list(p.get("dials") or []) + [None] * nd)[:nd]
+        pages.append({"name": p["name"][:40], "label": str(p.get("label") or p["name"]).upper()[:8],
+                      "role": p.get("role") if p.get("role") in set(ROLES.values()) else None, "tab": bool(p.get("tab", True)),
+                      "keys": [_clean_key(k, names, F) for k in keys], "dials": [_clean_key(k, names, F) for k in dials]})
+        if len(pages) >= 40:
+            break
+    if not pages:
+        return None
+    return {"version": 1, "name": str(deck.get("name") or "My deck")[:60], "deck": str(deck.get("deck") or "custom")[:20],
+            "cols": cols, "rows": rows, "dials": nd, "pages": pages, "source": str(deck.get("source") or "deck.json")[:80]}
+
+
+def _clean_key(k, names, F):
+    if not isinstance(k, dict) or k.get("kind") not in KINDS:
+        return None
+    kind = k["kind"]
+    label = str(k.get("label", "")).upper()[:12]
+    o = {"kind": kind, "label": label}
+    if kind == "trigger":
+        a = k.get("action")
+        if not isinstance(a, str) or not a.replace("_", "").isalnum() or len(a) > 80:
+            return None
+        o["action"] = a
+        if k.get("hold"):
+            o["hold"] = True
+        if isinstance(k.get("hold_ms"), (int, float)) and 50 <= k["hold_ms"] <= 5000:
+            o["hold_ms"] = int(k["hold_ms"])
+    elif kind in ("toggle", "gauge", "annunciator"):
+        f = k.get("field")
+        if f not in F or (kind == "toggle" and "action" not in F[f]):
+            from . import model
+            if not (kind == "toggle" and f in model.F) and not (kind == "gauge" and f == "qt"):
+                return None
+        o["field"] = f
+        if kind == "gauge":
+            o["look"] = k.get("look") if k.get("look") in ("number", "fill", "ring", "arc", "bar") else "number"
+            r = k.get("range")
+            if isinstance(r, list) and len(r) == 2 and all(isinstance(x, (int, float)) for x in r):
+                o["range"] = [float(r[0]), float(r[1])]
+            if isinstance(k.get("color"), str) and k["color"].startswith("#") and len(k["color"]) in (4, 7, 9):
+                o["color"] = k["color"]
+    elif kind == "panel":
+        from .model import PANELS
+        if k.get("panel") not in PANELS:
+            return None
+        o["panel"] = k["panel"]
+        if isinstance(k.get("start"), str):
+            o["start"] = k["start"].upper()[:8]
+    elif kind in ("goto", "back"):
+        t = k.get("target")
+        if kind == "goto" and t not in names:
+            return None
+        if isinstance(t, str) and t in names:
+            o["target"] = t
+    if isinstance(k.get("icon"), str) and len(k["icon"]) < 60:
+        o["icon"] = k["icon"]
+    return o
+
+
+def load_standard(deck_id):
+    p = os.path.join(os.path.dirname(__file__), "decks", "%s.json" % deck_id)
+    d = _read(p)
+    return d
+
+
+def standard_ids():
+    return sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(os.path.dirname(__file__), "decks", "*.json")))

@@ -60,13 +60,26 @@ RECENTER (hold it).
 
 INFO PAGE
 Gauges and lights like StarDeck on a Stream Deck +: health, oxygen, breath, radiation, HIT / PROX / MISL,
-hydrogen fuel, boost, shields, hull, quantum (ETA and distance), your name and CrimeStat, location and mission.
-Display only: nothing on it sends anything to the game.
+hydrogen fuel, boost, shields, hull, quantum (ETA and distance), and dial panels for you (name, CrimeStat),
+where you are, your mission and the flight instruments (tap a panel for its next view). Display only: nothing on
+it sends anything to the game. Change it in the editor like any other page.
 
 YOUR OWN KEYS
-https://shogy-hr.com/handdeck/editor/ - put any of the game's telemetry actions on any key (label, icon,
-hold to confirm), or fill the empty MY page. Download layout.json, put it in this HandDeck folder (next to
-config.ini) and RESTART HANDDECK.
+https://shogy-hr.com/handdeck/editor/ - a virtual HandDeck: drag cards with any of the game's telemetry actions,
+gauges, warning lights and dial panels onto the keys (also on INFO and the empty MY page). Download layout.json,
+put it in this HandDeck folder (next to config.ini) and RESTART HANDDECK.
+
+STREAM DECK LAYOUT (SET > LAYOUT: STREAM DECK)
+HandDeck takes the shape and pages of a Stream Deck: + (8 keys and the touch strip with 4 dial panels), XL,
+MK.2, Mini, Neo, + XL, Galleon or Mobile. Gauges, lights and dial panels look like StarDeck's; tap a dial panel
+for its next view (PILOT / LAW / SEAT, LOC / QT, MSN / OBJ, the flight instruments, GAME). Display keys never
+send anything to the game. SET > STREAM DECK says where the pages come from:
+  MY STREAM DECK  your own Stream Deck on this PC: HandDeck reads the Stream Deck app's profile (the one with
+                  StarDeck keys, or [streamdeck] profile = its name) and follows every change you make there.
+                  Only StarDeck's keys can be mirrored; keys of other plugins show greyed out.
+  DECK.JSON       a deck.json in this folder, made in the editor (pick Deck at the top, or open your own
+                  exported .streamDeckProfile there and change it as you like)
+  STANDARD ...    StarDeck's own pages for that Stream Deck model
 
 PANEL ON YOUR ARM (like a smartwatch)
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
@@ -93,8 +106,8 @@ SC-HANDDECK.bat first closes any older HandDeck that is still running (also one 
 SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running.
 
 SETTINGS IN VR
-SET tab on the panel: opacity, size, tilt, height, distance, reset position, hold time, main hand, click
-sound, lock position, start with SteamVR.
+SET tab on the panel: theme, layout (HandDeck or Stream Deck), Stream Deck pages, opacity, size, tilt, height,
+distance, reset position, hold time, main hand, click sound, lock position, start with SteamVR.
 The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer), with SHOW/HIDE PANEL and
 RECENTER PANEL and RESET POSITION (back to the start place). Every change is saved in config.ini straight away.
 

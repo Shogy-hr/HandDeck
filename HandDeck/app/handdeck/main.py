@@ -8,6 +8,7 @@ import argparse
 import configparser
 import glob
 import io
+import json
 import math
 import os
 import struct
@@ -58,6 +59,8 @@ width_m = 0.34
 upload = file
 ; 0.3 (see-through) to 1.0 (solid)
 opacity = 1.0
+; handdeck = HandDeck's own pages (4 x 4 keys); streamdeck = the pages and shape of a Stream Deck (see [streamdeck])
+layout = handdeck
 ; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
 locked = 0
 ; handdeck = HandDeck's own panel in front of you, for finger and laser (hidden while the SteamVR dashboard is open)
@@ -92,6 +95,15 @@ hand_tip_offset = 0.0 0.0 -0.12
 [app]
 ; 1 = SteamVR starts HandDeck by itself; it then shows the panel only while Star Citizen is running
 autostart = 0
+
+[streamdeck]
+; where the Stream Deck pages come from (layout = streamdeck):
+;   sync = your own Stream Deck: HandDeck reads the Stream Deck app's profile and follows every change you make there
+;   file = deck.json in the HandDeck folder (made or uploaded in the editor: shogy-hr.com/handdeck/editor)
+;   plus, xl, mk2, plus-xl, mini, neo, galleon, mobile = StarDeck's standard pages for that Stream Deck
+source = sync
+; sync: the name of the Stream Deck profile to follow (empty = the one with the most StarDeck keys)
+profile =
 
 [game]
 address = 127.0.0.1:2942
@@ -192,6 +204,9 @@ def load_cfg():
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "theme": g("panel", "theme").lower() if g("panel", "theme").lower() in settings.THEMES else "handdeck",
+        "layout": "streamdeck" if g("panel", "layout").lower() == "streamdeck" else "handdeck",
+        "sd_source": g("streamdeck", "source").lower() if g("streamdeck", "source").lower() in settings.SD_SOURCES else "sync",
+        "sd_profile": g("streamdeck", "profile"),
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
@@ -257,9 +272,10 @@ class Deck:
     def __init__(self, cfg, tele):
         self.cfg, self.tele = cfg, tele
         self.ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0,
-                   "set_page": 0, "values": {}, "locked": cfg["locked"], "moving": False}
+                   "set_page": 0, "values": {}, "locked": cfg["locked"], "moving": False, "views": {}}
         self.on_setting = None   # set by main(): on_setting(key, +1|-1)
         self.last = {}           # group tab -> the page of it used last
+        self.prev = {}           # folder page -> the page that opened it (its BACK key goes there)
         self.ctx = None
         self.hands = {}          # side -> {"state": far|armed|down, "target", "t0", "fired"}
         self.last_press = (None, 0.0)   # a shaky fingertip must not press the same button twice in a row
@@ -288,8 +304,6 @@ class Deck:
                 self.toast("POSITION LOCKED")
                 return "done"
             return "grab" if held else "hold"
-        if self.ui["page"] == "INFO" and kind == "btn":
-            return "done"               # display only
         if self.ui["page"] == "SET" and kind == "btn":
             act = panel.set_action(val, self.ui["set_page"])
             if act is None:
@@ -314,6 +328,19 @@ class Deck:
             return "done"
         page = model.PAGES[self.ui["page"]]
         btn = page[val] if val < len(page) else None
+        if btn is not None and btn["kind"] == "panel":       # a dial panel: tap for its next view (display only)
+            data = model.strip_data(self.tele.frame)
+            cur = panel.view_of(self.ui, self.ui["page"], val, btn, data)
+            views = model.PANELS[btn["panel"]]
+            nxt = views[(views.index(cur) + 1) % len(views)] if cur in views else views[0]
+            self.ui.setdefault("views", {})[(self.ui["page"], val)] = nxt
+            return "done"
+        if btn is not None and btn["kind"] in model.DISPLAY:
+            return "done"               # display only
+        if btn is not None and btn["kind"] == "back":
+            t = btn.get("target")
+            self.ui["page"] = t if t in model.PAGES else self.prev.get(self.ui["page"], model.first_page())
+            return "done"
         view = model.button_view(btn, self.tele.frame, self.tele.allowed)
         if not view:
             return "done"
@@ -321,6 +348,9 @@ class Deck:
         if btn["kind"] == "pageinfo":
             return "done"
         if btn["kind"] == "goto":
+            if btn["target"] not in model.PAGES:
+                return "done"
+            self.prev[btn["target"]] = self.ui["page"]
             self.ui["page"] = btn["target"]
             self.last[model.tab_of(btn["target"])] = btn["target"]
             return "done"
@@ -434,9 +464,16 @@ class Deck:
         ship = self.tele.frame.vehicle.state.name if self.tele.frame is not None and self.tele.frame.HasField("vehicle") else ""
         hold = (self.ui["hold"][0], round(self.ui["hold"][1], 1)) if self.ui["hold"] else None
         toast = self.ui["toast"] if time.time() < self.ui["toast_until"] else ""
-        info = tuple(sorted((k, v if len(v) == 3 else (v[0], v[1], v[2], v[4], round(v[3] or 0, 2)))
-                            for k, v in model.info_view(self.tele.frame).items())) if self.ui["page"] == "INFO" else None
-        blink = int(time.time() * 3) % 2 if self.ui["page"] == "INFO" else 0
+        disp = any(b and b["kind"] in model.DISPLAY + ("opmode", "quantum") for b in page)
+        info = None
+        if disp:
+            from handdeck import values
+            fr = self.tele.frame
+            info = (repr(model.strip_data(fr)), repr(model.info_view(fr).get("qt")),
+                    tuple((values.text(b["field"], values.raw(fr, b["field"])), values.level(b["field"], values.raw(fr, b["field"])))
+                          if b and b["kind"] in ("gauge", "annunciator") and b["field"] != "qt" else None for b in page),
+                    tuple(sorted((str(k), v) for k, v in self.ui.get("views", {}).items())))
+        blink = int(time.time() * 3) % 2 if disp else 0
         st = self.tele.status
         if st not in ("streaming", "demo") and self.ui["page"] != "SET":
             blink = int(time.time() * 8)                       # the stand-by animation
@@ -556,6 +593,53 @@ def main():
     model.load_layout(os.path.join(HOME, "layout.json"), log)
     deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY if k in cfg}
     panel.apply_theme(cfg["theme"])
+    sd = {"folder": None, "stamp": 0.0, "checked": 0.0}
+
+    def load_deck(toast=False):
+        """The Stream Deck pages: from the user's Stream Deck, deck.json, or StarDeck's standard pages."""
+        from handdeck import streamdeck
+        src, deck_, why = cfg["sd_source"], None, ""
+        sd["folder"] = None
+        try:
+            if src == "sync":
+                p = streamdeck.pick_profile(streamdeck.list_profiles(), cfg["sd_profile"])
+                if p:
+                    deck_ = streamdeck.clean(streamdeck.from_profile_dir(p[1]))
+                    sd["folder"], sd["stamp"] = p[1], streamdeck.stamp(p[1])
+                else:
+                    why = "no Stream Deck profile with StarDeck keys on this PC"
+            elif src == "file":
+                with open(os.path.join(HOME, "deck.json"), encoding="utf-8") as f:
+                    deck_ = streamdeck.clean(json.load(f))
+                why = "" if deck_ else "deck.json is not a HandDeck deck"
+            else:
+                deck_ = streamdeck.load_standard(src)
+        except (OSError, ValueError) as e:
+            why = repr(e)
+        if not deck_:
+            deck_ = streamdeck.load_standard("plus")
+            log("Stream Deck pages: %s; using StarDeck's standard Stream Deck + pages" % (why or "nothing found"))
+        else:
+            log("Stream Deck pages: %s (%s, %dx%d keys, %d dials, %d pages)" % (
+                deck_.get("source", ""), deck_.get("deck"), deck_["cols"], deck_["rows"], deck_["dials"], len(deck_["pages"])))
+        model.set_deck(deck_)
+        if toast:
+            deck.toast("STREAM DECK SYNCED" if sd["folder"] else "STREAM DECK PAGES")
+        return deck_
+
+    def apply_layout():
+        model.set_style(cfg["layout"])
+        panel.relayout(deck.ui["page"])
+        if deck.ui["page"] != "SET" and deck.ui["page"] not in model.PAGES:
+            deck.ui["page"] = model.first_page()
+        deck.ctx = None
+        deck.ui["views"] = {}
+        cfg["panel_size"] = (panel.W, panel.H)
+        if cfg["layout"] == "streamdeck":
+            log("layout: Stream Deck (%s), panel picture %dx%d" % (model.DECK.get("name"), panel.W, panel.H))
+
+    load_deck()
+    apply_layout()
 
     if args.preview:
         time.sleep(2.0)
@@ -683,6 +767,11 @@ def main():
         elif key == "theme":
             panel.apply_theme(val)
             state["dash_sig"] = None
+        elif key == "layout":
+            apply_layout()
+        elif key == "sd_source":
+            load_deck()
+            apply_layout()
         deck.ui["values"][key] = val
         deck.toast("RESTART HANDDECK TO SWITCH" if key == "window" else "%s: %s" % (label, settings.show(key, val)))
         log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
@@ -841,6 +930,17 @@ def main():
         if vr.dash_mode and vr.panel_m is None:
             visible = False          # window closed: nothing to press with a finger
         deck.follow_context()
+        # sync: follow the Stream Deck profile live (a change in the Stream Deck app shows here within 2 s)
+        if cfg["sd_source"] == "sync" and now - sd["checked"] > 2:
+            sd["checked"] = now
+            if sd["folder"]:
+                from handdeck import streamdeck
+                st = streamdeck.stamp(sd["folder"])
+                if st and st != sd["stamp"]:
+                    log("the Stream Deck profile changed: reading it again")
+                    load_deck(toast=True)
+                    if cfg["layout"] == "streamdeck":
+                        apply_layout()
         if tele.status == "streaming" and state.get("tele_was") != "streaming":
             deck.ui["linked_at"] = time.time()
             log("connection established")

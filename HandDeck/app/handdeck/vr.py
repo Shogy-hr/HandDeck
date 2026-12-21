@@ -623,6 +623,8 @@ class VR:
         """Gives SteamVR the panel picture. Default: through a PNG file (SteamVR loads it itself). Raw pixel
         uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame."""
         w, h = img.size
+        if (self.tex_w, self.tex_h) != (w, h) and self.tex_w is not None:
+            self._resized(w, h)
         self.tex_w, self.tex_h = w, h
         try:
             if self.cfg.get("upload", "file") == "raw":
@@ -875,12 +877,29 @@ class VR:
         return -0.03 <= loc[2] <= front and abs(loc[0]) <= wm / 2 + margin and abs(loc[1]) <= hm / 2 + margin
 
     def width_m(self):
-        """The panel's real width: our own setting, the wrist size, or what SteamVR gave its window."""
+        """The panel's real width: our own setting, the wrist size, or what SteamVR gave its window.
+        A wider picture (a Stream Deck XL's 8 columns) makes the panel wider, so the keys keep their size."""
         if self.dash_mode and self.dash_width:
             return self.dash_width
+        wide = (self.tex_w or 768) / 768.0
         if self.cfg.get("anchor", "world") != "world":
-            return self.cfg["width_m"] * 0.6
-        return self.cfg["width_m"]
+            return self.cfg["width_m"] * 0.6 * wide
+        return self.cfg["width_m"] * wide
+
+    def _resized(self, w, h):
+        """The panel picture changed size (another Stream Deck shape): laser and width follow."""
+        self.cfg["panel_size"] = (w, h)
+        try:
+            sc = openvr.HmdVector2_t()
+            sc.v[0], sc.v[1] = w, h
+            self.ov.setOverlayMouseScale(self.panel, sc)
+            if self.dash_mode:
+                self.mouse = (w, h)
+            else:
+                self.tex_w = w
+                self.ov.setOverlayWidthInMeters(self.panel, self.width_m())
+        except Exception as e:
+            self.log("panel size change: %r" % e)
 
     def panel_point(self, u, v):
         """World position of texture pixel (u, v) on the panel."""

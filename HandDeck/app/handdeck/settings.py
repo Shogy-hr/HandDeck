@@ -10,8 +10,16 @@ THEME_LABEL = {"handdeck": "HANDDECK", "military": "MILITARY", "navy": "NAVY", "
                "argo": "ARGO", "arccorp": "ARCCORP", "crusader": "CRUSADER", "hurston": "HURSTON", "microtech": "MICROTECH",
                "greycat": "GREYCAT"}
 
+# where the Stream Deck pages come from: your Stream Deck (sync), the editor's deck.json, or StarDeck's standard pages
+SD_SOURCES = ("sync", "file", "plus", "xl", "mk2", "plus-xl", "mini", "neo", "galleon", "mobile")
+SD_LABEL = {"sync": "MY STREAM DECK", "file": "DECK.JSON", "plus": "STANDARD +", "xl": "STANDARD XL",
+            "mk2": "STANDARD MK.2", "plus-xl": "STANDARD + XL", "mini": "STANDARD MINI", "neo": "STANDARD NEO",
+            "galleon": "GALLEON", "mobile": "MOBILE"}
+
 ITEMS = [
     ("theme", "panel", "theme", "THEME", "choice", THEMES),
+    ("layout", "panel", "layout", "LAYOUT", "choice", ("handdeck", "streamdeck")),
+    ("sd_source", "streamdeck", "source", "STREAM DECK", "choice", SD_SOURCES),
     ("anchor", "panel", "anchor", "PANEL ON", "choice", ("world", "left", "right")),
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
     ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
@@ -63,6 +71,10 @@ def show(key, value):
         return {"world": "IN FRONT", "left": "LEFT ARM", "right": "RIGHT ARM"}.get(value, str(value).upper())
     if key == "theme":
         return THEME_LABEL.get(value, str(value).upper())
+    if key == "layout":
+        return "STREAM DECK" if value == "streamdeck" else "HANDDECK"
+    if key == "sd_source":
+        return SD_LABEL.get(value, str(value).upper())
     if key == "window":
         return "STEAMVR TAB" if value == "steamvr" else "OWN PANEL"
     if kind == "bool":
