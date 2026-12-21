@@ -556,3 +556,37 @@ def _render_linked(d, img):
     d.line([(cx - 34, cy + 2), (cx - 8, cy + 28), (cx + 38, cy - 26)], fill=OK, width=12, joint="curve")
     _center(d, (x0, cy + 96, x1, cy + 140), "CONNECTION ESTABLISHED", font(32), OK)
     _center(d, (x0, cy + 142, x1, cy + 172), "Star Citizen is linked. Have a good flight!", font(20, False), INK)
+
+
+# --- REC (OBS recording) -------------------------------------------------------------------------
+def rec_thumb(recording, blink_on=True):
+    """The REC icon in the SteamVR dashboard bar: a red dot and REC; brighter and filled while recording."""
+    n = 256
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((8, 8, n - 8, n - 8), radius=40, fill=(20, 22, 26, 255), outline=(200, 40, 40, 255) if recording else (90, 90, 96, 255), width=8)
+    on = recording and blink_on
+    d.ellipse((n / 2 - 52, 46, n / 2 + 52, 150), fill=(235, 40, 40, 255) if (on or not recording) else (120, 24, 24, 255))
+    _center(d, (0, 160, n, 236), "REC", font(64), (240, 240, 240, 255))
+    return img
+
+
+def rec_page(recording, since, status, hover=False):
+    w, h = 640, 400
+    img = Image.new("RGBA", (w, h), (12, 14, 18, 255))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, w - 1, h - 1), outline=(60, 60, 68, 255), width=3)
+    box = (60, 50, w - 60, 290)
+    d.rounded_rectangle(box, radius=40, fill=(40, 12, 12, 255) if recording else (26, 28, 34, 255),
+                        outline=(255, 90, 80, 255) if hover else (200, 40, 40, 255), width=6)
+    if recording:
+        d.rounded_rectangle((110, 120, 190, 200), radius=10, fill=(240, 240, 240, 255))
+        secs = int(time.time() - since)
+        _center(d, (200, 80, w - 60, 170), "STOP", font(72), (240, 240, 240, 255))
+        _center(d, (200, 160, w - 60, 240), "%d:%02d" % (secs // 60, secs % 60), font(54), (255, 110, 100, 255))
+    else:
+        d.ellipse((100, 110, 200, 210), fill=(235, 40, 40, 255))
+        _center(d, (210, 90, w - 60, 230), "REC", font(96), (240, 240, 240, 255))
+    _center(d, (0, 300, w, 340), status, font(26), (200, 200, 205, 255) if status in ("READY", "RECORDING") else (240, 170, 90, 255))
+    _center(d, (0, 345, w, 385), "Records with OBS on this PC  ·  HandDeck", font(20, False), (130, 130, 140, 255))
+    return img

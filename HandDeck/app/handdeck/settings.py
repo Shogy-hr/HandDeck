@@ -19,6 +19,7 @@ ITEMS = [
     ("down_m", "panel", "down_m", "HEIGHT", "num", (-0.30, 0.70, -0.05)),     # + raises the panel
     ("forward_m", "panel", "forward_m", "DISTANCE", "num", (0.25, 0.80, 0.05)),
     ("reset_pos", None, None, "RESET POSITION", "action", None),
+    ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.8, 3.0, 0.1)),
     ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
@@ -50,6 +51,8 @@ def show(key, value):
         return "AT EYE LEVEL" if cm == 0 else ("%d cm BELOW EYES" % cm if cm > 0 else "%d cm ABOVE EYES" % -cm)
     if key == "forward_m":
         return "%d cm" % round(value * 100)
+    if key == "tip_reach_m":
+        return "+%.1f cm" % (value * 100)
     if kind == "action":
         return "TAP TWICE" if key in ("restart", "quit") else "TAP < or >"
     if key == "ctl_off_s":
@@ -88,6 +91,8 @@ def ini_text(key, value):
         return "1" if value else "0"
     if key in ("width_m", "down_m", "forward_m"):
         return "%.2f" % value
+    if key == "tip_reach_m":
+        return "%g" % round(value * 100, 1)
     if kind == "num":
         return ("%g" % round(value, 3))
     return str(value)

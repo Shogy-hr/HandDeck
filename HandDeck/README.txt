@@ -78,6 +78,15 @@ THEMES
 SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat
 (colours only; the company ones follow the Strata armour editions).
 
+REC (OBS RECORDING)
+A REC button (red dot) in the SteamVR dashboard bar opens HandDeck's REC page: one big button starts OBS
+recording, the same button stops it (with a timer). HandDeck reads OBS's WebSocket settings itself; if they are
+off, turn on OBS > Tools > WebSocket Server Settings > Enable WebSocket server. OBS must be running.
+
+FINGER REACH (SET)
+If the yellow dot sits short of your real fingertip (hand tracking often does), raise FINGER REACH until the dot
+is on your fingertip.
+
 RESTART / QUIT
 On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.
 SC-HANDDECK.bat first closes any older HandDeck that is still running (also one stuck in the background), and

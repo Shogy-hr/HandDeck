@@ -25,6 +25,7 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) puts any of the game's 190+ telemetry
   actions on any key and makes a `layout.json` for the HandDeck folder (plus an empty **MY** page to fill).
 - **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
+- **REC** button in the SteamVR dashboard bar: start / stop OBS recording (reads OBS's WebSocket settings itself).
 - RESTART / QUIT from VR: never restart SteamVR (or the game).
 - Switches show the real state of your ship (gear up/down, lights on/off), read from the game.
 - Hold-to-confirm for buttons that must not fire by accident (EJECT, EXIT SEAT, RECENTER).

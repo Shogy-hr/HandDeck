@@ -82,6 +82,8 @@ primary_hand = right
 grace_ms = 250
 ; steadies a shaky fingertip (lower = steadier, a little slower; 0 = off)
 smooth_hz = 1.2
+; bare hands: move the fingertip on along the index finger (cm), if the dot sits short of your real fingertip
+tip_reach_cm = 3
 ; a controller without finger data: fingertip offset from its pose (metres, x y z)
 fallback_tip_offset = 0.0 -0.03 -0.12
 ; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
@@ -206,6 +208,7 @@ def load_cfg():
         "primary_hand": (g("hands", "primary_hand").lower() if g("hands", "primary_hand").lower() in ("left", "right", "both") else "right"),
         "grace_s": max(0.0, float(g("hands", "grace_ms") or 250) / 1000),
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
+        "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
         "game_dirs": [d.strip() for d in g("game", "game_dirs").split(";") if d.strip()],
@@ -588,6 +591,9 @@ def main():
         except openvr.OpenVRError as e:
             log("SteamVR is not running yet (%r); trying again in 5 s" % e)
             time.sleep(5)
+    from handdeck.obs import OBS
+    obs = OBS(log)
+    vr.make_rec(panel.rec_thumb(False))
     log("SteamVR connected; window: %s" % ("HandDeck tab in the SteamVR dashboard" if vr.dash_mode else "own panel"))
     t = vr.controller_timeout()
     if t is not None:
@@ -735,7 +741,33 @@ def main():
                         mover.start(None, "laser", vr.device_m(dev)[:, 3], vr, dev)
                         deck.ui["moving"] = True
 
+    def rec_tab():
+        """REC tab: one big button that starts / stops OBS recording."""
+        for kind, x, y in vr.rec_events():
+            if kind == "move":
+                state["rec_hover"] = 60 <= x <= 580 and 50 <= y <= 290
+            elif kind == "leave":
+                state["rec_hover"] = False
+            elif kind == "down" and 40 <= x <= 600 and 30 <= y <= 310:
+                log("REC pressed (%s)" % ("stop" if obs.recording else "start"))
+                obs.toggle()
+        vis = vr.rec_visible()
+        now = time.time()
+        if vis and not state.get("rec_vis"):
+            obs.refresh()                     # is OBS already recording?
+        state["rec_vis"] = vis
+        blink = int(now * 2) % 2 if obs.recording else 0
+        tsig = (obs.recording, blink)
+        if tsig != state.get("rec_tsig"):
+            state["rec_tsig"] = tsig
+            vr.set_rec_thumb(panel.rec_thumb(obs.recording, blink == 0))
+        if vis:
+            psig = (obs.recording, obs.status, state.get("rec_hover"), int(now) if obs.recording else 0)
+            if psig != state.get("rec_psig") and vr.upload_rec(panel.rec_page(obs.recording, obs.since, obs.status, state.get("rec_hover"))):
+                state["rec_psig"] = psig
+
     def dashboard():
+        rec_tab()
         if vr.dash_mode:
             return laser(vr.dash_events())
         laser(vr.panel_events())

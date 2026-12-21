@@ -14,6 +14,7 @@ import numpy as np
 import openvr
 
 INDEX_TIP = 10          # HandSkeletonBone: eBone_IndexFinger4
+INDEX_MID = 8           # eBone_IndexFinger2 (the middle joint): with the tip it gives the finger's direction
 THUMB_TIP = 5           # eBone_Thumb3
 APP_KEY = "shogy.handdeck"
 BONES = 31
@@ -512,6 +513,52 @@ class VR:
             self.dash = None
             self.log("no SteamVR dashboard tab (%r)" % e)
 
+    # --- REC tab in the SteamVR dashboard (OBS recording) -------------------------------------
+    REC_SIZE = (640, 400)
+
+    def make_rec(self, thumb_img):
+        try:
+            self.rec, self.rec_thumb = self.ov.createDashboardOverlay("shogy.handdeck.rec", "REC")
+            self.ov.setOverlayWidthInMeters(self.rec, 1.6)
+            self.ov.setOverlayInputMethod(self.rec, openvr.VROverlayInputMethod_Mouse)
+            sc = openvr.HmdVector2_t()
+            sc.v[0], sc.v[1] = self.REC_SIZE
+            self.ov.setOverlayMouseScale(self.rec, sc)
+            self.set_rec_thumb(thumb_img)
+            self.log("SteamVR dashboard REC tab ready")
+        except Exception as e:
+            self.rec = None
+            self.log("no REC tab (%r)" % e)
+
+    def _file_img(self, handle, img, name):
+        self._flips = getattr(self, "_flips", {})
+        k = 1 - self._flips.get(name, 0)
+        self._flips[name] = k
+        path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "%s_%d.png" % (name, k)))
+        try:
+            img.save(path, compress_level=1)
+            self.ov.setOverlayFromFile(handle, path)
+            return True
+        except (openvr.OpenVRError, OSError):
+            return False
+
+    def set_rec_thumb(self, img):
+        return getattr(self, "rec", None) is not None and self._file_img(self.rec_thumb, img, "rec_thumb")
+
+    def upload_rec(self, img):
+        return getattr(self, "rec", None) is not None and self._file_img(self.rec, img, "rec_page")
+
+    def rec_events(self):
+        if getattr(self, "rec", None) is None:
+            return []
+        return self._events(self.rec, self.REC_SIZE[1])
+
+    def rec_visible(self):
+        try:
+            return getattr(self, "rec", None) is not None and self.ov.isOverlayVisible(self.rec)
+        except openvr.OpenVRError:
+            return False
+
     def upload_dash(self, img):
         if self.dash is None:
             return False
@@ -711,8 +758,17 @@ class VR:
                                                  openvr.VRSkeletalMotionRange_WithoutController, self.bones)
                     p = self.bones[INDEX_TIP].position.v
                     q = self.bones[THUMB_TIP].position.v
-                    skel[side] = (info.trackedDeviceIndex, np.array([p[0], p[1], p[2]], dtype=float),
-                                  np.array([q[0], q[1], q[2]], dtype=float))
+                    mid = self.bones[INDEX_MID].position.v
+                    tip = np.array([p[0], p[1], p[2]], dtype=float)
+                    thumb = np.array([q[0], q[1], q[2]], dtype=float)
+                    # hand trackers tend to put the "tip" short of the real fingertip: reach on along the finger
+                    reach = self.cfg.get("tip_reach_m", 0.03)
+                    if reach and info.trackedDeviceIndex in hand_idx:
+                        d = tip - np.array([mid[0], mid[1], mid[2]], dtype=float)
+                        n = float(np.linalg.norm(d))
+                        if n > 1e-4:
+                            tip = tip + d / n * reach
+                    skel[side] = (info.trackedDeviceIndex, tip, thumb)
                 except Exception:
                     continue
         out = {}
