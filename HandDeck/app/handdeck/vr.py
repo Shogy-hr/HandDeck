@@ -79,6 +79,36 @@ class VR:
     def __init__(self, cfg, log):
         self.cfg, self.log = cfg, log
         openvr.init(openvr.VRApplication_Overlay)
+        try:
+            self._check_free()
+            self._setup(cfg)
+        except openvr.error_code.OverlayError_KeyInUse:
+            self._close()
+            raise AlreadyRunning()
+        except BaseException:
+            self._close()          # so the next try can start OpenVR again, without restarting SteamVR
+            raise
+
+    KEYS = ("shogy.handdeck.panel", "shogy.handdeck.dash", "shogy.handdeck.tip")
+
+    @staticmethod
+    def _close():
+        try:
+            openvr.shutdown()
+        except Exception:
+            pass
+
+    def _check_free(self):
+        """Another HandDeck (for example one SteamVR started) still has its overlays: say so instead of failing."""
+        ov = openvr.VROverlay()
+        for key in self.KEYS:
+            try:
+                ov.findOverlay(key)
+            except openvr.OpenVRError:
+                continue          # not there: good
+            raise AlreadyRunning()
+
+    def _setup(self, cfg):
         self.sys = openvr.VRSystem()
         self.ov = openvr.VROverlay()
         self.inp = None
