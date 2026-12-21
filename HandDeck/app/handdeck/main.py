@@ -431,6 +431,11 @@ class Deck:
         info = tuple(sorted((k, v if len(v) == 3 else (v[0], v[1], v[2], v[4], round(v[3] or 0, 2)))
                             for k, v in model.info_view(self.tele.frame).items())) if self.ui["page"] == "INFO" else None
         blink = int(time.time() * 3) % 2 if self.ui["page"] == "INFO" else 0
+        st = self.tele.status
+        if st not in ("streaming", "demo") and self.ui["page"] != "SET":
+            blink = int(time.time() * 8)                       # the stand-by animation
+        elif time.time() - self.ui.get("linked_at", 0) < 2.6:
+            blink = ("linked", int(time.time() - self.ui["linked_at"] > 2.5))
         return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"])
@@ -772,6 +777,10 @@ def main():
         if vr.dash_mode and vr.panel_m is None:
             visible = False          # window closed: nothing to press with a finger
         deck.follow_context()
+        if tele.status == "streaming" and state.get("tele_was") != "streaming":
+            deck.ui["linked_at"] = time.time()
+            log("connection established")
+        state["tele_was"] = tele.status
         tips = vr.fingertips()
         if not visible:
             deck.reset_hands()

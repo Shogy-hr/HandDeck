@@ -1,4 +1,5 @@
 """Draws the panel texture with Pillow and maps texture coordinates to buttons."""
+import math
 import os
 import time
 
@@ -246,6 +247,12 @@ def render(ui, frame, allowed, status):
 
     if ui["page"] == "SET":
         _render_set(d, img, ui)
+        return img
+    if status not in ("streaming", "demo"):
+        _render_connecting(d, img, status)
+        return img
+    if time.time() - ui.get("linked_at", 0) < 2.5:
+        _render_linked(d, img)
         return img
     if ui["page"] == "INFO":
         _render_info(d, img, frame)
@@ -500,3 +507,52 @@ def _render_info(d, img, frame):
         while sub and d.textlength(sub, font=sf) > w - 24:
             sub = sub[:-1]
         d.text((sx + 14, y1 - 32), sub, font=sf, fill=sc)
+
+
+# --- waiting for the game / link made ------------------------------------------------------------
+def _grid_box():
+    c = LAYOUT.cells
+    return (c[0][0], c[0][1], c[15][2], c[15][3])
+
+
+def _render_connecting(d, img, status):
+    """An animated stand-by screen until Star Citizen's telemetry answers."""
+    x0, y0, x1, y1 = _grid_box()
+    d.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=_c(*[int(c * 0.7) for c in BG[:3]]), outline=EDGE, width=2)
+    cx, cy, r = (x0 + x1) / 2, y0 + 150, 78
+    t = time.time()
+    # rotating ring of segments, brightest at the head
+    for k in range(24):
+        a0 = k * 15
+        head = (t * 240) % 360
+        dist = (head - a0) % 360
+        fade = max(0.0, 1 - dist / 300)
+        col = _c(*[int(g * (0.25 + 0.75 * fade) + b * (1 - (0.25 + 0.75 * fade))) for g, b in zip(GOLD[:3], BG[:3])])
+        d.arc((cx - r, cy - r, cx + r, cy + r), a0 + 2, a0 + 12, fill=col, width=10)
+    # inner pulse
+    pr = 30 + 10 * (0.5 + 0.5 * math.sin(t * 4))
+    d.ellipse((cx - pr, cy - pr, cx + pr, cy + pr), outline=EDGE, width=3)
+    ic = icons.get("v_invoke_ping", 44, GOLD)
+    img.alpha_composite(ic, (int(cx - 22), int(cy - 22)))
+    dots = "." * (int(t * 2) % 4)
+    _center(d, (x0, cy + r + 18, x1, cy + r + 60), "ESTABLISHING CONNECTION" + dots.ljust(3), font(30), INK)
+    _center(d, (x0, cy + r + 62, x1, cy + r + 92), "PLEASE STAND BY", font(22), GOLD)
+    why = {"no game": "Waiting for Star Citizen to start",
+           "starting": "Looking for Star Citizen",
+           "connected": "Star Citizen found, linking",
+           "no passphrase": "In the game: Options > Comms, FOIP, VR & Head Tracking",
+           "wrong passphrase": "The game refused the passphrase: start the game once more"}.get(status, status)
+    _center(d, (x0, cy + r + 100, x1, cy + r + 126), why, font(19, False), DIM)
+    if status == "no passphrase":
+        _center(d, (x0, cy + r + 126, x1, cy + r + 152), "Game Telemetry = Yes, Game Telemetry Actions = Yes", font(19, False), DIM)
+    _center(d, (x0, y1 - 40, x1, y1 - 14), "HANDDECK  ·  ShoGy-HR", font(18), HANDLE)
+
+
+def _render_linked(d, img):
+    x0, y0, x1, y1 = _grid_box()
+    d.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=_c(*[int(c * 0.7) for c in BG[:3]]), outline=OK, width=3)
+    cx, cy = (x0 + x1) / 2, y0 + 160
+    d.ellipse((cx - 70, cy - 70, cx + 70, cy + 70), outline=OK, width=8)
+    d.line([(cx - 34, cy + 2), (cx - 8, cy + 28), (cx + 38, cy - 26)], fill=OK, width=12, joint="curve")
+    _center(d, (x0, cy + 96, x1, cy + 140), "CONNECTION ESTABLISHED", font(32), OK)
+    _center(d, (x0, cy + 142, x1, cy + 172), "Star Citizen is linked. Have a good flight!", font(20, False), INK)
