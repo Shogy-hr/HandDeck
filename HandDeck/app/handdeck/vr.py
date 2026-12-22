@@ -1237,7 +1237,7 @@ class VR:
 
     def draw_hands(self, on):
         """Draws each tracked hand (palm, fingers, round joints), facing your eyes. Hidden without finger data,
-        or when SHOW HANDS is off."""
+        or when HANDS FOR OBS is off."""
         now = time.time()
         hf = self._head_frame() if on else None
         for side in ("left", "right"):
