@@ -313,6 +313,8 @@ class Deck:
                 return "done"
             if act[0] == "page":
                 self.ui["set_page"] = (self.ui["set_page"] + act[1]) % panel.set_pages()
+            elif act[1] in settings.HOLD_KEYS and not held:
+                return "hold"
             elif self.on_setting:
                 self.on_setting(act[1], 1 if act[0] == "inc" else -1)
             return "done"

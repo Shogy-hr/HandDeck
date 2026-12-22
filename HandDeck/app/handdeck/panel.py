@@ -847,12 +847,17 @@ def _render_set(d, img, ui):
             txt = settings.show(key, val) if (val is not None or kind == "action") else "--"
             _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), txt, font(34 if len(txt) <= 10 else 24), GOLD)
             signs = ("\u2013", "+") if kind == "num" else ("<", ">")
+            held = key in settings.HOLD_KEYS
             for b, sign, i in ((left, signs[0], row * 4), (right, signs[1], row * 4 + 3)):
                 hov = ui.get("hover") == ("btn", i)
                 prs = ui.get("pressed") == ("btn", i)
                 d.rounded_rectangle(b, radius=14, fill=PRESS if prs else TAB,
-                                    outline=GOLD if hov else EDGE, width=4 if hov else 2)
+                                    outline=GOLD if hov else (HOLD_RED if held else EDGE), width=4 if hov else 2)
                 _center(d, b, sign, font(54), PRESS_INK if prs else INK)
+                hold = ui.get("hold")
+                if held and hold and hold[0] == ("btn", i):     # hold-to-confirm progress
+                    frac = max(0.0, min(1.0, hold[1]))
+                    d.rounded_rectangle((b[0] + 4, b[3] - 14, b[0] + 4 + (b[2] - b[0] - 8) * frac, b[3] - 6), radius=4, fill=HOLD_RED)
         else:
             d.rounded_rectangle(mid, radius=14, outline=EDGE, width=1)
             _center(d, mid, "SETTINGS %d / %d" % (sp + 1, set_pages()), font(22), DIM)

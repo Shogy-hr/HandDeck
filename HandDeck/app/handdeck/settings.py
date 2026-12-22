@@ -45,6 +45,10 @@ BY_KEY = {it[0]: it for it in ITEMS}
 DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 
+# settings whose < > keys must be held (like EXIT SEAT), so a stray tap or laser click can't change them
+HOLD_KEYS = {"window"}
+
+
 def show(key, value):
     """Text for a value, as the panel shows it."""
     kind = BY_KEY[key][4]
