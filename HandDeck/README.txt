@@ -105,7 +105,8 @@ CALIBRATE FINGER (SET)
 Tap < or > on CALIBRATE FINGER: three gold dots come one after the other. Put your main hand's index fingertip on
 each dot (where you see your fingertip) and hold it still until the ring is full. HandDeck then knows how far off
 the tracked fingertip is from where you really touch, and corrects it from then on (finger_calibration.json in this
-folder; calibrate again any time). Needs finger tracking on that hand while you calibrate.
+folder; calibrate again any time). It also fixes where the dot sits when the game holds back finger data and
+HandDeck only knows the hand's position. Calibrate again after changing hand-tracking models.
 
 A controller lying on the desk is ignored while you use bare hands (it hasn't moved for 4 s), so the dot no longer
 jumps to it when hand tracking drops for a moment.

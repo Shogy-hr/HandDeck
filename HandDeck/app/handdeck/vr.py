@@ -191,12 +191,17 @@ class VR:
         self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
         self.raw_tip, self._moved = {}, {}
         self.calib_path = os.path.join(os.path.dirname(cfg["offsets_path"]), "finger_calibration.json")
-        self.calib = {}
+        self.calib, self.calib_pose = {}, {}
         try:
             with open(self.calib_path) as f:
-                self.calib = {k: np.array(v, dtype=float) for k, v in json.load(f).items() if k in ("left", "right") and len(v) == 3}
-            if self.calib:
-                self.log("finger calibration: " + ", ".join("%s %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib.items()))
+                saved = json.load(f)
+            self.calib = {k: np.array(v, dtype=float) for k, v in saved.items() if k in ("left", "right") and len(v) == 3}
+            self.calib_pose = {k[:-5]: np.array(v, dtype=float) for k, v in saved.items()
+                               if k in ("left_pose", "right_pose") and len(v) == 3}
+            if self.calib or self.calib_pose:
+                self.log("finger calibration: " + ", ".join(
+                    ["%s %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib.items()] +
+                    ["%s hand pose %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib_pose.items()]))
         except (OSError, ValueError):
             pass
         self.shown = True
@@ -785,7 +790,14 @@ class VR:
         return bool(p.bPoseIsValid and p.bDeviceIsConnected and p.eTrackingResult == openvr.TrackingResult_Running_OK)
 
     def _hand_offset(self, side):
-        """Fingertip offset from a tracked hand's pose, learnt from finger tracking (either hand, mirrored)."""
+        """Fingertip offset from a tracked hand's pose: from CALIBRATE FINGER if done, else learnt from finger
+        tracking (either hand, mirrored)."""
+        mirror = np.array([-1.0, 1.0, 1.0])
+        other = "left" if side == "right" else "right"
+        if side in self.calib_pose:
+            return self.calib_pose[side]
+        if other in self.calib_pose:
+            return self.calib_pose[other] * mirror
         off = self.learnt.get(side)
         if off is not None:
             return off
@@ -937,30 +949,54 @@ class VR:
 
     # --- finger calibration: touch three dots on the panel ------------------------------------------
     def calib_capture(self, side, target):
-        """The fingertip is held still on target (a world point on the panel): how far off the tracked tip is,
-        in the hand's own frame. None without fresh finger data from a bare hand."""
+        """The fingertip is held still on target (a world point on the panel). Returns {"tip": how far off the
+        tracked fingertip is, in the hand's own frame (None without fresh finger data), "pose": where the target
+        sits from the bare hand's pose (used while finger data is missing)}, or None without a tracked bare hand."""
+        now = time.time()
+        target = np.asarray(target, dtype=float)
+        out = {"tip": None, "pose": None}
         r = self.raw_tip.get(side)
-        if r is None or time.time() - r[2] > 0.3:
-            return None
-        dm = self.device_m(r[0])
-        if dm is None:
-            return None
-        local = dm[:, :3].T @ (np.asarray(target, dtype=float) - dm[:, 3])
-        return local - r[1]
+        if r is not None and now - r[2] <= 0.3 and r[0] in set(self._hand_devices(now).values()):
+            dm = self.device_m(r[0])
+            if dm is not None:
+                out["tip"] = dm[:, :3].T @ (target - dm[:, 3]) - r[1]
+        hd = self._hand_devices(now).get(side)
+        if hd is not None and self.pose_ok(hd):
+            dm = self.device_m(hd)
+            if dm is not None:
+                out["pose"] = dm[:, :3].T @ (target - dm[:, 3])
+        return out if out["pose"] is not None or out["tip"] is not None else None
 
-    def calib_set(self, side, deltas):
-        d = np.mean(np.array(deltas), axis=0)
-        if float(np.linalg.norm(d)) > 0.09:
-            self.log("finger calibration for the %s hand refused: %.1f cm is too far (tracking jumped?)" % (side, 100 * float(np.linalg.norm(d))))
+    def calib_set(self, side, caps):
+        tips = [c["tip"] for c in caps if c.get("tip") is not None]
+        poses = [c["pose"] for c in caps if c.get("pose") is not None]
+        d = np.mean(np.array(tips), axis=0) if len(tips) == len(caps) else None
+        q = np.mean(np.array(poses), axis=0) if len(poses) == len(caps) else None
+        if d is not None and float(np.linalg.norm(d)) > 0.09:
+            self.log("finger calibration for the %s hand: fingertip part refused, %.1f cm is too far (tracking jumped?)" % (side, 100 * float(np.linalg.norm(d))))
+            d = None
+        if q is not None:
+            spread = max(float(np.linalg.norm(x - q)) for x in poses)
+            if not 0.04 <= float(np.linalg.norm(q)) <= 0.25 or spread > 0.03:
+                self.log("finger calibration for the %s hand: hand pose part refused (%.1f cm from the hand, spread %.1f cm)" % (
+                    side, 100 * float(np.linalg.norm(q)), 100 * spread))
+                q = None
+        if d is None and q is None:
             return False
-        self.calib[side] = d
+        if d is not None:
+            self.calib[side] = d
+        if q is not None:
+            self.calib_pose[side] = q
         try:
+            data = {k: [float(x) for x in v] for k, v in self.calib.items()}
+            data.update({k + "_pose": [float(x) for x in v] for k, v in self.calib_pose.items()})
             with open(self.calib_path, "w") as f:
-                json.dump({k: [float(x) for x in v] for k, v in self.calib.items()}, f)
+                json.dump(data, f)
         except OSError:
             pass
-        self.log("finger calibration for the %s hand: the tip moves %.1f cm (%s)" % (
-            side, 100 * float(np.linalg.norm(d)), " ".join("%.3f" % x for x in d)))
+        self.log("finger calibration for the %s hand: %s" % (side, "; ".join(
+            ([("fingertip moves %.1f cm" % (100 * float(np.linalg.norm(d))))] if d is not None else []) +
+            ([("tip %.1f cm from the hand pose without finger data" % (100 * float(np.linalg.norm(q))))] if q is not None else []))))
         return True
 
     def _recent_bare(self, side, now):

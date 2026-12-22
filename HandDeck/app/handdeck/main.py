@@ -930,15 +930,16 @@ def main():
         c["prog"] = (c["hist"][-1][0] - c["hist"][0][0]) / 0.9
         if c["prog"] < 1:
             return
-        delta = vr.calib_capture(side, target)
-        if delta is None:
-            c["hist"], c["prog"], c["msg"] = [], 0.0, "no finger data from the %s hand: spread your fingers" % side
+        cap = vr.calib_capture(side, target)
+        if cap is None:
+            c["hist"], c["prog"], c["msg"] = [], 0.0, "HandDeck can't see your bare %s hand" % side
             return
-        c["deltas"].append(delta)
+        c["deltas"].append(cap)
         c["step"] += 1
         c["hist"], c["prog"] = [], 0.0
         play(deck.click, cfg["click"])
-        log("finger calibration: dot %d, the tip is %.1f cm off" % (c["step"], 100 * float(np.linalg.norm(delta))))
+        log("finger calibration: dot %d, %s" % (c["step"], "the tip is %.1f cm off" % (100 * float(np.linalg.norm(cap["tip"])))
+                                                 if cap["tip"] is not None else "no finger data, hand pose only"))
         if c["step"] >= 3:
             ok = vr.calib_set(side, c["deltas"])
             deck.ui.pop("calib", None)
