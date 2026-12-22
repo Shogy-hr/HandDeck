@@ -99,7 +99,8 @@ off, turn on OBS > Tools > WebSocket Server Settings > Enable WebSocket server. 
 SHOW HANDS (SET)
 HandDeck draws your tracked hands as light finger bones (SteamVR overlays), so they show in the headset and in
 a stream or recording (OBS with OpenVR Capture or SteamVR's VR View). Only while finger data comes in; hand
-tracking without finger data shows no hands. Turn it off in SET if you don't want them.
+tracking without finger data shows no hands. Off by default: a recording made on the Steam Frame itself (for
+example with SFRecorder) already shows the hands the Frame draws, so this is only for a stream from the PC.
 
 CALIBRATE FINGER (SET)
 Tap < or > on CALIBRATE FINGER: three gold dots come one after the other. Put your main hand's index fingertip on

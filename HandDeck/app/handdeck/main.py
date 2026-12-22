@@ -87,8 +87,8 @@ grace_ms = 250
 smooth_hz = 1.2
 ; bare hands: move the fingertip on along the index finger (cm), if the dot sits short of your real fingertip
 tip_reach_cm = 3
-; 1 = HandDeck draws your tracked hands (finger bones), so they show in a stream or recording too
-show_hands = 1
+; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
+show_hands = 0
 ; a controller without finger data: fingertip offset from its pose (metres, x y z)
 fallback_tip_offset = 0.0 -0.03 -0.12
 ; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
@@ -226,7 +226,7 @@ def load_cfg():
         "grace_s": max(0.0, float(g("hands", "grace_ms") or 250) / 1000),
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
         "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
-        "show_hands": g("hands", "show_hands") not in ("0", "no", "false"),
+        "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
         "game_dirs": [d.strip() for d in g("game", "game_dirs").split(";") if d.strip()],
