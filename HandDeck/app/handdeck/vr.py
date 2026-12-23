@@ -192,7 +192,7 @@ class VR:
         self._buf = None
         self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
         self.raw_tip, self._moved = {}, {}
-        self._gun = {}
+        self._gun, self._fist = {}, {}
         self.ume = None          # umeframe.Fingers: finger data straight from UmeFrame's driver (main.py starts it)
         self.calib_path = os.path.join(os.path.dirname(cfg["offsets_path"]), "finger_calibration.json")
         self.calib, self.calib_pose = {}, {}
@@ -368,9 +368,10 @@ class VR:
         fv = live[0] if live is not None else self.learnt.get(side)
         fingers = dm[:, :3] @ fv if fv is not None else -dm[:, 2]
         fingers = fingers / max(float(np.linalg.norm(fingers)), 1e-6)
-        raised = dist < 0.65 and (wrist - head) @ fwd > 0.08 and to_head[1] < 0.55
+        held = w.get("on", False)            # once it shows, the pose may wobble a little before it hides
+        raised = dist < (0.75 if held else 0.65) and (wrist - head) @ fwd > (0.04 if held else 0.08) and to_head[1] < 0.6
         # looking at a watch: the fingers point across your view, not at you or away from you
-        across = abs(float(fingers @ look)) < 0.55
+        across = abs(float(fingers @ look)) < (0.8 if held else 0.55)
         gesture = self._watch_keep(w, now, raised and across)
         if self.cfg.get("arm_style", "front") == "front":
             return self._front_panel(w, gesture, hf, now, wrist)
@@ -403,11 +404,11 @@ class VR:
     def _front_panel(self, w, gesture, hf, now, wrist):
         """Like Star Citizen's mobiGlas: look at your wrist and the panel opens there, between your eyes and the
         hand, at a comfortable distance, and stays (both hands can press it) until you look away from it for 2 s.
-        Looking at the wrist again while it is open puts it where you look now."""
+        Once open it doesn't move (grab it to move it)."""
         head, _fwd, _right, up = hf
         rising = gesture and not w.get("g_prev")
         w["g_prev"] = gesture
-        if rising:
+        if rising and not w.get("open"):
             wm = self.width_m()
             hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
             target = wrist + up * (hm / 2 + self.cfg.get("arm_gap_m", 0.05))     # just above the hand you look at
@@ -420,11 +421,8 @@ class VR:
             right /= max(float(np.linalg.norm(right)), 1e-6)
             m = np.zeros((3, 4))
             m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, np.cross(facing, right), facing, pos
-            was = w.get("open")
-            if was and float(np.linalg.norm(w["m"][:, 3] - pos)) < 0.10:
-                return self._front_show(w, now)          # about where it is already: leave it be
             w["m"], w["open"], w["away"] = m, True, 0.0
-            self.log("panel %s in front of you (wrist gesture)" % ("moved" if was else "opened"))
+            self.log("panel opened in front of you (wrist gesture)")
         return self._front_show(w, now)
 
     def _front_show(self, w, now):
@@ -453,7 +451,7 @@ class VR:
         if want != w["on"]:
             if not w.get("pend_t") or w.get("pend") != want:
                 w["pend"], w["pend_t"] = want, now
-            elif now - w["pend_t"] >= (0.25 if want else 0.6):
+            elif now - w["pend_t"] >= (0.25 if want else 1.0):
                 w["on"], w["pend_t"] = want, 0.0
                 if not want:
                     w["pos"] = None
@@ -1183,6 +1181,27 @@ class VR:
         d = dm[:, :3] @ (tip - base)
         d = d / max(float(np.linalg.norm(d)), 1e-6)
         return {"o": o, "d": d, "trigger": g["down"], "thumb": dist}
+
+    def fist(self, side, now=None):
+        """A closed hand (all four fingers bent): (closed, palm point in the world), or None without finger data.
+        Closing needs all four fingers bent; it counts as open again once two of them are straight."""
+        now = now or time.time()
+        hb = self.hand_bones.get(side)
+        if not hb or now - hb[2] > 0.2:
+            return None
+        dev, b, _t = hb
+        dm = self.device_m(dev)
+        if dm is None:
+            return None
+        st = [self._straight(b, f) for f in (6, 11, 16, 21)]
+        f = self._fist.setdefault(side, False)
+        if not f and max(st) < 0.7:
+            f = True
+        elif f and sum(1 for s in st if s > 0.85) >= 2:
+            f = False
+        self._fist[side] = f
+        palm = np.mean(b[[7, 12, 17, 22]], axis=0)
+        return f, dm[:, :3] @ palm + dm[:, 3]
 
     def ray_panel(self, o, d):
         """Where a ray meets the panel: (u, v, world point) or None if it misses."""

@@ -51,9 +51,9 @@ anchor = world
 wrist_tilt_deg = 20
 ; panel on the forearm: gap between your wrist and the panel's lower edge (cm), so your hand stays below the panel
 arm_gap_cm = 5
-; left / right arm: front = look at your wrist and the panel opens in front of you and stays (like the mobiGlas);
-; wrist = it sits above the wrist and hides when you lower the arm
-arm_style = front
+; left / right arm: wrist = it shows above the wrist while you hold the arm up and look at it, and hides when you
+; lower it; front = looking at the wrist opens it in front of you and it stays until you look away
+arm_style = wrist
 ; where the panel appears, from your head when HandDeck starts or when you hold RECENTER
 forward_m = 0.42
 right_m = 0.0
@@ -223,7 +223,7 @@ def load_cfg():
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
         "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
-        "arm_style": "wrist" if g("panel", "arm_style").lower() == "wrist" else "front",
+        "arm_style": "front" if g("panel", "arm_style").lower() == "front" else "wrist",
         "two_finger_laser": g("hands", "two_finger_laser") not in ("0", "no", "false"),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
         "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
@@ -519,10 +519,22 @@ class Mover:
         self.on = None
         self.on_moved = None
         self.on_start = None
+        self._closed = {}
 
     def try_pinch(self, vr):
         if self.cfg["locked"] or self.on:
             return False
+        # a fist closed on the panel grabs it (wherever on the panel); opening the hand puts it down
+        now = time.time()
+        for side in ("right", "left"):
+            fs = vr.fist(side, now)
+            was = self._closed.get(side)
+            self._closed[side] = fs[0] if fs else False
+            if fs and fs[0] and not was:
+                u, v, z, inside = vr.to_panel(fs[1])
+                if -0.06 < z < 0.10 and -60 < u < vr.tex_w + 60 and -60 < v < vr.tex_h + 60:
+                    self.start(side, "fist", fs[1], vr)
+                    return True
         for side, (dist, pt) in vr.pinch.items():
             if dist < 0.025:
                 u, v, z, _inside = vr.to_panel(pt)
@@ -538,7 +550,7 @@ class Mover:
         self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
                    "lost": None, "dev": dev}
         log("moving the panel (%s)" % ("laser, device %s" % dev if mode == "laser" else
-                                       "%s, %s hand" % ("pinch" if mode == "pinch" else "held handle", side)))
+                                       "%s, %s hand" % ({"pinch": "pinch", "fist": "fist"}.get(mode, "held handle"), side)))
 
     def update(self, vr, tips):
         """Moves the panel with the hand. Returns True while moving."""
@@ -549,6 +561,11 @@ class Mover:
         if m["mode"] == "laser":          # the panel follows the controller until the laser button is let go
             dm = vr.device_m(m["dev"])
             pt = dm[:, 3] if dm is not None else None
+        elif m["mode"] == "fist":          # follows the closed hand; opening it puts the panel down
+            fs = vr.fist(m["side"], now)
+            if fs is not None and not fs[0]:
+                return self.drop(vr)
+            pt = fs[1] if fs is not None else None
         elif m["mode"] == "pinch":
             pv = vr.pinch.get(m["side"])
             if pv is not None and pv[0] > 0.045:

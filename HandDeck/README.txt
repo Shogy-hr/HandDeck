@@ -83,13 +83,14 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
                   exported .streamDeckProfile there and change it as you like)
   STANDARD ...    StarDeck's own pages for that Stream Deck model
 
-PANEL ON YOUR ARM (like the mobiGlas)
+PANEL ON YOUR ARM
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
-the panel opens there, between your eyes and the hand, and stays; both hands can press it. Look away from it for
-2 seconds to close it; look at the wrist again somewhere else and it moves there. ARM PANEL: ON THE WRIST (arm_style = wrist)
-keeps the older way: the panel sits above the hand (arm_gap_cm = 5 cm over the wrist) and hides when you lower
-the arm, and only the other hand presses it. Grab its handle and move it: it comes off the arm and stays where
-you put it. RECENTER (the headset key) puts it back.
+the panel shows above the hand (its lower edge arm_gap_cm = 5 cm over the wrist) while you hold it there, and
+hides when you lower the arm, so it doesn't pop up when you reach for a glass. The other hand presses it.
+ARM PANEL: OPENS IN FRONT (arm_style = front) is the mobiGlas way instead: looking at the wrist opens the panel
+there and it stays, without moving, until you look away from it for 2 seconds; both hands press it.
+Close your other hand into a fist on the panel to grab it and take it off the arm: it follows your hand and
+stays where you open the hand. RECENTER (the headset key) puts it back on the arm.
 
 SET PAGES
 RESTART HANDDECK and QUIT HANDDECK (with WINDOW) are always on the last SET page: from the first page, < BACK
@@ -151,7 +152,8 @@ The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer)
 RECENTER PANEL and RESET POSITION (back to the start place). Every change is saved in config.ini straight away.
 
 MOVING THE PANEL
-Grab the dotted handle at the top of the panel: pinch it (thumb and index together) and move your hand, then
+Close your hand into a fist on the panel (anywhere on it) and move your hand; open the hand to put it down.
+Or grab the dotted handle at the top of the panel: pinch it (thumb and index together) and move your hand, then
 open your fingers to put it down. Or hold the handle with a fingertip until the bar fills, move, and keep your
 finger still for a second to put it down. With the laser: hold the trigger on the handle until the bar fills,
 move the controller, let go. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
