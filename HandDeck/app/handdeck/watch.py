@@ -260,7 +260,7 @@ class Watch:
         z = np.cross(x, yv)
         if float(z @ (eye - mid)) < 0:
             x, z = -x, -z
-        base = pw * 0.55
+        base = pw                            # the beam reaches the panel's lower corners
         aspect = base / hgt
         if self.cone_aspect is None or abs(aspect / self.cone_aspect - 1) > 0.15:
             self._set_img(self.cone["o"], self._cone_img(self.colour(), aspect))

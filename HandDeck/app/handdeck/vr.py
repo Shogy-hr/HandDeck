@@ -368,11 +368,21 @@ class VR:
         fv = live[0] if live is not None else self.learnt.get(side)
         fingers = dm[:, :3] @ fv if fv is not None else -dm[:, 2]
         fingers = fingers / max(float(np.linalg.norm(fingers)), 1e-6)
-        held = w.get("on", False)            # once it shows, the pose may wobble a little before it hides
-        raised = dist < (0.75 if held else 0.65) and (wrist - head) @ fwd > (0.04 if held else 0.08) and to_head[1] < 0.6
+        held = w.get("on", False)
+        raised = dist < 0.65 and (wrist - head) @ fwd > 0.08 and to_head[1] < 0.6
         # looking at a watch: the fingers point across your view, not at you or away from you
-        across = abs(float(fingers @ look)) < (0.8 if held else 0.55)
-        gesture = self._watch_keep(w, now, raised and across)
+        across = abs(float(fingers @ look)) < 0.55
+        if held:
+            # once it shows it stays while the arm is up in front of you and you look its way, or while the other
+            # hand is working on the panel; it hides only when you really lower the arm or look away
+            h = self.hmd_m()
+            gaze = -h[:, 2] if h is not None else fwd
+            in_view = float(gaze @ (-look)) > 0.55            # within about 55 degrees of where you look
+            busy = now - getattr(self, "wrist_busy", 0.0) < 1.0
+            want = busy or (dist < 0.85 and in_view and (wrist - head) @ fwd > 0.0)
+        else:
+            want = raised and across
+        gesture = self._watch_keep(w, now, want)
         if self.cfg.get("arm_style", "front") == "front":
             return self._front_panel(w, gesture, hf, now, wrist)
         if not gesture:
@@ -384,7 +394,24 @@ class VR:
         wm = self.width_m()
         hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
         gap = self.cfg.get("arm_gap_m", 0.05)
-        pos = base + up * (hm / 2 + gap) + look * 0.06
+        pos = base + up * (hm / 2 + gap)         # as far from your eyes as the hand itself (sharp text)
+        # SteamVR draws your real hands over the panel, so keep the panel above the hand that carries it: raise it
+        # until the hand (seen from your eyes) stays below its lower edge
+        pts = self.hand_points(side, now)
+        if pts is not None and len(pts):
+            n = look
+            lift = 0.0
+            for p in pts:
+                d = p - head
+                den = float(d @ n)
+                if abs(den) < 1e-6:
+                    continue
+                s_ = float((pos - head) @ n) / den
+                if s_ <= 0:
+                    continue
+                q = head + d * s_                          # where that point of the hand shows on the panel
+                lift = max(lift, float((q - pos) @ up) + hm / 2 + 0.015)
+            pos = pos + up * min(max(lift, 0.0), 0.15)
         if w["pos"] is None:
             w["pos"] = pos
         else:                                    # steady when the hand is still, no lag when it moves
@@ -405,6 +432,18 @@ class VR:
         self.panel_m = m
         self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
         return True
+
+    def hand_points(self, side, now=None):
+        """Wrist, knuckles and fingertips of a hand in the room (from finger tracking), or None."""
+        now = now or time.time()
+        hb = self.hand_bones.get(side)
+        if not hb or now - hb[2] > 0.3:
+            return None
+        dm = self.device_m(hb[0])
+        if dm is None:
+            return None
+        b = hb[1][[1, 5, 7, 10, 12, 15, 17, 20, 22, 25]]
+        return b @ dm[:, :3].T + dm[:, 3]
 
     def watch_frame(self, side, now=None):
         """Where a watch sits on that hand: (centre of the wrist a little towards the elbow, direction to the

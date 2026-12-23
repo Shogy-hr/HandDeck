@@ -85,9 +85,10 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
 
 PANEL ON YOUR ARM
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
-the panel shows centred over the watch on your wrist (its lower edge arm_gap_cm = 5 cm above it) while you hold
-it there, and hides when you lower the arm, so it doesn't pop up when you reach for a glass. The other hand
-presses it. On the arm the panel is smaller than in front of you (SIZE still changes it).
+the panel shows centred over the watch on your wrist (its lower edge at least arm_gap_cm = 5 cm above it, higher
+if needed so the hand stays below it), as far from your eyes as the hand. Once it shows it stays while you look
+its way or work on it, and hides when you lower the arm or look away, so it doesn't pop up when you reach for a
+glass. The other hand presses it. On the arm the panel is smaller than in front of you (SIZE still changes it).
 ARM PANEL: OPENS IN FRONT (arm_style = front) is the mobiGlas way instead: looking at the wrist opens the panel
 there and it stays, without moving, until you look away from it for 2 seconds; both hands press it.
 Close your other hand into a fist on the panel to grab it and take it off the arm: it follows your hand and
@@ -98,7 +99,7 @@ THE WATCH (SET > ON THE WRIST)
 With the panel on an arm, that wrist wears a HandDeck watch in your theme's colour: the time, and LINKED while the
 panel sits on the arm or DECK OUT while you have put it somewhere else. Tap the watch with your other hand's finger
 to bring the panel back onto the arm. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
-glows less while the panel is away). BEAM: the light from the watch up to the panel, OFF / 25 / 50 / 75 / 100 %.
+glows less while the panel is away). BEAM: the light from the watch up to the panel's lower corners, OFF / 25 / 50 / 75 / 100 %.
 The watch needs finger tracking on that hand. If it shows on the palm side, set watch_flip = 1 in config.ini.
 
 SET PAGES
@@ -164,8 +165,7 @@ RECENTER PANEL and RESET POSITION (back to the start place). Every change is sav
 
 MOVING THE PANEL
 Close your hand into a fist on the panel (anywhere on it) and move your hand; open the hand to put it down.
-Or grab the dotted handle at the top of the panel: pinch it (thumb and index together) and move your hand, then
-open your fingers to put it down. Or hold the handle with a fingertip until the bar fills, move, and keep your
+Or hold the dotted handle at the top of the panel with a fingertip until the bar fills, move, and keep your
 finger still for a second to put it down. With the laser: hold the trigger on the handle until the bar fills,
 move the controller, let go. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands.

@@ -558,12 +558,8 @@ class Mover:
                 if -0.06 < z < 0.10 and -60 < u < vr.tex_w + 60 and -60 < v < vr.tex_h + 60:
                     self.start(side, "fist", fs[1], vr)
                     return True
-        for side, (dist, pt) in vr.pinch.items():
-            if dist < 0.025:
-                u, v, z, _inside = vr.to_panel(pt)
-                if -0.04 < z < 0.06 and panel.LAYOUT.near(("move", None), u, v, 40):
-                    self.start(side, "pinch", pt, vr)
-                    return True
+        # (no pinch grab any more: pressing a key near the top bar with thumb and finger close grabbed the panel
+        # by mistake; the fist does it, and a fingertip held on the handle)
         return False
 
     def start(self, side, mode, pt, vr, dev=None):
@@ -1216,9 +1212,12 @@ def main():
             if state["laser_hold"]:
                 deck.ui["hold"] = (state["laser_hold"][0], (time.time() - state["laser_hold"][1]) / cfg["hold_s"])
             # fingertip marker near the panel, so you can see where HandDeck thinks your finger is
+            if nearest and nearest[0] < 0.12:
+                vr.wrist_busy = time.time()        # a hand works on the panel: the arm panel stays
             show = bool(nearest and nearest[0] < 0.15 and nearest[2])
             vr.show_dot(nearest[1] if show else None, dim=show and main_hand in ("left", "right") and nearest[3] != main_hand)
             if state.get("gun_hit") is not None:
+                vr.wrist_busy = time.time()
                 deck.ui["hover"] = state["gun_hit"][0]
                 vr.show_dot(state["gun_hit"][1])
         if mover.on:
