@@ -47,7 +47,7 @@ dashboard has SHOW/HIDE, RECENTER, RESET POSITION and all settings, for when you
 Option for laser only (no hands): WINDOW = STEAMVR TAB in SET (window = steamvr in config.ini), restart
 HandDeck. The panel is then HandDeck's tab in the SteamVR dashboard: pin it with SteamVR's "Float in World",
 move and size it like any SteamVR window, and press it with the laser.
-The < > keys of WINDOW have a red edge: hold them (like EXIT SEAT), so a stray tap can't switch it. To get the
+The < > keys of WINDOW and START WITH STEAMVR have a red edge: hold them (like EXIT SEAT), so a stray tap can't switch it. To get the
 panel back, open HandDeck's tab in the SteamVR dashboard, set WINDOW back and RESTART HANDDECK.
 
 CONTROLLERS OFF AFTER (SET)

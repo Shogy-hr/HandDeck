@@ -150,6 +150,7 @@ class VR:
             try:
                 self.panel = self.ov.createOverlay("shogy.handdeck.panel", "HandDeck")
                 self.back = self.ov.createOverlay("shogy.handdeck.panel2", "HandDeck")
+                self._ov_size = None
             except openvr.error_code.OverlayError_KeyInUse:
                 raise AlreadyRunning()
             laser = True
@@ -694,8 +695,13 @@ class VR:
         """Gives SteamVR the panel picture. Default: through a PNG file (SteamVR loads it itself). Raw pixel
         uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame."""
         w, h = img.size
-        if (getattr(self, "tex_w", None), getattr(self, "tex_h", None)) != (w, h) and getattr(self, "tex_w", None) is not None:
+        if (w, h) != getattr(self, "_ov_size", None):
+            # first picture, or another shape (a Stream Deck XL is wider): the overlay's width in metres and its
+            # laser scale must follow, or the finger would be checked against a panel of another size
+            self.tex_w, self.tex_h = w, h
             self._resized(w, h)
+            self._ov_size = (w, h)
+            self.log("panel picture %dx%d, %.1f cm wide" % (w, h, 100 * self.width_m()))
         self.tex_w, self.tex_h = w, h
         try:
             if self.cfg.get("upload", "file") == "raw":
