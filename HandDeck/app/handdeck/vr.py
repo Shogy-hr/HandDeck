@@ -377,14 +377,16 @@ class VR:
             return self._front_panel(w, gesture, hf, now, wrist)
         if not gesture:
             return False
-        # above the hand, not on it: the panel's lower edge sits arm_gap_cm over the wrist (a wide Stream Deck panel
-        # is taller too), a little towards the elbow, and pulled towards your eyes so the hand stays behind it
+        # centred on the wrist (arm_center_cm above it, a little towards the elbow) and pulled towards your eyes,
+        # so the panel is in front and the hand stays behind it
         elbow = -fingers
-        wm = self.width_m()
-        hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
         gap = self.cfg.get("arm_gap_m", 0.05)
-        pos = wrist + elbow * 0.04 + up * (hm / 2 + gap) + look * 0.08
-        w["pos"] = pos if w["pos"] is None else w["pos"] * 0.6 + pos * 0.4    # steady
+        pos = wrist + elbow * 0.05 + up * gap + look * 0.10
+        if w["pos"] is None:
+            w["pos"] = pos
+        else:                                    # steady when the hand is still, no lag when it moves
+            k = min(1.0, 0.35 + float(np.linalg.norm(pos - w["pos"])) / 0.03)
+            w["pos"] = w["pos"] * (1 - k) + pos * k
         pos = w["pos"]
         facing = head - pos
         facing /= max(float(np.linalg.norm(facing)), 1e-6)
@@ -411,7 +413,7 @@ class VR:
         if rising and not w.get("open"):
             wm = self.width_m()
             hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
-            target = wrist + up * (hm / 2 + self.cfg.get("arm_gap_m", 0.05))     # just above the hand you look at
+            target = wrist + up * self.cfg.get("arm_gap_m", 0.05)     # centred on the hand you look at
             to = target - head
             dist = float(np.linalg.norm(to))
             pos = head + to / max(dist, 1e-6) * min(dist, self.cfg.get("front_dist_m", 0.45))
@@ -1162,25 +1164,58 @@ class VR:
             g["seen"] = g["seen"] or now
             if now - g["seen"] > 0.2:
                 g["on"], g["down"], g["since"], g["seen"] = False, False, 0.0, 0.0
+                g["armed"], g["aim"], g["d"] = False, None, None
+                st = g.get("stats")
+                if st and st["hi"] > 0:
+                    self.log("%s hand: finger gun off (thumb %.1f-%.1f cm, %d shots)" % (side, 100 * st["lo"], 100 * st["hi"], st["shots"]))
+                g.pop("stats", None)
         else:
             g["seen"] = 0.0
         if not g["on"]:
             return None
-        # thumb tip to the side of the index finger's first bone: close = trigger pulled
+        # thumb tip to the side of the index finger's first bone. Like a revolver's hammer: thumb UP cocks it
+        # (a big, easy-to-track move), thumb down onto the index finger fires. While the thumb travels down the aim
+        # is held where it was when the thumb was up, so the shot lands where you aimed (no jump as the hand tenses).
         a, c = b[7], b[8]
         ab = c - a
         k = float(np.clip((b[5] - a) @ ab / max(float(ab @ ab), 1e-9), 0, 1))
         dist = float(np.linalg.norm(b[5] - (a + ab * k)))
-        if g["down"] and dist > self.cfg.get("trigger_up_m", 0.045):
-            g["down"] = False
-        elif not g["down"] and dist < self.cfg.get("trigger_down_m", 0.03):
-            g["down"] = True
         tip = (b[10] + b[15]) / 2
         base = (b[7] + b[12]) / 2
         o = dm[:, :3] @ tip + dm[:, 3]
         d = dm[:, :3] @ (tip - base)
         d = d / max(float(np.linalg.norm(d)), 1e-6)
-        return {"o": o, "d": d, "trigger": g["down"], "thumb": dist}
+        if g.get("d") is not None:                       # a little steadier
+            d = g["d"] * 0.5 + d * 0.5
+            d = d / max(float(np.linalg.norm(d)), 1e-6)
+        g["d"] = d
+        arm_m = self.cfg.get("thumb_arm_m", 0.05)
+        fire_m = self.cfg.get("thumb_fire_m", 0.035)
+        rel_m = self.cfg.get("thumb_release_m", 0.04)
+        st = g.setdefault("stats", {"lo": 9.0, "hi": 0.0, "shots": 0, "since": now})
+        st["lo"], st["hi"] = min(st["lo"], dist), max(st["hi"], dist)
+        if dist > arm_m:                                  # cocked: aim follows the fingers
+            if not g.get("armed"):
+                g["armed"] = True
+            g["down"] = False
+            g["aim"], g["aim_t"] = (o, d), now
+        elif g["down"]:
+            if dist > rel_m:
+                g["down"] = False
+        elif g.get("armed") and dist < fire_m:            # hammer falls: fire, at the held aim
+            g["down"], g["armed"] = True, False
+            st["shots"] += 1
+        elif g.get("armed") and now - g.get("aim_t", now) > 0.6:
+            g["armed"] = False                            # thumb hovering half-way: not a shot
+        held = (g["down"] or (g.get("armed") and dist <= arm_m)) and g.get("aim") and now - g.get("aim_t", 0) < 1.5
+        if held:
+            o, d = g["aim"]
+        return {"o": o, "d": d, "trigger": g["down"], "thumb": dist, "armed": bool(g.get("armed"))}
+
+    def gun_stats(self, side):
+        """The thumb's range during the last finger-gun use, then forgets it (for the log: tuning the trigger)."""
+        g = self._gun.get(side) or {}
+        return g.pop("stats", None)
 
     def fist(self, side, now=None):
         """A closed hand (all four fingers bent): (closed, palm point in the world), or None without finger data.
@@ -1219,7 +1254,7 @@ class VR:
         u, v, _dist, inside = self.to_panel(p)
         return (u, v, p) if inside else None
 
-    def draw_beam(self, o=None, end=None, on_panel=False):
+    def draw_beam(self, o=None, end=None, on_panel=False, armed=True):
         """The laser beam from the fingers (a thin overlay turned towards the eyes); no arguments hides it."""
         try:
             slot = self._beam_slot()
@@ -1240,7 +1275,7 @@ class VR:
             t = 0.004 if on_panel else 0.0025
             bw, bh = self._beam_tex[1], self._beam_tex[2]
             self._place(slot, m, ln, min(1.0, (ln / t) / (bw / bh)))
-            a = 0.95 if on_panel else 0.45
+            a = (0.95 if on_panel else 0.45) * (1.0 if armed else 0.55)    # thumb up (cocked): brighter
             if abs(slot.get("a", -1) - a) > 0.01:
                 self.ov.setOverlayAlpha(slot["o"], a)
                 slot["a"] = a
@@ -1306,8 +1341,8 @@ class VR:
         if self.dash_mode and self.dash_width:
             return self.dash_width
         wide = (getattr(self, "tex_w", None) or 768) / 768.0
-        if self.cfg.get("anchor", "world") != "world":
-            return self.cfg["width_m"] * 0.6 * wide
+        if self.cfg.get("anchor", "world") != "world":    # close to the eyes: a wide picture grows much less
+            return self.cfg["width_m"] * 0.6 * wide ** 0.33
         return self.cfg["width_m"] * wide
 
     def _resized(self, w, h):

@@ -49,8 +49,9 @@ theme = handdeck
 anchor = world
 ; panel on the forearm: how far it leans back towards you (degrees)
 wrist_tilt_deg = 20
-; panel on the forearm: gap between your wrist and the panel's lower edge (cm), so your hand stays below the panel
-arm_gap_cm = 5
+; panel on the forearm: how high the panel's centre sits above your wrist (cm); it sits between your eyes and the
+; hand, so the hand stays behind it
+arm_center_cm = 5
 ; left / right arm: wrist = it shows above the wrist while you hold the arm up and look at it, and hides when you
 ; lower it; front = looking at the wrist opens it in front of you and it stays until you look away
 arm_style = wrist
@@ -97,9 +98,14 @@ show_hands = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
 ; holds it back from HandDeck while a game has the focus
 umeframe_fingers = 1
-; 1 = point index and middle finger together for a laser, the thumb pressed down is the trigger (like a finger gun);
-; with bare hands SteamVR's own laser then stays off the panel
+; 1 = point index and middle finger together for a laser (a finger gun): lift the thumb up to cock it, bring it down
+; onto the index finger to click; with bare hands SteamVR's own laser then stays off the panel
 two_finger_laser = 1
+; finger gun trigger (cm, thumb tip to the side of the index finger): above thumb_up_cm = cocked,
+; below thumb_down_cm = click, back above thumb_release_cm lets go of a held key
+thumb_up_cm = 5
+thumb_down_cm = 3.5
+thumb_release_cm = 4
 ; a controller without finger data: fingertip offset from its pose (metres, x y z)
 fallback_tip_offset = 0.0 -0.03 -0.12
 ; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
@@ -222,7 +228,10 @@ def load_cfg():
         "sd_profile": g("streamdeck", "profile"),
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
-        "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
+        "arm_gap_m": float(g("panel", "arm_center_cm") or 5) / 100.0,
+        "thumb_arm_m": float(g("hands", "thumb_up_cm") or 5) / 100.0,
+        "thumb_fire_m": float(g("hands", "thumb_down_cm") or 3.5) / 100.0,
+        "thumb_release_m": float(g("hands", "thumb_release_cm") or 4) / 100.0,
         "arm_style": "front" if g("panel", "arm_style").lower() == "front" else "wrist",
         "two_finger_laser": g("hands", "two_finger_laser") not in ("0", "no", "false"),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
@@ -527,6 +536,8 @@ class Mover:
         # a fist closed on the panel grabs it (wherever on the panel); opening the hand puts it down
         now = time.time()
         for side in ("right", "left"):
+            if side == self.cfg["anchor"] and self.cfg.get("arm_style") == "wrist":
+                continue                  # the hand that carries the panel doesn't grab it (it sits right behind it)
             fs = vr.fist(side, now)
             was = self._closed.get(side)
             self._closed[side] = fs[0] if fs else False
@@ -952,7 +963,7 @@ def main():
             return None
         side, g, hit = best
         end = hit[2] if hit else g["o"] + g["d"] * 1.2
-        vr.draw_beam(g["o"], end, bool(hit))
+        vr.draw_beam(g["o"], end, bool(hit), g.get("armed") or g["trigger"])
         key = panel.LAYOUT.hit(hit[0], hit[1]) if hit else None
         if hit:
             state["gun_hit"] = (key, hit[2])
