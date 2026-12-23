@@ -122,6 +122,8 @@ def set_debug_skeleton(on, log):
             cur = key[1].strip()
             if on and cur not in ("1", "true", "yes"):
                 ln, changed = "debug_skeleton = 1", True
+                if not ours:            # mark it, so turning UMEFRAME FINGERS off puts it back
+                    out.append(MARK + ": UmeFrame sends finger data to HandDeck on this PC (SET > UMEFRAME FINGERS)")
             elif not on and ours and cur != "0":
                 ln, changed = "debug_skeleton = 0", True
         out.append(ln)
