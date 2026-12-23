@@ -377,11 +377,14 @@ class VR:
             return self._front_panel(w, gesture, hf, now, wrist)
         if not gesture:
             return False
-        # centred on the wrist (arm_center_cm above it, a little towards the elbow) and pulled towards your eyes,
-        # so the panel is in front and the hand stays behind it
-        elbow = -fingers
+        # centred over the watch (or where it would be), its lower edge arm_gap_cm above it, a little towards
+        # your eyes so the hand stays behind it
+        wf = self.watch_frame(side, now)
+        base = wf[0] if wf is not None else wrist - fingers * 0.04
+        wm = self.width_m()
+        hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
         gap = self.cfg.get("arm_gap_m", 0.05)
-        pos = wrist + elbow * 0.05 + up * gap + look * 0.10
+        pos = base + up * (hm / 2 + gap) + look * 0.06
         if w["pos"] is None:
             w["pos"] = pos
         else:                                    # steady when the hand is still, no lag when it moves
@@ -403,6 +406,33 @@ class VR:
         self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
         return True
 
+    def watch_frame(self, side, now=None):
+        """Where a watch sits on that hand: (centre of the wrist a little towards the elbow, direction to the
+        fingers, back of the hand, thumb side), all in the room, from the finger tracking bones; None without them."""
+        now = now or time.time()
+        hb = self.hand_bones.get(side)
+        if not hb or now - hb[2] > 0.3:
+            return None
+        dm = self.device_m(hb[0])
+        if dm is None:
+            return None
+        b = hb[1]
+        R, t = dm[:, :3], dm[:, 3]
+        wrist = R @ b[1] + t
+        kn = [R @ b[i] + t for i in (7, 12, 17, 22)]
+        along = np.mean(kn, axis=0) - wrist
+        n = float(np.linalg.norm(along))
+        if n < 0.02:
+            return None
+        along /= n
+        across = kn[0] - kn[3]                     # little finger knuckle -> index knuckle
+        across -= along * float(across @ along)
+        across /= max(float(np.linalg.norm(across)), 1e-6)
+        dorsal = np.cross(along, across) * (1.0 if side == "right" else -1.0)
+        if self.cfg.get("watch_flip"):
+            dorsal = -dorsal
+        return wrist - along * 0.035, along, dorsal, across
+
     def _front_panel(self, w, gesture, hf, now, wrist):
         """Like Star Citizen's mobiGlas: look at your wrist and the panel opens there, between your eyes and the
         hand, at a comfortable distance, and stays (both hands can press it) until you look away from it for 2 s.
@@ -413,7 +443,7 @@ class VR:
         if rising and not w.get("open"):
             wm = self.width_m()
             hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
-            target = wrist + up * self.cfg.get("arm_gap_m", 0.05)     # centred on the hand you look at
+            target = wrist + up * (hm / 2 + self.cfg.get("arm_gap_m", 0.05))     # just above the hand you look at
             to = target - head
             dist = float(np.linalg.norm(to))
             pos = head + to / max(dist, 1e-6) * min(dist, self.cfg.get("front_dist_m", 0.45))

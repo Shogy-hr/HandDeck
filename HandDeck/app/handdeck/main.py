@@ -49,9 +49,16 @@ theme = handdeck
 anchor = world
 ; panel on the forearm: how far it leans back towards you (degrees)
 wrist_tilt_deg = 20
-; panel on the forearm: how high the panel's centre sits above your wrist (cm); it sits between your eyes and the
-; hand, so the hand stays behind it
-arm_center_cm = 5
+; panel on the forearm: gap between the watch on your wrist and the panel's lower edge (cm); the panel sits
+; centred over the watch
+arm_gap_cm = 5
+; on the wrist of the arm panel: watch = a digital watch (time, LINKED / DECK OUT; tap it to bring the panel back
+; onto the arm); band = a slim glowing band instead
+wrist = watch
+; the beam of light from the watch up to the panel: 0 (off) to 1 (bright)
+beam = 0.5
+; 1 = the watch shows on the palm side instead of the back of the hand (turn it on if it does)
+watch_flip = 0
 ; left / right arm: wrist = it shows above the wrist while you hold the arm up and look at it, and hides when you
 ; lower it; front = looking at the wrist opens it in front of you and it stays until you look away
 arm_style = wrist
@@ -228,7 +235,10 @@ def load_cfg():
         "sd_profile": g("streamdeck", "profile"),
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
-        "arm_gap_m": float(g("panel", "arm_center_cm") or 5) / 100.0,
+        "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
+        "wrist_look": "band" if g("panel", "wrist").lower() == "band" else "watch",
+        "beam": min(1.0, max(0.0, float(g("panel", "beam") or 0.5))),
+        "watch_flip": g("panel", "watch_flip") in ("1", "yes", "true"),
         "thumb_arm_m": float(g("hands", "thumb_up_cm") or 5) / 100.0,
         "thumb_fire_m": float(g("hands", "thumb_down_cm") or 3.5) / 100.0,
         "thumb_release_m": float(g("hands", "thumb_release_cm") or 4) / 100.0,
@@ -528,6 +538,8 @@ class Mover:
         self.on = None
         self.on_moved = None
         self.on_start = None
+        self.snap = None              # fist next to the watch? (then opening it puts the panel back on the arm)
+        self.on_snap = None
         self._closed = {}
 
     def try_pinch(self, vr):
@@ -575,8 +587,14 @@ class Mover:
         elif m["mode"] == "fist":          # follows the closed hand; opening it puts the panel down
             fs = vr.fist(m["side"], now)
             if fs is not None and not fs[0]:
+                if m.get("near") and self.on_snap:      # opened next to the watch: back onto the arm
+                    self.on = None
+                    self.on_snap()
+                    return False
                 return self.drop(vr)
             pt = fs[1] if fs is not None else None
+            if self.snap is not None:
+                m["near"] = self.snap(pt)
         elif m["mode"] == "pinch":
             pv = vr.pinch.get(m["side"])
             if pv is not None and pv[0] > 0.045:
@@ -844,7 +862,7 @@ def main():
         elif key == "locked":
             deck.ui["locked"] = val
         elif key == "theme":
-            panel.apply_theme(val)
+            panel.apply_theme(val)          # the watch follows the theme colour by itself
             state["dash_sig"] = None
         elif key == "layout":
             apply_layout()
@@ -865,6 +883,25 @@ def main():
             deck.ui["attached"] = False
             log("panel taken off the %s arm: it stays where you put it (RECENTER puts it back)" % cfg["anchor"])
     mover.on_start = _detach
+    from handdeck import watch as watchmod
+    wwatch = watchmod.Watch(vr, cfg, log)
+
+    def _snap_test(pt):
+        near = cfg["anchor"] != "world" and state.get("detached") and wwatch.near(pt)
+        if near and not state.get("snap"):
+            deck.toast("OPEN YOUR HAND TO ATTACH", 3)
+        state["snap"] = bool(near)
+        return near
+
+    def _snapped():
+        state["snap"] = False
+        state["snapped"] = True
+        state["detached"] = False
+        deck.ui["attached"] = True
+        vr._watch = {"on": True, "since": 0.0, "pos": None}
+        wwatch.flash_t = time.time()
+        log("panel back on the %s arm (put down at the watch)" % cfg["anchor"])
+    mover.snap, mover.on_snap = _snap_test, _snapped
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
@@ -1098,9 +1135,21 @@ def main():
         # one window at a time: the panel steps aside while the SteamVR dashboard is open
         visible = state["user_shown"] and game_up() and (vr.dash_mode or not vr.dashboard_open())
         deck.ui["attached"] = cfg["anchor"] != "world" and not state.get("detached")
+        base_vis = visible
         if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
             visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
         vr.show_panel(visible)
+        # the watch on the arm that carries the panel, with the beam up to the panel while it sits there
+        if base_vis and cfg["anchor"] != "world" and not vr.dash_mode:
+            beam_to = None
+            if visible and deck.ui["attached"] and cfg["arm_style"] == "wrist" and not mover.on and vr.panel_m is not None:
+                pw = vr.width_m()
+                ph = pw * vr.tex_h / vr.tex_w
+                beam_to = (vr.panel_m[:, 3] - vr.panel_m[:, 1] * ph / 2, vr.panel_m[:, 0], pw)
+            status = "ATTACH" if state.get("snap") else ("LINKED" if deck.ui["attached"] else "DECK OUT")
+            wwatch.draw(cfg["anchor"], status, beam_to, bool(state.get("snap")))
+        else:
+            wwatch.hide()
         vr.flip()
         vr.follow_dash()
         if vr.dash_mode and vr.panel_m is None:
@@ -1122,6 +1171,14 @@ def main():
             log("connection established")
         state["tele_was"] = tele.status
         tips = vr.fingertips()
+        if cfg["anchor"] != "world" and not vr.dash_mode:
+            other = "right" if cfg["anchor"] == "left" else "left"
+            if wwatch.tapped(tips.get(other)):
+                log("watch tapped")
+                if state.get("detached"):
+                    recenter()
+                else:
+                    deck.toast("PANEL IS ON YOUR ARM")
         vr.draw_hands(cfg["show_hands"] and game_up())
         gun = two_finger(tips, visible)
         if not visible:
@@ -1137,7 +1194,7 @@ def main():
             deck.ui["moving"] = mover.update(vr, tips)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
             if not deck.ui["moving"]:
-                deck.toast("PANEL PLACED")
+                deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PANEL PLACED")
             nearest = None
         elif deck.ui.get("calib"):
             calibrate(tips)

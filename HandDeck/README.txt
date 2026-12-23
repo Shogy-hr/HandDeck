@@ -85,13 +85,21 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
 
 PANEL ON YOUR ARM
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
-the panel shows centred on the wrist (arm_center_cm = 5 cm above it), between your eyes and the hand, while you
-hold it there, and hides when you lower the arm, so it doesn't pop up when you reach for a glass. The other hand
+the panel shows centred over the watch on your wrist (its lower edge arm_gap_cm = 5 cm above it) while you hold
+it there, and hides when you lower the arm, so it doesn't pop up when you reach for a glass. The other hand
 presses it. On the arm the panel is smaller than in front of you (SIZE still changes it).
 ARM PANEL: OPENS IN FRONT (arm_style = front) is the mobiGlas way instead: looking at the wrist opens the panel
 there and it stays, without moving, until you look away from it for 2 seconds; both hands press it.
 Close your other hand into a fist on the panel to grab it and take it off the arm: it follows your hand and
-stays where you open the hand. RECENTER (the headset key) puts it back on the arm.
+stays where you open the hand. To put it back on the arm: carry it to the watch (the watch lights up and says
+ATTACH) and open your hand there, or tap the watch, or use RECENTER.
+
+THE WATCH (SET > ON THE WRIST)
+With the panel on an arm, that wrist wears a HandDeck watch in your theme's colour: the time, and LINKED while the
+panel sits on the arm or DECK OUT while you have put it somewhere else. Tap the watch with your other hand's finger
+to bring the panel back onto the arm. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
+glows less while the panel is away). BEAM: the light from the watch up to the panel, OFF / 25 / 50 / 75 / 100 %.
+The watch needs finger tracking on that hand. If it shows on the palm side, set watch_flip = 1 in config.ini.
 
 SET PAGES
 RESTART HANDDECK and QUIT HANDDECK (with WINDOW) are always on the last SET page: from the first page, < BACK
