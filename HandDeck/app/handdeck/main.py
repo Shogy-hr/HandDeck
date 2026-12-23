@@ -49,6 +49,8 @@ theme = handdeck
 anchor = world
 ; panel on the forearm: how far it leans back towards you (degrees)
 wrist_tilt_deg = 20
+; panel on the forearm: gap between your wrist and the panel's lower edge (cm), so your hand stays below the panel
+arm_gap_cm = 5
 ; where the panel appears, from your head when HandDeck starts or when you hold RECENTER
 forward_m = 0.42
 right_m = 0.0
@@ -214,6 +216,7 @@ def load_cfg():
         "sd_profile": g("streamdeck", "profile"),
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
+        "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
         "locked": g("panel", "locked") in ("1", "yes", "true"),
         "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
         "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),

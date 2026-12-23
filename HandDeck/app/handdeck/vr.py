@@ -371,9 +371,13 @@ class VR:
         across = abs(float(fingers @ look)) < 0.55
         if not self._watch_keep(w, now, raised and across):
             return False
-        # above the wrist, a little towards the elbow, and pulled towards your eyes so the hand stays behind it
+        # above the hand, not on it: the panel's lower edge sits arm_gap_cm over the wrist (a wide Stream Deck panel
+        # is taller too), a little towards the elbow, and pulled towards your eyes so the hand stays behind it
         elbow = -fingers
-        pos = wrist + elbow * 0.07 + up * 0.03 + look * 0.06
+        wm = self.width_m()
+        hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
+        gap = self.cfg.get("arm_gap_m", 0.05)
+        pos = wrist + elbow * 0.04 + up * (hm / 2 + gap) + look * 0.08
         w["pos"] = pos if w["pos"] is None else w["pos"] * 0.6 + pos * 0.4    # steady
         pos = w["pos"]
         facing = head - pos

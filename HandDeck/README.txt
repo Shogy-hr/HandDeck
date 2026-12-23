@@ -85,7 +85,8 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
 
 PANEL ON YOUR ARM (like a smartwatch)
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
-the panel shows above the wrist, between your eyes and the hand, and the other hand presses it. Lower the
+the panel shows above the hand (its lower edge arm_gap_cm = 5 cm over the wrist, in config.ini), between your
+eyes and the hand, and the other hand presses it. Lower the
 hand or turn it away and the panel hides. Grab its handle and move it: it comes off the arm and stays where you
 put it. RECENTER (the headset key) puts it back on the arm.
 
