@@ -1,0 +1,19 @@
+name: Idea or feedback
+description: A wish, an idea or what you think of HandDeck
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks! No GitHub account? Use the form on the site: https://shogy-hr.com/handdeck/feedback/"
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea or feedback
+    validations:
+      required: true
+  - type: dropdown
+    id: headset
+    attributes:
+      label: Headset
+      options: ["Steam Frame", "Valve Index", "Quest 3 / 3S (Link, Air Link, Virtual Desktop, Steam Link)", "Pico", "Pimax", "Other"]

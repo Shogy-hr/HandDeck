@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in HandDeck doesn't work as it should
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing HandDeck! No GitHub account? Use the form on the site instead: https://shogy-hr.com/handdeck/feedback/
+        HandDeck is a free, unofficial fan tool, not made or supported by Cloud Imperium Games.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: "1. Raise the left arm  2. Tap SET  3. ..."
+  - type: dropdown
+    id: headset
+    attributes:
+      label: Headset
+      options: ["Steam Frame", "Valve Index", "Quest 3 / 3S (Link, Air Link, Virtual Desktop, Steam Link)", "Pico", "Pimax", "Other"]
+    validations:
+      required: true
+  - type: dropdown
+    id: hands
+    attributes:
+      label: How do you press the panel?
+      options: ["Hand tracking (bare hands)", "Controllers (laser)", "Both"]
+  - type: input
+    id: version
+    attributes:
+      label: HandDeck version
+      description: The first lines of HandDeck_log.txt show it (or the date you downloaded it).
+  - type: textarea
+    id: log
+    attributes:
+      label: HandDeck_log.txt (the part around the problem)
+      description: Please replace your Windows user name in paths (C:\Users\<name>) before pasting.
+      render: text

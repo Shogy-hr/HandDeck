@@ -42,6 +42,8 @@ def log(msg):
         pass
 
 
+VERSION = "2026.12.23"      # date of the build: testers quote it in bug reports
+
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
 theme = handdeck
@@ -642,7 +644,7 @@ def main():
     sys.excepthook = _hook
     threading.excepthook = lambda a: log("error in %s:\n%s" % (a.thread.name if a.thread else "a thread",
                                          "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)).rstrip()))
-    log("=== HandDeck start ===")
+    log("=== HandDeck start === version %s" % VERSION)
     cfg = load_cfg()
     log("main hand: %s%s" % (cfg["primary_hand"], "; started by SteamVR" if args.steamvr else ""))
     mock = None
