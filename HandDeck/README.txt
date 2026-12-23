@@ -98,6 +98,13 @@ A REC button (red dot) in the SteamVR dashboard bar opens HandDeck's REC page: o
 recording, the same button stops it (with a timer). HandDeck reads OBS's WebSocket settings itself; if they are
 off, turn on OBS > Tools > WebSocket Server Settings > Enable WebSocket server. OBS must be running.
 
+UMEFRAME FINGERS (SET)
+While a game has the focus, SteamVR gives HandDeck almost no finger data, so the dot follows your hand, not your
+finger. With this on (the default) HandDeck takes the finger data straight from UmeFrame's driver on this PC: it sets
+debug_skeleton = 1 in %LOCALAPPDATA%\FrameHandTracking\driver.txt (UmeFrame reads it live, no SteamVR restart) and
+listens on 127.0.0.1:27873. Turning it off sets it back to 0, if HandDeck was the one that turned it on.
+Calibrate the finger again after turning it on.
+
 HANDS FOR OBS (SET)
 Only for streaming or recording from the PC with OBS (OpenVR Capture or SteamVR's VR View). OBS only sees what the
 PC draws: the game and HandDeck, not the hands your headset draws. With this on, HandDeck also draws your tracked

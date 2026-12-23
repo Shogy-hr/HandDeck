@@ -191,6 +191,7 @@ class VR:
         self._buf = None
         self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
         self.raw_tip, self._moved = {}, {}
+        self.ume = None          # umeframe.Fingers: finger data straight from UmeFrame's driver (main.py starts it)
         self.calib_path = os.path.join(os.path.dirname(cfg["offsets_path"]), "finger_calibration.json")
         self.calib, self.calib_pose = {}, {}
         try:
@@ -874,18 +875,44 @@ class VR:
                     skel[side] = (info.trackedDeviceIndex, tip, thumb)
                 except Exception:
                     continue
+        # SteamVR held the finger data back (a game has the focus): take it straight from UmeFrame's driver
+        ume_sides = set()
+        if self.ume is not None:
+            for side in ("left", "right"):
+                if side in skel or hands.get(side) is None:
+                    continue
+                b = self.ume.get(side)
+                if b is None:
+                    continue
+                dev = hands[side]
+                self.hand_bones[side] = (dev, b[:26].copy(), now)
+                tip, thumb, mid = b[INDEX_TIP].copy(), b[THUMB_TIP].copy(), b[INDEX_MID]
+                self.raw_tip[side] = (dev, tip.copy(), now)
+                reach = self.cfg.get("tip_reach_m", 0.03)
+                if side in self.calib:
+                    tip = tip + self.calib[side]
+                elif reach:
+                    d = tip - mid
+                    n = float(np.linalg.norm(d))
+                    if n > 1e-4:
+                        tip = tip + d / n * reach
+                skel[side] = (dev, tip, thumb)
+                ume_sides.add(side)
         # how often finger data comes in (logged every 30 s while hands are seen)
-        st = getattr(self, "_fstats", None) or {"t": now, "left": [0, 0], "right": [0, 0]}
+        st = getattr(self, "_fstats", None) or {"t": now, "left": [0, 0, 0], "right": [0, 0, 0]}
         self._fstats = st
         for side in ("left", "right"):
             if hands.get(side) is not None:
                 st[side][1] += 1
                 st[side][0] += side in skel
+                st[side][2] += side in ume_sides
         if now - st["t"] > 30:
-            parts = ["%s %d%%" % (sd, round(100.0 * st[sd][0] / st[sd][1])) for sd in ("left", "right") if st[sd][1]]
+            parts = ["%s %d%%%s" % (sd, round(100.0 * st[sd][0] / st[sd][1]),
+                                    " (%d%% from UmeFrame)" % round(100.0 * st[sd][2] / st[sd][1]) if st[sd][2] else "")
+                     for sd in ("left", "right") if st[sd][1]]
             if parts:
                 self.log("finger data in the last 30 s: " + ", ".join(parts))
-            self._fstats = {"t": now, "left": [0, 0], "right": [0, 0]}
+            self._fstats = {"t": now, "left": [0, 0, 0], "right": [0, 0, 0]}
         out = {}
         self.pinch = {}
         for side, (dev, tip_l, thumb_l) in skel.items():

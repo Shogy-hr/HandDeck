@@ -30,6 +30,7 @@ ITEMS = [
     ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),
     ("show_hands", "hands", "show_hands", "HANDS FOR OBS", "bool", None),
+    ("umeframe_fingers", "hands", "umeframe_fingers", "UMEFRAME FINGERS", "bool", None),
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.8, 3.0, 0.1)),
     ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),

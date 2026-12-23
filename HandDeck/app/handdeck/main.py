@@ -89,6 +89,9 @@ smooth_hz = 1.2
 tip_reach_cm = 3
 ; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
 show_hands = 0
+; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
+; holds it back from HandDeck while a game has the focus
+umeframe_fingers = 1
 ; a controller without finger data: fingertip offset from its pose (metres, x y z)
 fallback_tip_offset = 0.0 -0.03 -0.12
 ; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
@@ -227,6 +230,7 @@ def load_cfg():
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
         "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
+        "umeframe_fingers": g("hands", "umeframe_fingers") not in ("0", "no", "false"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
         "game_dirs": [d.strip() for d in g("game", "game_dirs").split(";") if d.strip()],
@@ -695,6 +699,13 @@ def main():
         log("SteamVR turns controllers off after %d s" % t)
     if cfg["autostart"]:
         vr.set_autostart(True)
+    from handdeck import umeframe
+    if cfg["umeframe_fingers"]:
+        vr.ume = umeframe.Fingers(log)
+        if vr.ume.start():
+            umeframe.set_debug_skeleton(True, log)
+        else:
+            vr.ume = None
 
     def recenter():
         """RECENTER: on an arm panel that you moved off the arm, it goes back onto the arm; otherwise in front of you."""
@@ -761,6 +772,17 @@ def main():
         if key == "autostart" and not vr.set_autostart(val):
             deck.toast("START WITH STEAMVR: FAILED")
             return
+        if key == "umeframe_fingers":
+            from handdeck import umeframe
+            if val and vr.ume is None:
+                vr.ume = umeframe.Fingers(log)
+                if not vr.ume.start():
+                    vr.ume = None
+            if not umeframe.set_debug_skeleton(bool(val), log) and val:
+                deck.toast("UMEFRAME NOT FOUND ON THIS PC")
+            if not val and vr.ume is not None:
+                vr.ume.stop()
+                vr.ume = None
         cfg[key] = val
         _k, sec, ini_key, label, _kind, _spec = settings.BY_KEY[key]
         settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
