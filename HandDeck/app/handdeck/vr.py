@@ -373,7 +373,7 @@ class VR:
         across = abs(float(fingers @ look)) < 0.55
         gesture = self._watch_keep(w, now, raised and across)
         if self.cfg.get("arm_style", "front") == "front":
-            return self._front_panel(w, gesture, hf, now)
+            return self._front_panel(w, gesture, hf, now, wrist)
         if not gesture:
             return False
         # above the hand, not on it: the panel's lower edge sits arm_gap_cm over the wrist (a wide Stream Deck panel
@@ -400,27 +400,34 @@ class VR:
         self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
         return True
 
-    def _front_panel(self, w, gesture, hf, now):
-        """Like Star Citizen's mobiGlas: look at your wrist and the panel opens in front of you, at a comfortable
-        distance, and stays there (both hands can press it) until you look at the wrist again, or look away from
-        it for a while."""
-        head, fwd, _right, up = hf
+    def _front_panel(self, w, gesture, hf, now, wrist):
+        """Like Star Citizen's mobiGlas: look at your wrist and the panel opens there, between your eyes and the
+        hand, at a comfortable distance, and stays (both hands can press it) until you look away from it for 2 s.
+        Looking at the wrist again while it is open puts it where you look now."""
+        head, _fwd, _right, up = hf
         rising = gesture and not w.get("g_prev")
         w["g_prev"] = gesture
         if rising:
-            if w.get("open"):
-                w["open"] = False
-                self.log("panel closed (looked at the wrist again)")
-            else:
-                pos = head + fwd * self.cfg.get("front_dist_m", 0.45) - up * self.cfg.get("front_down_m", 0.12)
-                facing = head - pos
-                facing /= max(float(np.linalg.norm(facing)), 1e-6)
-                right = np.cross(up, np.array([facing[0], 0.0, facing[2]]))
-                right /= max(float(np.linalg.norm(right)), 1e-6)
-                m = np.zeros((3, 4))
-                m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, np.cross(facing, right), facing, pos
-                w["m"], w["open"], w["away"] = m, True, 0.0
-                self.log("panel opened in front of you (wrist gesture)")
+            wm = self.width_m()
+            hm = wm * (self.tex_h or 720) / (self.tex_w or 768)
+            target = wrist + up * (hm / 2 + self.cfg.get("arm_gap_m", 0.05))     # just above the hand you look at
+            to = target - head
+            dist = float(np.linalg.norm(to))
+            pos = head + to / max(dist, 1e-6) * min(dist, self.cfg.get("front_dist_m", 0.45))
+            facing = head - pos
+            facing /= max(float(np.linalg.norm(facing)), 1e-6)
+            right = np.cross(up, np.array([facing[0], 0.0, facing[2]]))
+            right /= max(float(np.linalg.norm(right)), 1e-6)
+            m = np.zeros((3, 4))
+            m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, np.cross(facing, right), facing, pos
+            was = w.get("open")
+            if was and float(np.linalg.norm(w["m"][:, 3] - pos)) < 0.10:
+                return self._front_show(w, now)          # about where it is already: leave it be
+            w["m"], w["open"], w["away"] = m, True, 0.0
+            self.log("panel %s in front of you (wrist gesture)" % ("moved" if was else "opened"))
+        return self._front_show(w, now)
+
+    def _front_show(self, w, now):
         if not w.get("open"):
             return False
         m = w["m"]

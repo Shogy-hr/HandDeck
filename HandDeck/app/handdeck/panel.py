@@ -212,7 +212,7 @@ SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 
 
 def set_pages():
-    return (len(settings.ITEMS) + SET_ROWS - 1) // SET_ROWS
+    return (len(settings.SET_LIST) + SET_ROWS - 1) // SET_ROWS
 
 
 def _center(d, box, text, f, fill):
@@ -817,9 +817,9 @@ def set_action(i, set_page):
     row, col = divmod(i, model.COLS)
     if row < SET_ROWS:
         n = set_page * SET_ROWS + row
-        if n >= len(settings.ITEMS) or col in (1, 2):
+        if n >= len(settings.SET_LIST) or settings.SET_LIST[n] is None or col in (1, 2):
             return None
-        return ("dec" if col == 0 else "inc", settings.ITEMS[n][0])
+        return ("dec" if col == 0 else "inc", settings.SET_LIST[n][0])
     if col == 0:
         return ("page", -1)
     if col == 3:
@@ -836,11 +836,11 @@ def _render_set(d, img, ui):
         mid = (mid0[0], mid0[1], mid1[2], mid1[3])
         if row < SET_ROWS:
             n = sp * SET_ROWS + row
-            if n >= len(settings.ITEMS):
+            if n >= len(settings.SET_LIST) or settings.SET_LIST[n] is None:
                 for b in (left, mid, right):
                     d.rounded_rectangle(b, radius=14, outline=EMPTY, width=1)
                 continue
-            key, _sec, _ik, label, kind, _spec = settings.ITEMS[n]
+            key, _sec, _ik, label, kind, _spec = settings.SET_LIST[n]
             d.rounded_rectangle(mid, radius=14, fill=MID, outline=EDGE, width=2)
             _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
             val = vals.get(key)

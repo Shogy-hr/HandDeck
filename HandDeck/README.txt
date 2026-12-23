@@ -85,11 +85,15 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
 
 PANEL ON YOUR ARM (like the mobiGlas)
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
-the panel opens in front of you, at a comfortable distance, and stays there; both hands can press it. Look at
-the wrist again to close it, or look away from it for 2 seconds. ARM PANEL: ON THE WRIST (arm_style = wrist)
+the panel opens there, between your eyes and the hand, and stays; both hands can press it. Look away from it for
+2 seconds to close it; look at the wrist again somewhere else and it moves there. ARM PANEL: ON THE WRIST (arm_style = wrist)
 keeps the older way: the panel sits above the hand (arm_gap_cm = 5 cm over the wrist) and hides when you lower
 the arm, and only the other hand presses it. Grab its handle and move it: it comes off the arm and stays where
 you put it. RECENTER (the headset key) puts it back.
+
+SET PAGES
+RESTART HANDDECK and QUIT HANDDECK (with WINDOW) are always on the last SET page: from the first page, < BACK
+takes you straight there.
 
 THEMES
 SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat

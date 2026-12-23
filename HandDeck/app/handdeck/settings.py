@@ -45,6 +45,19 @@ ITEMS = [
     ("quit", None, None, "QUIT HANDDECK", "action", None),
 ]
 BY_KEY = {it[0]: it for it in ITEMS}
+
+# The SET pages in VR: RESTART and QUIT always sit together on the last page (with WINDOW), whatever settings are
+# added; a page that isn't full gets empty rows.
+LAST_PAGE = ("window", "restart", "quit")
+
+
+def set_list(rows=3):
+    rest = [it for it in ITEMS if it[0] not in LAST_PAGE]
+    rest += [None] * (-len(rest) % rows)
+    return rest + [BY_KEY[k] for k in LAST_PAGE if k in BY_KEY]
+
+
+SET_LIST = set_list()
 DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 
