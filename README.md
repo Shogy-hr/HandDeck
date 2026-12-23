@@ -1,5 +1,7 @@
 # HandDeck
 
+![HandDeck: your touch deck in VR for Star Citizen](docs/social-preview.jpg)
+
 **A Star Citizen button panel in VR that you press with your finger.**
 Landing gear, lights, power, quantum, doors and more, right in your cockpit: no hunting for keys with the
 headset on. Made for the Steam Frame (bare-hand tracking or the controllers' finger tracking).
