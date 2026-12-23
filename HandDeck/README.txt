@@ -83,12 +83,13 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
                   exported .streamDeckProfile there and change it as you like)
   STANDARD ...    StarDeck's own pages for that Stream Deck model
 
-PANEL ON YOUR ARM (like a smartwatch)
+PANEL ON YOUR ARM (like the mobiGlas)
 SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
-the panel shows above the hand (its lower edge arm_gap_cm = 5 cm over the wrist, in config.ini), between your
-eyes and the hand, and the other hand presses it. Lower the
-hand or turn it away and the panel hides. Grab its handle and move it: it comes off the arm and stays where you
-put it. RECENTER (the headset key) puts it back on the arm.
+the panel opens in front of you, at a comfortable distance, and stays there; both hands can press it. Look at
+the wrist again to close it, or look away from it for 2 seconds. ARM PANEL: ON THE WRIST (arm_style = wrist)
+keeps the older way: the panel sits above the hand (arm_gap_cm = 5 cm over the wrist) and hides when you lower
+the arm, and only the other hand presses it. Grab its handle and move it: it comes off the arm and stays where
+you put it. RECENTER (the headset key) puts it back.
 
 THEMES
 SET > THEME: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat
@@ -98,6 +99,13 @@ REC (OBS RECORDING)
 A REC button (red dot) in the SteamVR dashboard bar opens HandDeck's REC page: one big button starts OBS
 recording, the same button stops it (with a timer). HandDeck reads OBS's WebSocket settings itself; if they are
 off, turn on OBS > Tools > WebSocket Server Settings > Enable WebSocket server. OBS must be running.
+
+TWO-FINGER LASER (SET)
+Point your index and middle finger together, ring and little finger in, like a finger gun: a laser comes out of
+the two fingertips. Press your thumb down onto the side of your hand to click (the trigger); keep it down on a
+red-edged key to hold it. While you only use bare hands, SteamVR's own laser stays off the panel, so no laser
+hangs from your hand all the time; pick up a controller and its laser works again. Needs finger data (UMEFRAME
+FINGERS).
 
 UMEFRAME FINGERS (SET)
 While a game has the focus, SteamVR gives HandDeck almost no finger data, so the dot follows your hand, not your

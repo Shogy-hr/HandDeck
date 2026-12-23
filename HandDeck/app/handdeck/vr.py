@@ -151,6 +151,7 @@ class VR:
                 self.panel = self.ov.createOverlay("shogy.handdeck.panel", "HandDeck")
                 self.back = self.ov.createOverlay("shogy.handdeck.panel2", "HandDeck")
                 self._ov_size = None
+                self._laser_input = None
             except openvr.error_code.OverlayError_KeyInUse:
                 raise AlreadyRunning()
             laser = True
@@ -191,6 +192,7 @@ class VR:
         self._buf = None
         self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
         self.raw_tip, self._moved = {}, {}
+        self._gun = {}
         self.ume = None          # umeframe.Fingers: finger data straight from UmeFrame's driver (main.py starts it)
         self.calib_path = os.path.join(os.path.dirname(cfg["offsets_path"]), "finger_calibration.json")
         self.calib, self.calib_pose = {}, {}
@@ -369,7 +371,10 @@ class VR:
         raised = dist < 0.65 and (wrist - head) @ fwd > 0.08 and to_head[1] < 0.55
         # looking at a watch: the fingers point across your view, not at you or away from you
         across = abs(float(fingers @ look)) < 0.55
-        if not self._watch_keep(w, now, raised and across):
+        gesture = self._watch_keep(w, now, raised and across)
+        if self.cfg.get("arm_style", "front") == "front":
+            return self._front_panel(w, gesture, hf, now)
+        if not gesture:
             return False
         # above the hand, not on it: the panel's lower edge sits arm_gap_cm over the wrist (a wide Stream Deck panel
         # is taller too), a little towards the elbow, and pulled towards your eyes so the hand stays behind it
@@ -391,6 +396,46 @@ class VR:
         y = np.cross(facing, right)              # face the eyes exactly
         m = np.zeros((3, 4))
         m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, facing, pos
+        self.panel_m = m
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        return True
+
+    def _front_panel(self, w, gesture, hf, now):
+        """Like Star Citizen's mobiGlas: look at your wrist and the panel opens in front of you, at a comfortable
+        distance, and stays there (both hands can press it) until you look at the wrist again, or look away from
+        it for a while."""
+        head, fwd, _right, up = hf
+        rising = gesture and not w.get("g_prev")
+        w["g_prev"] = gesture
+        if rising:
+            if w.get("open"):
+                w["open"] = False
+                self.log("panel closed (looked at the wrist again)")
+            else:
+                pos = head + fwd * self.cfg.get("front_dist_m", 0.45) - up * self.cfg.get("front_down_m", 0.12)
+                facing = head - pos
+                facing /= max(float(np.linalg.norm(facing)), 1e-6)
+                right = np.cross(up, np.array([facing[0], 0.0, facing[2]]))
+                right /= max(float(np.linalg.norm(right)), 1e-6)
+                m = np.zeros((3, 4))
+                m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, np.cross(facing, right), facing, pos
+                w["m"], w["open"], w["away"] = m, True, 0.0
+                self.log("panel opened in front of you (wrist gesture)")
+        if not w.get("open"):
+            return False
+        m = w["m"]
+        h = self.hmd_m()
+        if h is not None:          # looked away from it for 2 s: it closes
+            to = m[:, 3] - h[:, 3]
+            cos = float(-h[:, 2] @ to) / max(float(np.linalg.norm(to)), 1e-6)
+            if cos < 0.34:                          # about 70 degrees off
+                w["away"] = w.get("away") or now
+                if now - w["away"] > 2.0:
+                    w["open"] = False
+                    self.log("panel closed (looked away)")
+                    return False
+            else:
+                w["away"] = 0.0
         self.panel_m = m
         self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
         return True
@@ -1073,6 +1118,151 @@ class VR:
             self._hand_src[side] = key
             self._pending.pop(side, None)
             self.log("%s hand: %s" % (side, pend[2]))
+
+    # --- two-finger laser: index and middle finger out and together, ring and little finger in -------------
+    @staticmethod
+    def _straight(b, f0):
+        """How straight a finger is (1 = straight): bones f0+1..f0+4 are proximal, middle, distal, tip."""
+        p = b[f0 + 1:f0 + 5]
+        seg = float(np.linalg.norm(p[1] - p[0]) + np.linalg.norm(p[2] - p[1]) + np.linalg.norm(p[3] - p[2]))
+        return float(np.linalg.norm(p[3] - p[0])) / seg if seg > 1e-4 else 0.0
+
+    def two_finger(self, side, now=None):
+        """The two-finger laser of one hand: {"o": origin, "d": direction (world), "trigger": thumb down (bool)},
+        or None while the hand doesn't make the gesture. Like a finger gun: the thumb pressed down onto the side of
+        the hand is the trigger."""
+        now = now or time.time()
+        g = self._gun.setdefault(side, {"on": False, "since": 0.0, "down": False, "seen": 0.0})
+        hb = self.hand_bones.get(side)
+        if not hb or now - hb[2] > 0.2:
+            g["on"] = g["down"] = False
+            return None
+        dev, b, _t = hb
+        dm = self.device_m(dev)
+        if dm is None:
+            return None
+        si, sm, sr, sl = (self._straight(b, f) for f in (6, 11, 16, 21))
+        apart = float(np.linalg.norm(b[10] - b[15]))
+        want = si > 0.88 and sm > 0.88 and sr < 0.80 and sl < 0.80 and apart < 0.035
+        stay = si > 0.80 and sm > 0.80 and sr < 0.90 and sl < 0.90 and apart < 0.05
+        if not g["on"]:
+            if want:
+                g["since"] = g["since"] or now
+                if now - g["since"] >= 0.15:
+                    g["on"] = True
+                    self.log("%s hand: two-finger laser" % side)
+            else:
+                g["since"] = 0.0
+        elif not stay:
+            g["seen"] = g["seen"] or now
+            if now - g["seen"] > 0.2:
+                g["on"], g["down"], g["since"], g["seen"] = False, False, 0.0, 0.0
+        else:
+            g["seen"] = 0.0
+        if not g["on"]:
+            return None
+        # thumb tip to the side of the index finger's first bone: close = trigger pulled
+        a, c = b[7], b[8]
+        ab = c - a
+        k = float(np.clip((b[5] - a) @ ab / max(float(ab @ ab), 1e-9), 0, 1))
+        dist = float(np.linalg.norm(b[5] - (a + ab * k)))
+        if g["down"] and dist > self.cfg.get("trigger_up_m", 0.045):
+            g["down"] = False
+        elif not g["down"] and dist < self.cfg.get("trigger_down_m", 0.03):
+            g["down"] = True
+        tip = (b[10] + b[15]) / 2
+        base = (b[7] + b[12]) / 2
+        o = dm[:, :3] @ tip + dm[:, 3]
+        d = dm[:, :3] @ (tip - base)
+        d = d / max(float(np.linalg.norm(d)), 1e-6)
+        return {"o": o, "d": d, "trigger": g["down"], "thumb": dist}
+
+    def ray_panel(self, o, d):
+        """Where a ray meets the panel: (u, v, world point) or None if it misses."""
+        if self.panel_m is None or self.tex_w is None:
+            return None
+        m = self.panel_m
+        n = m[:, 2]
+        den = float(d @ n)
+        if abs(den) < 1e-6:
+            return None
+        s = float((m[:, 3] - o) @ n) / den
+        if s <= 0 or s > 5:
+            return None
+        p = o + d * s
+        u, v, _dist, inside = self.to_panel(p)
+        return (u, v, p) if inside else None
+
+    def draw_beam(self, o=None, end=None, on_panel=False):
+        """The laser beam from the fingers (a thin overlay turned towards the eyes); no arguments hides it."""
+        try:
+            slot = self._beam_slot()
+            if slot is None:
+                return
+            h = self.hmd_m()
+            if o is None or h is None:
+                self._hide(slot)
+                return
+            v = end - o
+            ln = float(np.linalg.norm(v))
+            ax = self._facing(v / ln, (o + end) / 2, h[:, 3]) if ln > 0.01 else None
+            if ax is None:
+                self._hide(slot)
+                return
+            m = np.zeros((3, 4))
+            m[:, 0], m[:, 1], m[:, 2], m[:, 3] = ax[0], ax[1], ax[2], (o + end) / 2
+            t = 0.004 if on_panel else 0.0025
+            bw, bh = self._beam_tex[1], self._beam_tex[2]
+            self._place(slot, m, ln, min(1.0, (ln / t) / (bw / bh)))
+            a = 0.95 if on_panel else 0.45
+            if abs(slot.get("a", -1) - a) > 0.01:
+                self.ov.setOverlayAlpha(slot["o"], a)
+                slot["a"] = a
+        except openvr.OpenVRError:
+            pass
+
+    def _beam_slot(self):
+        if getattr(self, "_beam", None) is not None:
+            return self._beam or None
+        bw, bh = 2048, 4
+        a = np.zeros((bh, bw, 4))
+        a[..., 0], a[..., 1], a[..., 2] = 110, 220, 235
+        a[..., 3] = np.array([90, 255, 255, 90])[:, None]
+        self._beam_tex = (self._tex(a), bw, bh)
+        try:
+            o = self.ov.createOverlay("shogy.handdeck.beam", "HandDeck laser")
+            self.ov.setOverlayRaw(o, self._beam_tex[0], bw, bh, 4)
+            self.ov.setOverlaySortOrder(o, 15)
+            self._beam = {"o": o, "kind": "beam", "w": 0.0, "u": 1.0, "shown": False}
+        except openvr.OpenVRError as e:
+            self.log("can't draw the laser beam (%r)" % e)
+            self._beam = False
+        return self._beam or None
+
+    def controllers_active(self, now=None):
+        """True while a real controller (not a tracked bare hand) is in use, i.e. not lying still on the desk."""
+        now = now or time.time()
+        hand_idx = set(self._hand_devices(now).values())
+        for role in (openvr.TrackedControllerRole_LeftHand, openvr.TrackedControllerRole_RightHand):
+            idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
+            if idx == openvr.k_unTrackedDeviceIndexInvalid or idx in hand_idx or self.device_m(idx) is None:
+                continue
+            if not self._resting(idx, now):
+                return True
+        return False
+
+    def set_laser_input(self, on):
+        """SteamVR's own laser on the panel: on while a controller is in use, off with bare hands (then the
+        two-finger laser points instead), so no laser hangs from your hand all the time."""
+        if on == getattr(self, "_laser_input", None):
+            return
+        self._laser_input = on
+        try:
+            for h in self._panels():
+                self.ov.setOverlayFlag(h, openvr.VROverlayFlags_MakeOverlaysInteractiveIfVisible, bool(on))
+            self.log("SteamVR laser on the panel: %s" % ("on (a controller is in use)" if on else "off (bare hands: two-finger laser)"))
+        except Exception as e:
+            self.log("SteamVR laser on the panel: can't change it (%r)" % e)
 
     def near_panel(self, p, front=0.12, margin=0.05):
         """True when a point is in front of the panel (or just behind its surface) and over it, give or take margin."""

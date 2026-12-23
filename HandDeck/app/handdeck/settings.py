@@ -21,6 +21,7 @@ ITEMS = [
     ("layout", "panel", "layout", "LAYOUT", "choice", ("handdeck", "streamdeck")),
     ("sd_source", "streamdeck", "source", "STREAM DECK", "choice", SD_SOURCES),
     ("anchor", "panel", "anchor", "PANEL ON", "choice", ("world", "left", "right")),
+    ("arm_style", "panel", "arm_style", "ARM PANEL", "choice", ("front", "wrist")),
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
     ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
     ("tilt_deg", "panel", "tilt_deg", "TILT", "num", (0, 80, 5)),
@@ -31,6 +32,7 @@ ITEMS = [
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),
     ("show_hands", "hands", "show_hands", "HANDS FOR OBS", "bool", None),
     ("umeframe_fingers", "hands", "umeframe_fingers", "UMEFRAME FINGERS", "bool", None),
+    ("two_finger_laser", "hands", "two_finger_laser", "TWO-FINGER LASER", "bool", None),
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.8, 3.0, 0.1)),
     ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
@@ -76,6 +78,8 @@ def show(key, value):
         return "%d s" % value if value < 60 else "%g min" % (value / 60)
     if key == "anchor":
         return {"world": "IN FRONT", "left": "LEFT ARM", "right": "RIGHT ARM"}.get(value, str(value).upper())
+    if key == "arm_style":
+        return "OPENS IN FRONT" if value == "front" else "ON THE WRIST"
     if key == "theme":
         return THEME_LABEL.get(value, str(value).upper())
     if key == "layout":

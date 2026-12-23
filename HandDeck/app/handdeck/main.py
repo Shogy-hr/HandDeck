@@ -51,6 +51,9 @@ anchor = world
 wrist_tilt_deg = 20
 ; panel on the forearm: gap between your wrist and the panel's lower edge (cm), so your hand stays below the panel
 arm_gap_cm = 5
+; left / right arm: front = look at your wrist and the panel opens in front of you and stays (like the mobiGlas);
+; wrist = it sits above the wrist and hides when you lower the arm
+arm_style = front
 ; where the panel appears, from your head when HandDeck starts or when you hold RECENTER
 forward_m = 0.42
 right_m = 0.0
@@ -94,6 +97,9 @@ show_hands = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
 ; holds it back from HandDeck while a game has the focus
 umeframe_fingers = 1
+; 1 = point index and middle finger together for a laser, the thumb pressed down is the trigger (like a finger gun);
+; with bare hands SteamVR's own laser then stays off the panel
+two_finger_laser = 1
 ; a controller without finger data: fingertip offset from its pose (metres, x y z)
 fallback_tip_offset = 0.0 -0.03 -0.12
 ; a bare hand without finger data, until HandDeck has learnt your hand: fingertip offset from the hand's pose
@@ -217,6 +223,8 @@ def load_cfg():
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
         "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
+        "arm_style": "wrist" if g("panel", "arm_style").lower() == "wrist" else "front",
+        "two_finger_laser": g("hands", "two_finger_laser") not in ("0", "no", "false"),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
         "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
         "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),
@@ -380,7 +388,8 @@ class Deck:
         """The main hand wins at the panel: when it is close to the panel, the other hand can't press.
         Away from the panel the other hand works as usual. Returns (tips that may press, main hand)."""
         anchor = self.cfg.get("anchor", "world")
-        if anchor in ("left", "right") and not vr.dash_mode and self.ui.get("attached", True):
+        if anchor in ("left", "right") and not vr.dash_mode and self.ui.get("attached", True) \
+                and self.cfg.get("arm_style", "front") == "wrist":
             other = "right" if anchor == "left" else "left"     # the arm with the panel can't press it
             for side in list(self.hands):
                 if side != other and self.hands[side]["state"] != "far":
@@ -797,6 +806,8 @@ def main():
             vr.retilt()
         elif key in ("down_m", "forward_m"):
             vr.place_panel()
+        elif key == "arm_style":
+            vr._watch = {"on": False, "since": 0.0, "pos": None}
         elif key == "anchor":
             state["detached"] = False
             vr.set_width(cfg["width_m"])
@@ -827,7 +838,7 @@ def main():
             log("panel taken off the %s arm: it stays where you put it (RECENTER puts it back)" % cfg["anchor"])
     mover.on_start = _detach
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
-             "laser_hover": None, "laser_hold": None, "laser_down": None,
+             "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
 
     def game_up():
@@ -894,6 +905,53 @@ def main():
             psig = (obs.recording, obs.status, state.get("rec_hover"), int(now) if obs.recording else 0)
             if psig != state.get("rec_psig") and vr.upload_rec(panel.rec_page(obs.recording, obs.since, obs.status, state.get("rec_hover"))):
                 state["rec_psig"] = psig
+
+    def two_finger(tips, visible):
+        """Two fingers out and together: a laser from them; the thumb pressed down clicks (a finger gun).
+        Returns the side whose hand is pointing, or None. SteamVR's own laser stays off the panel with bare hands."""
+        state["gun_hit"] = None
+        if not cfg["two_finger_laser"] or vr.dash_mode:
+            vr.set_laser_input(True)
+            return None
+        now = time.time()
+        vr.set_laser_input(vr.controllers_active(now))
+        if not visible:              # no panel to point at: no beam in the game
+            vr.draw_beam()
+            state["gun_down"] = False
+            return None
+        best = None
+        for side in ("right", "left"):
+            g = vr.two_finger(side, now)
+            if g is None:
+                continue
+            hit = vr.ray_panel(g["o"], g["d"]) if visible else None
+            if best is None or (hit and not best[2]):
+                best = (side, g, hit)
+        if best is None:
+            vr.draw_beam()
+            if state.get("gun_down"):
+                state["laser_hold"] = state["laser_down"] = None
+            state["gun_down"] = False
+            return None
+        side, g, hit = best
+        end = hit[2] if hit else g["o"] + g["d"] * 1.2
+        vr.draw_beam(g["o"], end, bool(hit))
+        key = panel.LAYOUT.hit(hit[0], hit[1]) if hit else None
+        if hit:
+            state["gun_hit"] = (key, hit[2])
+        if g["trigger"] and not state.get("gun_down"):
+            state["gun_down"] = True
+            log("finger gun: click at %s (thumb %.1f cm)" % (key, 100 * g["thumb"]))
+            if key:
+                r = deck.press(key, False)
+                if r != "hold":
+                    play(deck.click, cfg["click"])
+                state["laser_hold"] = (key, time.time()) if r == "hold" else None
+                state["laser_down"] = key
+        elif not g["trigger"] and state.get("gun_down"):
+            state["gun_down"] = False
+            state["laser_hold"] = state["laser_down"] = None
+        return side
 
     def dashboard():
         rec_tab()
@@ -1037,6 +1095,7 @@ def main():
         state["tele_was"] = tele.status
         tips = vr.fingertips()
         vr.draw_hands(cfg["show_hands"] and game_up())
+        gun = two_finger(tips, visible)
         if not visible:
             deck.reset_hands()
             if vr.dash_mode:
@@ -1056,6 +1115,8 @@ def main():
             calibrate(tips)
             nearest = None
         else:
+            if gun:
+                tips = {s: p for s, p in tips.items() if s != gun}     # the laser hand doesn't press with its finger
             tips, main_hand = deck.choose(tips, vr)
             res, nearest = deck.step(tips, vr)
             if res == "recenter":
@@ -1072,6 +1133,9 @@ def main():
             # fingertip marker near the panel, so you can see where HandDeck thinks your finger is
             show = bool(nearest and nearest[0] < 0.15 and nearest[2])
             vr.show_dot(nearest[1] if show else None, dim=show and main_hand in ("left", "right") and nearest[3] != main_hand)
+            if state.get("gun_hit") is not None:
+                deck.ui["hover"] = state["gun_hit"][0]
+                vr.show_dot(state["gun_hit"][1])
         if mover.on:
             vr.show_dot(None)
         draw()
