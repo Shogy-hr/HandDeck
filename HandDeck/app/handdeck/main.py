@@ -493,9 +493,9 @@ class Deck:
         return result, nearest
 
     def hold_for(self, target):
-        """Seconds to hold a key: the handle grabs almost at once (like dragging with a mouse), others HOLD TIME."""
+        """Seconds to hold a key: the handle half a second (a laser shot grabs at once), others HOLD TIME."""
         if target and target[0] == "move":
-            return 0.15
+            return 0.5                     # a fingertip on the handle: half a second, so a brush doesn't move it
         if target and target[0] == "btn" and self.ui["page"] == "SET":
             a = panel.set_action(target[1], self.ui["set_page"])
             if a and a[0] in ("inc", "dec") and a[1] in settings.HOLD_KEYS:
