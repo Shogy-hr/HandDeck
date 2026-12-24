@@ -61,6 +61,16 @@ def set_list(rows=3):
 
 
 SET_LIST = set_list()
+
+
+def add_local_item(label="TEST LIST"):
+    """ON/OFF for a private add-on of your own: shown in SET only when HandDeck found local/addon.py."""
+    if "local_addon" in BY_KEY:
+        return
+    it = ("local_addon", "app", "local_addon", label, "bool", None)
+    ITEMS.insert(ITEMS.index(BY_KEY["ctl_off_s"]) + 1, it)
+    BY_KEY[it[0]] = it
+    SET_LIST[:] = set_list()
 DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 

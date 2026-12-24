@@ -1004,7 +1004,13 @@ def main():
             addon = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(addon)
             addon.start(vr, cfg, log, ldir)
-            log("local add-on loaded (local/addon.py)")
+            import configparser
+            cp = configparser.ConfigParser()
+            cp.read(cfg["cfg_path"], encoding="utf-8")
+            settings.add_local_item(getattr(addon, "LABEL", "TEST LIST"))
+            cfg["local_addon"] = cp.get("app", "local_addon", fallback="1") not in ("0", "no", "false")
+            deck.ui["values"]["local_addon"] = cfg["local_addon"]
+            log("local add-on loaded (local/addon.py), %s" % ("on" if cfg["local_addon"] else "off"))
     except Exception as e:
         log("local add-on not loaded: %r" % e)
         addon = None
@@ -1305,7 +1311,7 @@ def main():
         tips = vr.fingertips()
         if addon_box[0] is not None:
             try:
-                addon_box[0].frame(tips, bool(state.get("panel_shown")) and not vr.dash_mode)
+                addon_box[0].frame(tips, bool(state.get("panel_shown")) and not vr.dash_mode and cfg.get("local_addon", True))
             except Exception as e:
                 log("local add-on stopped: %r" % e)
                 addon_box[0] = None
