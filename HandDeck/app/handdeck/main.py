@@ -104,6 +104,8 @@ smooth_hz = 1.2
 tip_reach_cm = 3
 ; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
 show_hands = 0
+; 1 = a small dot shows where HandDeck sees your fingertip near the panel
+finger_dot = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
 ; holds it back from HandDeck while a game has the focus
 umeframe_fingers = 1
@@ -262,6 +264,7 @@ def load_cfg():
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
         "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
+        "finger_dot": g("hands", "finger_dot") in ("1", "yes", "true"),
         "umeframe_fingers": g("hands", "umeframe_fingers") not in ("0", "no", "false"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
@@ -454,7 +457,7 @@ class Deck:
                 if h["target"] is not None:
                     pressed = h["target"]
                     if not h["fired"]:
-                        frac = (time.time() - h["t0"]) / self.cfg["hold_s"]
+                        frac = (time.time() - h["t0"]) / self.hold_for(h["target"])
                         hold = (h["target"], frac)
                         if frac >= 1 and panel.LAYOUT.near(h["target"], u, v, 45):
                             r = self.press(h["target"], True)
@@ -488,6 +491,10 @@ class Deck:
                 pressed = target
         self.ui["hover"], self.ui["pressed"], self.ui["hold"] = hover, pressed, hold
         return result, nearest
+
+    def hold_for(self, target):
+        """Seconds to hold a key: the handle grabs almost at once (like dragging with a mouse), others HOLD TIME."""
+        return 0.15 if target and target[0] == "move" else self.cfg["hold_s"]
 
     def _label(self, i):
         if self.ui["page"] == "SET":
@@ -569,7 +576,7 @@ class Mover:
         if self.on_start:
             self.on_start()
         self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
-                   "lost": None, "dev": dev}
+                   "lost": None, "dev": dev, "t0": now, "seen_down": False}
         log("moving the panel (%s)" % ("laser, device %s" % dev if mode == "laser" else
                                        "%s, %s hand" % ({"pinch": "pinch", "fist": "fist"}.get(mode, "held handle"), side)))
 
@@ -582,6 +589,11 @@ class Mover:
         if m["mode"] == "laser":          # the panel follows the controller until the laser button is let go
             dm = vr.device_m(m["dev"])
             pt = dm[:, 3] if dm is not None else None
+            down = vr.trigger_down(m["dev"])
+            if down:
+                m["seen_down"] = True
+            elif down is False and m.get("seen_down"):
+                return self.drop(vr)          # let go: put down, even if the panel's own "button up" got lost
         elif m["mode"] == "fist":          # follows the closed hand; opening it puts the panel down
             fs = vr.fist(m["side"], now)
             if fs is not None and not fs[0]:
@@ -609,7 +621,7 @@ class Mover:
         if m["mode"] == "poke":
             if np.linalg.norm(pt - m["anchor"]) > 0.015:
                 m["anchor"], m["still_since"] = pt, now
-            elif now - m["still_since"] > 1.2:
+            elif now - m["still_since"] > 0.8:
                 return self.drop(vr)
         vr.move_panel(pt + m["offset"])
         return True
@@ -930,7 +942,7 @@ def main():
                 state["laser_hold"] = state["laser_down"] = None
         lh = state.get("laser_hold")
         if lh:
-            frac = (time.time() - lh[1]) / cfg["hold_s"]
+            frac = 1.0 if lh[0][0] == "move" else (time.time() - lh[1]) / cfg["hold_s"]   # the laser drags at once
             deck.ui["hold"] = (lh[0], frac)
             if frac >= 1:
                 state["laser_hold"] = None
@@ -1195,6 +1207,7 @@ def main():
                 deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PANEL PLACED")
             nearest = None
         elif deck.ui.get("calib"):
+            vr.wrist_busy = time.time()          # the arm panel stays while you calibrate on it
             calibrate(tips)
             nearest = None
         else:
@@ -1212,11 +1225,11 @@ def main():
             if deck.ui["hover"] is None and state["laser_hover"] is not None:
                 deck.ui["hover"] = state["laser_hover"]
             if state["laser_hold"]:
-                deck.ui["hold"] = (state["laser_hold"][0], (time.time() - state["laser_hold"][1]) / cfg["hold_s"])
+                deck.ui["hold"] = (state["laser_hold"][0], (time.time() - state["laser_hold"][1]) / deck.hold_for(state["laser_hold"][0]))
             # fingertip marker near the panel, so you can see where HandDeck thinks your finger is
             if nearest and nearest[0] < 0.12:
                 vr.wrist_busy = time.time()        # a hand works on the panel: the arm panel stays
-            show = bool(nearest and nearest[0] < 0.15 and nearest[2])
+            show = bool(cfg["finger_dot"] and nearest and nearest[0] < 0.15 and nearest[2])
             vr.show_dot(nearest[1] if show else None, dim=show and main_hand in ("left", "right") and nearest[3] != main_hand)
             if state.get("gun_hit") is not None:
                 vr.wrist_busy = time.time()

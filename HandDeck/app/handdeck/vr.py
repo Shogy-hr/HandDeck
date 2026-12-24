@@ -1438,6 +1438,17 @@ class VR:
         m = self.panel_m
         return m[:, 3] + m[:, 0] * (u / self.tex_w - 0.5) * wm + m[:, 1] * (0.5 - v / self.tex_h) * hm
 
+    def trigger_down(self, dev):
+        """Is the controller's trigger (or the Frame's side button, the SteamVR laser's click) held? None = unknown."""
+        try:
+            ok, st = self.sys.getControllerState(dev)
+        except Exception:
+            return None
+        if not ok:
+            return None
+        mask = (1 << openvr.k_EButton_SteamVR_Trigger) | (1 << openvr.k_EButton_A)
+        return bool(st.ulButtonPressed & mask) or st.rAxis[1].x > 0.5
+
     def pick_pointer(self, target):
         """The controller whose laser points at target (the one being used), or None."""
         if self.panel_m is None:

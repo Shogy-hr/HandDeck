@@ -148,9 +148,10 @@ HandDeck only knows the hand's position. Calibrate again after changing hand-tra
 A controller lying on the desk is ignored while you use bare hands (it hasn't moved for 4 s), so the dot no longer
 jumps to it when hand tracking drops for a moment.
 
-FINGER REACH (SET)
-If the yellow dot sits short of your real fingertip (hand tracking often does), raise FINGER REACH until the dot
-is on your fingertip.
+FINGER DOT AND FINGER REACH (SET)
+FINGER DOT (off by default) shows a small yellow dot where HandDeck sees your fingertip near the panel. If the dot
+sits short of your real fingertip (hand tracking often does), raise FINGER REACH until the dot is on your
+fingertip. The finger gun's aim point and the calibration dots always show.
 
 RESTART / QUIT
 On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.
@@ -159,15 +160,15 @@ SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running.
 
 SETTINGS IN VR
 SET tab on the panel: theme, layout (HandDeck or Stream Deck), Stream Deck pages, opacity, size, tilt, height,
-distance, reset position, hold time, main hand, click sound, lock position, start with SteamVR.
+distance, reset position, hold time (0.3 to 3 s), finger dot, main hand, click sound, lock position, start with SteamVR.
 The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer), with SHOW/HIDE PANEL and
 RECENTER PANEL and RESET POSITION (back to the start place). Every change is saved in config.ini straight away.
 
 MOVING THE PANEL
 Close your hand into a fist on the panel (anywhere on it) and move your hand; open the hand to put it down.
-Or hold the dotted handle at the top of the panel with a fingertip until the bar fills, move, and keep your
-finger still for a second to put it down. With the laser: hold the trigger on the handle until the bar fills,
-move the controller, let go. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
+Or touch the dotted handle at the top of the panel with a fingertip: it grabs right away; move, and keep your
+finger still for a moment to put it down. With the laser it works like dragging with a mouse: press the trigger
+on the handle, move the controller, let go to put it down. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands.
 
 START WITH STEAMVR
