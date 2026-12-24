@@ -166,8 +166,9 @@ RECENTER PANEL and RESET POSITION (back to the start place). Every change is sav
 
 MOVING THE PANEL
 Close your hand into a fist on the panel (anywhere on it) and move your hand; open the hand to put it down.
-Or touch the dotted handle at the top of the panel with a fingertip: it grabs right away; move, and keep your
-finger still for a moment to put it down. With the laser it works like dragging with a mouse: press the trigger
+Or touch the dotted handle at the top of the panel with a fingertip: it grabs right away and slides along with
+your finger (it keeps its distance). Lift the finger off towards you to put it down, or hold it still for a second
+(the panel shows HOLD STILL, PINNING IT HERE). With the laser it works like dragging with a mouse: press the trigger
 on the handle, move the controller, let go to put it down. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands.
 

@@ -494,7 +494,13 @@ class Deck:
 
     def hold_for(self, target):
         """Seconds to hold a key: the handle grabs almost at once (like dragging with a mouse), others HOLD TIME."""
-        return 0.15 if target and target[0] == "move" else self.cfg["hold_s"]
+        if target and target[0] == "move":
+            return 0.15
+        if target and target[0] == "btn" and self.ui["page"] == "SET":
+            a = panel.set_action(target[1], self.ui["set_page"])
+            if a and a[0] in ("inc", "dec") and a[1] in settings.HOLD_KEYS:
+                return max(self.cfg["hold_s"], 1.0)    # WINDOW / START WITH STEAMVR never flip by a brush
+        return self.cfg["hold_s"]
 
     def _label(self, i):
         if self.ui["page"] == "SET":
@@ -548,6 +554,8 @@ class Mover:
         self.on_moved = None
         self.on_start = None
         self.snap = None              # fist next to the watch? (then opening it puts the panel back on the arm)
+        self.toast = None
+        self.detached = lambda: False
         self.on_snap = None
         self._closed = {}
 
@@ -557,8 +565,8 @@ class Mover:
         # a fist closed on the panel grabs it (wherever on the panel); opening the hand puts it down
         now = time.time()
         for side in ("right", "left"):
-            if side == self.cfg["anchor"] and self.cfg.get("arm_style") == "wrist":
-                continue                  # the hand that carries the panel doesn't grab it (it sits right behind it)
+            if side == self.cfg["anchor"] and not self.detached():
+                continue                  # the hand that carries the panel doesn't grab it while it is on the arm
             fs = vr.fist(side, now)
             was = self._closed.get(side)
             self._closed[side] = fs[0] if fs else False
@@ -619,15 +627,36 @@ class Mover:
             return True
         m["lost"] = None
         if m["mode"] == "poke":
-            if np.linalg.norm(pt - m["anchor"]) > 0.015:
+            # dragging with a fingertip: the panel slides along with the finger (it keeps its distance), and
+            # lifting the finger off towards you, or holding it still a moment, puts it down
+            if vr.panel_m is not None and vr.to_panel(pt)[2] > 0.035:
+                return self.drop(vr, "lifted")
+            if np.linalg.norm(pt - m["anchor"]) > 0.025:
                 m["anchor"], m["still_since"] = pt, now
-            elif now - m["still_since"] > 0.8:
-                return self.drop(vr)
+                m["shown"] = 0
+            else:
+                still = now - m["still_since"]
+                if still > 1.0:
+                    return self.drop(vr, "held still")
+                dots = int(still / 0.34) + 1
+                if still > 0.25 and dots != m.get("shown"):
+                    m["shown"] = dots
+                    if self.toast:
+                        self.toast("HOLD STILL, PINNING IT HERE " + "\u25cf" * dots + "\u25cb" * (3 - dots), 1.2)
+            target = pt + m["offset"]
+            if vr.panel_m is not None:
+                c, n = vr.panel_m[:, 3], vr.panel_m[:, 2]
+                d = target - c
+                target = c + d - n * float(d @ n)
+            vr.move_panel(target)
+            return True
         vr.move_panel(pt + m["offset"])
         return True
 
-    def drop(self, vr):
+    def drop(self, vr, why=None):
         self.on = None
+        if why:
+            log("panel put down (%s)" % why)
         off = vr.panel_offsets()
         if off:
             for key, val in zip(("forward_m", "right_m", "down_m"), off):
@@ -912,6 +941,8 @@ def main():
         wwatch.flash_t = time.time()
         log("panel back on the %s arm (put down at the watch)" % cfg["anchor"])
     mover.snap, mover.on_snap = _snap_test, _snapped
+    mover.toast = deck.toast
+    mover.detached = lambda: bool(state.get("detached"))
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
@@ -942,7 +973,7 @@ def main():
                 state["laser_hold"] = state["laser_down"] = None
         lh = state.get("laser_hold")
         if lh:
-            frac = 1.0 if lh[0][0] == "move" else (time.time() - lh[1]) / cfg["hold_s"]   # the laser drags at once
+            frac = 1.0 if lh[0][0] == "move" else (time.time() - lh[1]) / deck.hold_for(lh[0])   # the laser drags at once
             deck.ui["hold"] = (lh[0], frac)
             if frac >= 1:
                 state["laser_hold"] = None
@@ -1204,7 +1235,7 @@ def main():
             deck.ui["moving"] = mover.update(vr, tips)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
             if not deck.ui["moving"]:
-                deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PANEL PLACED")
+                deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PINNED HERE")
             nearest = None
         elif deck.ui.get("calib"):
             vr.wrist_busy = time.time()          # the arm panel stays while you calibrate on it
