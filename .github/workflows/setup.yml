@@ -65,4 +65,5 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/* --draft --title "HandDeck $env:HD_VERSION" --notes "Draft: checked and published by hand."
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" dist/* --draft --title "HandDeck $env:HD_VERSION" --notes "Draft, published by hand after checking."
