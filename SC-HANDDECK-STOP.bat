@@ -21,6 +21,13 @@ Status "RUNNING HandDeck stop"
 $old = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" -ErrorAction SilentlyContinue |
   Where-Object { $_.CommandLine -like '*\app\handdeck\main.py*' })
 if (-not $old.Count) { Finish $true "No HandDeck was running." }
+# ask it to close first (cleanly, with a line in its log); end it only if it doesn't
+$py = Join-Path $here "HandDeck\py\python.exe"
+if (Test-Path $py) {
+  & $py (Join-Path $here "HandDeck\app\handdeck\main.py") --stop
+  $old = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*\app\handdeck\main.py*' -and $_.CommandLine -notlike '*--stop*' })
+}
 foreach ($p in $old) {
   Write-Host "  Closing HandDeck (process $($p.ProcessId))" -ForegroundColor Yellow
   Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue

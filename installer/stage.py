@@ -64,6 +64,17 @@ def main():
         with zipfile.ZipFile(os.path.join(wheels, w)) as z:
             z.extractall(site)
         print("bundled", w)
+    # test suites and type stubs of the packages are never used by HandDeck: leave them out (a smaller setup)
+    removed = 0
+    for root, dirs, files in os.walk(site, topdown=False):
+        for d in dirs:
+            if d in ("tests", "__pycache__"):
+                shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+                removed += 1
+        for f in files:
+            if f.endswith(".pyi"):
+                os.remove(os.path.join(root, f))
+    print("left out %d test and cache folders" % removed)
 
     # HandDeck itself
     shutil.copytree(os.path.join(SRC, "app"), os.path.join(STAGE, "app"),

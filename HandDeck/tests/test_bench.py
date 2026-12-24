@@ -346,6 +346,19 @@ def _():
     return yes and not no, "stop seen; a take-over is not taken for a stop"
 
 
+@test("2b", "PANEL ON: left key = LEFT ARM, middle = IN FRONT, right key = RIGHT ARM (one press each)")
+def _():
+    from handdeck import panel
+    n = [i for i, x in enumerate(settings.SET_LIST) if x and x[0] == "anchor"][0]
+    pg, row = divmod(n, panel.SET_ROWS)
+    acts = [panel.set_action(row * 4 + c, pg) for c in range(4)]
+    want = [("set", "anchor", "left"), ("set", "anchor", "world"), ("set", "anchor", "world"), ("set", "anchor", "right")]
+    direct = settings.step("anchor", "world", ("=", "right")) == "right"
+    others = panel.set_action(((n + 1) % panel.SET_ROWS) * 4, pg) if n + 1 < len(settings.SET_LIST) else None
+    ok = acts == want and direct and (others is None or others[0] in ("dec", "page"))
+    return ok, "SET page %d: %s" % (pg + 1, ", ".join(a[2] for a in acts))
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

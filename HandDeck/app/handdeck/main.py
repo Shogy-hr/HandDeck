@@ -49,7 +49,7 @@ def log(msg):
         pass
 
 
-VERSION = "0.9.3"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.4"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -364,6 +364,11 @@ class Deck:
                 return "done"
             if act[0] == "page":
                 self.ui["set_page"] = (self.ui["set_page"] + act[1]) % panel.set_pages()
+            elif act[0] == "set":
+                if self.ui["values"].get(act[1]) == act[2]:
+                    self.toast("%s: %s" % (settings.BY_KEY[act[1]][3], settings.show(act[1], act[2])))
+                elif self.on_setting:
+                    self.on_setting(act[1], ("=", act[2]))
             elif act[1] in settings.HOLD_KEYS and not held:
                 return "hold"
             elif self.on_setting:
@@ -988,6 +993,12 @@ def main():
         else:
             vr.ume = None
 
+    def watch_side():
+        """The watch's wrist: the arm that carries the panel, else the hand that isn't the main hand (left)."""
+        if cfg["anchor"] in ("left", "right"):
+            return cfg["anchor"]
+        return "right" if cfg.get("primary_hand") == "left" else "left"
+
     def recenter():
         """RECENTER: on an arm panel that you moved off the arm, it goes back onto the arm; otherwise in front of you."""
         if cfg["anchor"] != "world" and not vr.dash_mode:
@@ -1069,6 +1080,8 @@ def main():
             return
         old = cfg[key]
         val = settings.step(key, old, direction)
+        if key == "sd_source" and val == "file" and not os.path.exists(os.path.join(HOME, "deck.json")):
+            val = settings.step(key, val, direction)     # no deck.json (made in the editor) here: skip "file"
         if key == "autostart" and not vr.set_autostart(val):
             deck.toast("START WITH STEAMVR: FAILED")
             return
@@ -1472,14 +1485,14 @@ def main():
         vr.show_panel(visible)
         state["panel_shown"] = visible
         # the watch on the arm that carries the panel, with the beam up to the panel while it sits there
-        if base_vis and cfg["anchor"] != "world" and not vr.dash_mode:
+        if base_vis and not vr.dash_mode:            # the watch is always there (DECK OUT while the panel is in front)
             beam_to = None
             if visible and deck.ui["attached"] and cfg["arm_style"] == "wrist" and not mover.on and vr.panel_m is not None:
                 pw = vr.width_m()
                 ph = pw * vr.tex_h / vr.tex_w
                 beam_to = (vr.panel_m[:, 3] - vr.panel_m[:, 1] * ph / 2, vr.panel_m[:, 0], pw)
             status = "ATTACH" if state.get("snap") else ("LINKED" if deck.ui["attached"] else "DECK OUT")
-            wwatch.draw(cfg["anchor"], status, beam_to, bool(state.get("snap")))
+            wwatch.draw(watch_side(), status, beam_to, bool(state.get("snap")))
         else:
             wwatch.hide()
         vr.flip()
@@ -1509,11 +1522,14 @@ def main():
             except Exception as e:
                 log("local add-on stopped: %r" % e)
                 addon_box[0] = None
-        if cfg["anchor"] != "world" and not vr.dash_mode:
-            other = "right" if cfg["anchor"] == "left" else "left"
+        if not vr.dash_mode:
+            other = "right" if watch_side() == "left" else "left"
             if wwatch.tapped(tips.get(other)):
                 log("watch tapped")
-                if state.get("detached"):
+                if cfg["anchor"] == "world":
+                    recenter()                         # the panel comes in front of you
+                    deck.toast("PANEL IN FRONT OF YOU")
+                elif state.get("detached"):
                     recenter()
                 else:
                     deck.toast("PANEL IS ON YOUR ARM")

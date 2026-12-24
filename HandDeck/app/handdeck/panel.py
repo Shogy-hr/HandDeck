@@ -847,14 +847,41 @@ def set_action(i, set_page):
     row, col = divmod(i, model.COLS)
     if row < SET_ROWS:
         n = set_page * SET_ROWS + row
-        if n >= len(settings.SET_LIST) or settings.SET_LIST[n] is None or col in (1, 2):
+        if n >= len(settings.SET_LIST) or settings.SET_LIST[n] is None:
             return None
-        return ("dec" if col == 0 else "inc", settings.SET_LIST[n][0])
+        key = settings.SET_LIST[n][0]
+        if key in settings.DIRECT:                 # PANEL ON: one key per choice (left, middle, right)
+            return ("set", key, settings.DIRECT[key][col])
+        if col in (1, 2):
+            return None
+        return ("dec" if col == 0 else "inc", key)
     if col == 0:
         return ("page", -1)
     if col == 3:
         return ("page", 1)
     return None
+
+
+def _render_direct(d, ui, row, key, label, val, left, mid, right):
+    """A setting with one key per choice (PANEL ON: LEFT ARM | IN FRONT | RIGHT ARM); the chosen one is lit."""
+    choice = settings.DIRECT[key]
+    for b, ch, idx in ((left, choice[0], (row * 4,)), (mid, choice[1], (row * 4 + 1, row * 4 + 2)),
+                       (right, choice[3], (row * 4 + 3,))):
+        on = val == ch
+        hov = ui.get("hover") in [("btn", i) for i in idx]
+        prs = ui.get("pressed") in [("btn", i) for i in idx]
+        d.rounded_rectangle(b, radius=14, fill=PRESS if prs else (MID if on else TAB),
+                            outline=GOLD if (hov or on) else EDGE, width=4 if (hov or on) else 2)
+        txt = settings.show(key, ch)
+        ink = PRESS_INK if prs else (GOLD if on else INK)
+        if b is mid:
+            _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
+            _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), txt, font(34), ink)
+        else:
+            w1, w2 = txt.split(" ", 1) if " " in txt else (txt, "")
+            cy = (b[1] + b[3]) // 2
+            _center(d, (b[0], cy - 34, b[2], cy + 2), w1, font(26), ink)
+            _center(d, (b[0], cy, b[2], cy + 34), w2, font(26), ink)
 
 
 def _render_set(d, img, ui):
@@ -871,6 +898,9 @@ def _render_set(d, img, ui):
                     d.rounded_rectangle(b, radius=14, outline=EMPTY, width=1)
                 continue
             key, _sec, _ik, label, kind, _spec = settings.SET_LIST[n]
+            if key in settings.DIRECT:
+                _render_direct(d, ui, row, key, label, vals.get(key), left, mid, right)
+                continue
             d.rounded_rectangle(mid, radius=14, fill=MID, outline=EDGE, width=2)
             _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
             val = vals.get(key)

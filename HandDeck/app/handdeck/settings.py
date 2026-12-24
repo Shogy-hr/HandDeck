@@ -78,6 +78,8 @@ DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 # settings whose < > keys must be held (like EXIT SEAT), so a stray tap or laser click can't change them
 HOLD_KEYS = {"window", "autostart"}
+# settings chosen with one key per value on the SET page (left key, the two middle cells, right key)
+DIRECT = {"anchor": ("left", "world", "world", "right")}
 
 
 def show(key, value):
@@ -130,7 +132,9 @@ def show(key, value):
 
 
 def step(key, value, direction):
-    """The next value up (+1) or down (-1); bools and choices go round."""
+    """The next value up (+1) or down (-1); bools and choices go round. ("=", value) sets that value."""
+    if isinstance(direction, tuple):
+        return direction[1]
     _k, _s, _i, _l, kind, spec = BY_KEY[key]
     if kind == "bool":
         return not value

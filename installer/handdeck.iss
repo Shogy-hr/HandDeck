@@ -32,6 +32,9 @@ SetupIconFile=..\HandDeck\handdeck.ico
 UninstallDisplayIcon={app}\handdeck.ico
 UninstallDisplayName=HandDeck
 WizardStyle=modern
+WizardImageFile=wizard-164.bmp,wizard-205.bmp,wizard-246.bmp,wizard-328.bmp,wizard-410.bmp
+; installing again where only the log was left is normal: no "folder exists" question
+DirExistsWarning=no
 WizardSmallImageFile=wizard-small-55.bmp,wizard-small-64.bmp,wizard-small-83.bmp,wizard-small-110.bmp,wizard-small-138.bmp
 Compression=lzma2/max
 SolidCompression=yes
@@ -95,6 +98,20 @@ Type: filesandordirs; Name: "{localappdata}\ShoGy-HandDeck"
 [Code]
 var
   WasInstalled: Boolean;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Py, Main: String;
+  Rc: Integer;
+begin
+  // a HandDeck that is running (an update, or installing again) is asked to close first, cleanly; SteamVR and the
+  // game keep running. Only if it doesn't close does Windows' "close these applications" page come up.
+  Py := ExpandConstant('{app}\py\pythonw.exe');
+  Main := ExpandConstant('{app}\app\handdeck\main.py');
+  if FileExists(Py) and FileExists(Main) then
+    Exec(Py, '"' + Main + '" --stop', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Rc);
+  Result := '';
+end;
 
 function InitializeSetup(): Boolean;
 begin

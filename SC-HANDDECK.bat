@@ -71,10 +71,16 @@ if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "FrameHandTracking\driver\fht")
   Write-Host "  For bare hands, run SC-HANDDECK-SETUP.bat once." -ForegroundColor Yellow
 }
 
-# an older HandDeck still running (started by SteamVR, or stuck in the background): close it first,
-# so this one can take its place without restarting SteamVR or the game
+# an older HandDeck still running (started by SteamVR, an installed one, or stuck in the background): ask it to
+# close (it closes cleanly and writes that in its log), and only end it if it doesn't; SteamVR and the game keep running
 $old = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" -ErrorAction SilentlyContinue |
   Where-Object { $_.CommandLine -like '*\app\handdeck\main.py*' })
+if ($old.Count) {
+  Write-Host "  Closing the HandDeck that is already running ..." -ForegroundColor DarkGray
+  & $py (Join-Path $hd "app\handdeck\main.py") --stop
+  $old = @(Get-CimInstance Win32_Process -Filter "Name='python.exe' or Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*\app\handdeck\main.py*' -and $_.CommandLine -notlike '*--stop*' })
+}
 foreach ($p in $old) {
   Write-Host "  Closing an older HandDeck that was still running (process $($p.ProcessId))" -ForegroundColor DarkGray
   Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
@@ -88,9 +94,9 @@ Write-Host "  HandDeck is starting. Put the headset on: the panel appears in fro
 Write-Host "  Press buttons with your index finger or the controller laser. Hold RECENTER to bring the panel in front of you." -ForegroundColor Cyan
 Write-Host "  Stuck? SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running." -ForegroundColor DarkGray
 Write-Host "  In the game: Options > Comms, FOIP, VR & Head Tracking > Game Telemetry = Yes, Game Telemetry Actions = Yes." -ForegroundColor Cyan
-Write-Host "  Close this window (or SteamVR) to stop. Log: HandDeck\HandDeck_log.txt" -ForegroundColor DarkGray
+Write-Host "  HandDeck runs without a window: its icon is next to the clock (right-click: Restart, Stop, folder, updates)." -ForegroundColor Cyan
+Write-Host "  Log: HandDeck\HandDeck_log.txt" -ForegroundColor DarkGray
 Write-Host ""
-& $py (Join-Path $hd "app\handdeck\main.py") @args2
-$code = $LASTEXITCODE
-if ($code -ne 0) { Finish $false "HandDeck stopped with an error (code $code). The log is HandDeck\HandDeck_log.txt" }
-Finish $true "HandDeck closed."
+$pyw = Join-Path $hd "py\pythonw.exe"; if (-not (Test-Path $pyw)) { $pyw = $py }
+Start-Process -FilePath $pyw -ArgumentList (@('"' + (Join-Path $hd "app\handdeck\main.py") + '"') + $args2) -WorkingDirectory $hd
+Finish $true "HandDeck started (icon next to the clock). This window can close."

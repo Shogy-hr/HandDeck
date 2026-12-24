@@ -52,7 +52,8 @@ Start SteamVR, then HandDeck: it runs without a window (if SteamVR isn't running
 waiting for it). Its icon sits next to the clock: hover for what it is doing; right-click for Restart HandDeck,
 Stop HandDeck, Open HandDeck folder, Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
-Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
+Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
+closes after the start; HandDeck then runs without a window too, with the icon next to the clock.
 
 UPDATES (SET page 9)
 CHECK FOR UPDATES: tap to check now. It shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message
@@ -106,7 +107,8 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
   STANDARD ...    StarDeck's own pages for that Stream Deck model
 
 PANEL ON YOUR ARM
-SET > PANEL ON: LEFT ARM or RIGHT ARM. Raise that hand in front of you and turn it as if you look at a watch:
+SET > PANEL ON (page 2) has one key per choice: LEFT ARM (left key), IN FRONT (middle) and RIGHT ARM (right
+key); the chosen one is lit. On an arm: raise that hand in front of you and turn it as if you look at a watch:
 the panel shows centred over the watch on your wrist (its lower edge at least arm_gap_cm = 5 cm above it, higher
 if needed so the hand stays below it), as far from your eyes as the hand. Once it shows it stays while you look
 its way or work on it, and hides when you lower the arm or look away, so it doesn't pop up when you reach for a
@@ -118,9 +120,10 @@ stays where you open the hand. To put it back on the arm: carry it to the watch 
 ATTACH) and open your hand there, or tap the watch, or use RECENTER.
 
 THE WATCH (SET > ON THE WRIST)
-With the panel on an arm, that wrist wears a HandDeck watch in your theme's colour: the time, and LINKED while the
-panel sits on the arm or DECK OUT while you have put it somewhere else. Tap the watch with your other hand's finger
-to bring the panel back onto the arm. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
+You always wear a HandDeck watch in your theme's colour: on the arm that carries the panel, or with PANEL ON =
+IN FRONT on your left wrist (on the right one if MAIN HAND is LEFT). It shows the time, and LINKED while the panel
+sits on the arm or DECK OUT while it is somewhere else. Tap the watch with your other hand's finger to bring the
+panel back: onto the arm, or in front of you. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
 glows less while the panel is away). BEAM: the light from the watch up to the panel's lower corners, OFF / 25 / 50 / 75 / 100 %.
 The watch needs finger tracking on that hand. If it shows on the palm side, set watch_flip = 1 in config.ini.
 
