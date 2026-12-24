@@ -169,8 +169,9 @@ Close your hand into a fist on the panel (anywhere on it) and move your hand; op
 Or touch the dotted handle at the top of the panel with a fingertip: it grabs right away and follows your finger
 every way, also further away or closer.
 While the panel moves its whole edge glows and it says MOVING: HOLD STILL TO PIN IT. Hold your hand (or the
-controller) still and it counts down PINNING IT HERE 3, 2, 1 and stays there - whichever way you moved it. With the laser it works like dragging with a mouse: press the trigger
-on the handle, move the controller, let go to put it down. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
+controller) still and it counts down PINNING IT HERE 3, 2, 1 and stays there - whichever way you moved it. With a laser (a controller or the finger gun) shoot the handle: the panel
+hangs on the beam and swings with it; push your hand forward to send it further away (even far), pull it back to
+bring it closer, and shoot again to pin it there. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands, from where it is now, in 2 cm steps;
 while you move the panel by hand they show its distance and height as it goes.
 

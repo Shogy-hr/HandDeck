@@ -560,6 +560,7 @@ class Mover:
         self.toast = None
         self.detached = lambda: False
         self.msg = None               # (text, 0..1 pinning) shown across the panel while it moves
+        self.gun_ray = lambda side: None
         self.on_snap = None
         self._closed = {}
         self._closed_at = {}
@@ -602,8 +603,27 @@ class Mover:
         self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
                    "lost": None, "dev": dev, "t0": now, "seen_down": False}
         self.msg = ("MOVING: HOLD STILL TO PIN IT", 0.0)
-        log("moving the panel (%s)" % ("laser, device %s" % dev if mode == "laser" else
-                                       "%s, %s hand" % ({"pinch": "pinch", "fist": "fist"}.get(mode, "held handle"), side)))
+        if mode == "ray":
+            # shot with a laser (controller or finger gun): the panel hangs on the beam where it was hit, swings
+            # with it, goes further when you push your hand forward (and closer when you pull it back), until you
+            # shoot again
+            m = self.on
+            if dev is not None:
+                dm = vr.device_m(dev)
+                o, R = dm[:, 3], dm[:, :3]
+                loc = R.T @ (pt - o)
+                m["dist0"] = max(float(np.linalg.norm(loc)), 0.1)
+                m["dirl"] = loc / m["dist0"]
+                m["dir0"] = R @ m["dirl"]
+            else:
+                g = self.gun_ray(side)
+                o = g["o"]
+                m["dist0"] = max(float(np.linalg.norm(pt - o)), 0.1)
+                m["dir0"] = (pt - o) / m["dist0"]
+            m["o0"], m["released"], m["trig"] = o, False, True
+            self.msg = (("PULL THE TRIGGER AGAIN" if dev is not None else "SHOOT AGAIN") + " TO PIN IT \u00b7 PUSH YOUR HAND = FURTHER", 0.0)
+        log("moving the panel (%s)" % ("laser, device %s" % dev if mode in ("laser", "ray") and dev is not None else
+                                       "%s, %s hand" % ({"pinch": "pinch", "fist": "fist", "ray": "finger gun"}.get(mode, "held handle"), side)))
 
     def update(self, vr, tips):
         """Moves the panel with the hand. Returns True while moving."""
@@ -611,6 +631,27 @@ class Mover:
         if not m:
             return False
         now = time.time()
+        if m["mode"] == "ray":
+            if m["dev"] is not None:
+                dm = vr.device_m(m["dev"])
+                if dm is None:
+                    return True
+                o, d = dm[:, 3], dm[:, :3] @ m["dirl"]
+                trig = vr.trigger_down(m["dev"])
+            else:
+                g = self.gun_ray(m["side"])
+                if g is None:                 # the finger gun is lost for a moment: the panel waits where it is
+                    return True
+                o, d, trig = g["o"], g["d"], g["trigger"]
+            if trig is False:
+                m["released"] = True
+            elif trig and m["released"] and not m["trig"]:
+                m["trig"] = True
+                return self.drop(vr, "shot again")
+            m["trig"] = bool(trig)
+            dist = max(0.15, m["dist0"] + 3.0 * float((o - m["o0"]) @ m["dir0"]))
+            vr.move_panel(o + d * dist + m["offset"])
+            return True
         if m["mode"] == "laser":          # the panel follows the controller until the laser button is let go
             dm = vr.device_m(m["dev"])
             pt = dm[:, 3] if dm is not None else None
@@ -643,7 +684,7 @@ class Mover:
                 return self.drop(vr)
             return True
         m["lost"] = None
-        # every way of moving: hold still PIN_S seconds and the panel is pinned there (a countdown shows it)
+        # every way of moving by hand: hold still PIN_S seconds and the panel is pinned there (a countdown shows it)
         if np.linalg.norm(pt - m["anchor"]) > 0.03:
             m["anchor"], m["still_since"] = pt, now
         still = now - m["still_since"]
@@ -968,6 +1009,7 @@ def main():
         addon = None
     addon_box = [addon]
     mover.detached = lambda: bool(state.get("detached"))
+    mover.gun_ray = lambda side: (state.get("gun_rays") or {}).get(side)
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
@@ -984,12 +1026,16 @@ def main():
             hit = panel.LAYOUT.hit(x, y) if kind != "leave" else None
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
-            elif kind == "up" and mover.on and mover.on["mode"] == "laser":
-                mover.drop(vr)
-                deck.ui["moving"] = False
-                deck.toast("PANEL PLACED")
-                state["laser_hold"] = state["laser_down"] = None
+            elif mover.on:
+                # while the panel hangs on the beam, a click only pins it: the mover reads the trigger itself; this
+                # is for a controller whose trigger it can't read
+                m = mover.on
+                if (kind == "down" and m["mode"] == "ray" and m.get("dev") is not None
+                        and vr.trigger_down(m["dev"]) is None and time.time() - m["t0"] > 0.3):
+                    mover.drop(vr, "clicked again")
+                continue
             elif kind == "down" and hit:
+                state["laser_src"] = ("ctl", None, (x, y))
                 r = deck.press(hit, False)
                 play(deck.click, cfg["click"]) if r != "hold" else None
                 state["laser_hold"] = (hit, time.time()) if r == "hold" else None
@@ -1005,12 +1051,24 @@ def main():
                 r = deck.press(lh[0], True)
                 play(deck.click, cfg["click"])
                 if r == "grab":
-                    dev = None if vr.dash_mode else vr.pick_pointer(lh[0])
-                    if dev is None:
-                        deck.toast("MOVE IT WITH STEAMVR" if vr.dash_mode else "NO CONTROLLER FOUND")
-                    else:
-                        mover.start(None, "laser", vr.device_m(dev)[:, 3], vr, dev)
+                    src = state.get("laser_src") or ("ctl", None, None)
+                    if vr.dash_mode:
+                        deck.toast("MOVE IT WITH STEAMVR")
+                    elif src[0] == "gun" and mover.gun_ray(src[1]) is not None:
+                        mover.start(src[1], "ray", src[2], vr)
                         deck.ui["moving"] = True
+                    else:
+                        dev = vr.pick_pointer(lh[0])
+                        if dev is None:
+                            deck.toast("NO CONTROLLER FOUND")
+                        else:
+                            x, y = src[2] or ((panel.LAYOUT.handle[0] + panel.LAYOUT.handle[2]) / 2, (panel.LAYOUT.handle[1] + panel.LAYOUT.handle[3]) / 2)
+                            pw = vr.width_m()
+                            ph = pw * vr.tex_h / vr.tex_w
+                            pm = vr.panel_m
+                            pt = pm[:, 3] + pm[:, 0] * ((x / vr.tex_w - 0.5) * pw) + pm[:, 1] * ((0.5 - y / vr.tex_h) * ph)
+                            mover.start(None, "ray", pt, vr, dev)
+                            deck.ui["moving"] = True
 
     def rec_tab():
         """REC tab: one big button that starts / stops OBS recording."""
@@ -1041,6 +1099,7 @@ def main():
         """Two fingers out and together: a laser from them; the thumb pressed down clicks (a finger gun).
         Returns the side whose hand is pointing, or None. SteamVR's own laser stays off the panel with bare hands."""
         state["gun_hit"] = None
+        state["gun_rays"] = {}
         if not cfg["two_finger_laser"] or vr.dash_mode:
             vr.set_laser_input(True)
             return None
@@ -1065,8 +1124,12 @@ def main():
             state["gun_down"] = False
             return None
         side, g, hit = best
+        state["gun_rays"] = {side: g}
         end = hit[2] if hit else g["o"] + g["d"] * 1.2
         vr.draw_beam(g["o"], end, bool(hit), g.get("armed") or g["trigger"])
+        if mover.on:                          # the panel hangs on this beam: its shots only pin it (the mover)
+            state["gun_down"] = bool(g["trigger"])
+            return side
         key = panel.LAYOUT.hit(hit[0], hit[1]) if hit else None
         if hit:
             state["gun_hit"] = (key, hit[2])
@@ -1074,6 +1137,7 @@ def main():
             state["gun_down"] = True
             log("finger gun: click at %s (thumb %.1f cm)" % (key, 100 * g["thumb"]))
             if key:
+                state["laser_src"] = ("gun", side, hit[2])
                 r = deck.press(key, False)
                 if r != "hold":
                     play(deck.click, cfg["click"])
@@ -1274,6 +1338,10 @@ def main():
             if not deck.ui["moving"]:
                 deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PINNED HERE")
             nearest = None
+        elif deck.ui["moving"]:                  # put down from elsewhere (a laser click)
+            deck.ui["moving"] = False
+            deck.ui["move_msg"], deck.ui["move_frac"] = None, 0.0
+            deck.toast("PINNED HERE")
         elif deck.ui.get("calib"):
             vr.wrist_busy = time.time()          # the arm panel stays while you calibrate on it
             calibrate(tips)
