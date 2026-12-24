@@ -637,23 +637,13 @@ class Mover:
         still = now - m["still_since"]
         if still > PIN_S:
             return self.drop(vr, "held still")
-        how = {"fist": "OPEN YOUR HAND", "laser": "LET GO", "poke": "LIFT YOUR FINGER"}.get(m["mode"], "")
+        how = {"fist": "OPEN YOUR HAND", "laser": "LET GO"}.get(m["mode"], "")
         if still > 0.35:
             self.msg = ("PINNING IT HERE  %d" % (int(PIN_S - still) + 1), (still - 0.35) / (PIN_S - 0.35))
         else:
             self.msg = ("MOVING: HOLD STILL TO PIN IT" + (" (OR %s)" % how if how else ""), 0.0)
-        if m["mode"] == "poke":
-            # dragging with a fingertip: the panel slides along with the finger (it keeps its distance); lifting
-            # the finger off towards you puts it down at once
-            if vr.panel_m is not None and vr.to_panel(pt)[2] > 0.035:
-                return self.drop(vr, "lifted")
-            target = pt + m["offset"]
-            if vr.panel_m is not None:
-                c, n = vr.panel_m[:, 3], vr.panel_m[:, 2]
-                d = target - c
-                target = c + d - n * float(d @ n)
-            vr.move_panel(target)
-            return True
+        # the panel follows the hand (or finger, or controller) every way: sideways, up and down, further away and
+        # closer; holding still pins it
         vr.move_panel(pt + m["offset"])
         return True
 
