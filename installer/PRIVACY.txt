@@ -12,7 +12,8 @@ Over the internet, one thing:
   https://shogy-hr.com/handdeck/version.json, to see whether a newer HandDeck exists. Like any download,
   the site sees your IP address and "HandDeck/<version>" as the program name. Nothing else is sent.
   Turn it off in VR: SET > UPDATES = OFF (or update_check = 0 in config.ini).
-- A new version is only downloaded and installed when you choose it (SET > UPDATE, tap twice). It comes from
+- A new version is only downloaded and installed when you choose it (SET > CHECK FOR UPDATES in VR, tap twice, or
+  the tray icon > Install). It comes from
   the address in that file (GitHub, github.com/Shogy-hr/HandDeck/releases) and is checked by its SHA-256
   before it runs.
 

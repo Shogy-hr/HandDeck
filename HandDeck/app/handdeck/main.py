@@ -856,6 +856,32 @@ def main():
     import openvr
     from handdeck.vr import VR, AlreadyRunning
     make_icon_png(cfg["icon_png"])
+    from handdeck import updater
+    upd = updater.Updater(VERSION, HOME, log, cfg["update_check"])
+    upd.last = time.time() - updater.EVERY_S + 20      # first look 20 s after the start, not during it
+    from handdeck import tray as tray_mod
+    tray = tray_mod.Tray(VERSION, HOME, log, upd)
+
+    def _restart_now():               # before SteamVR is connected: start a new HandDeck and close this one
+        import subprocess
+        argv = [sys.executable] + [a for a in sys.argv if a != "--restarted"] + ["--restarted"]
+        subprocess.Popen(argv, cwd=HOME, close_fds=True)
+        log("restarting HandDeck (tray icon)")
+        tray.close()
+        os._exit(0)
+
+    def _stop_now():
+        log("closed from the tray icon")
+        tray.close()
+        os._exit(0)
+
+    def _update_now():
+        log("closing for the update")
+        tray.close()
+        os._exit(0)
+    tray.restart, tray.stop, tray.leave_for_update = _restart_now, _stop_now, _update_now
+    tray.start()
+    tray.set_status("waiting for SteamVR")
     vr = None
     takeover = TAKEOVER
     started = time.time()
@@ -884,13 +910,14 @@ def main():
                 boxed = True        # once: started from the shortcut without a window, so say it in a box
                 threading.Thread(target=_msgbox, args=(
                     "HandDeck is running and waits for SteamVR.\n\nStart SteamVR and put on your headset: the panel "
-                    "appears in front of you, a little below your view.\n\nTo close HandDeck: SET > QUIT HANDDECK in VR, "
-                    "or Stop HandDeck in the Start menu.",), daemon=True).start()
+                    "appears in front of you, a little below your view.\n\nHandDeck's icon is next to the clock: "
+                    "right-click it to restart or stop HandDeck, check for updates or open its folder.",), daemon=True).start()
             time.sleep(5)
     from handdeck.obs import OBS
     obs = OBS(log)
     vr.make_rec(panel.rec_thumb(False))
     log("SteamVR connected; window: %s" % ("HandDeck tab in the SteamVR dashboard" if vr.dash_mode else "own panel"))
+    tray.set_status("running")
     t = vr.controller_timeout()
     if t is not None:
         cfg["ctl_off_s"] = deck.ui["values"]["ctl_off_s"] = int(round(t))
@@ -1040,9 +1067,6 @@ def main():
         log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
 
     deck.on_setting = on_setting
-    from handdeck import updater
-    upd = updater.Updater(VERSION, HOME, log, cfg["update_check"])
-    upd.last = time.time() - updater.EVERY_S + 20      # first look 20 s after the start, not during it
     if args.updated:
         deck.toast("UPDATED TO HANDDECK %s" % VERSION, 5)
         log("started after an update: now %s" % VERSION)
@@ -1326,6 +1350,11 @@ def main():
             if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status)):
                 state["last_sig"] = sig          # on a refusal, draw again next time
 
+    # the tray icon's menu now goes through the running loop (closes the panel cleanly)
+    tray.restart = lambda: state.update(leave="restart")
+    tray.stop = lambda: state.update(leave="tray")
+    tray.leave_for_update = lambda: state.update(leave="update")
+
     def frame():
         """One pass: hands, presses, panel picture, dashboard. Returns False when SteamVR is closing."""
         if vr.quit_requested():
@@ -1337,17 +1366,27 @@ def main():
                 restart_self()
             elif state["leave"] == "update":
                 log("closing for the update (the setup starts the new HandDeck)")
+            elif state["leave"] == "tray":
+                log("closed from the tray icon (Stop HandDeck)")
             else:
                 log("closed from VR (QUIT HANDDECK)")
             return False
         now = time.time()
+        if now - state.get("tray_t", 0) > 2:
+            state["tray_t"] = now
+            tray.set_status("running, demo game" if args.demo else
+                            "running, game linked" if tele.status in ("streaming", "connected") else
+                            "running, waiting for the game")
         upd.tick(now)
         ut = upd.text()
         if deck.ui["values"].get("update") != ut:
             deck.ui["values"]["update"] = ut
         if upd.news:
             upd.news = False
-            deck.toast("NEW HANDDECK %s: SET > UPDATE" % upd.info["version"], 5)
+            deck.toast("NEW HANDDECK %s: SET > CHECK FOR UPDATES" % upd.info["version"], 5)
+            tray.notify("HandDeck %s is out. Install it in VR (SET > CHECK FOR UPDATES) or right-click this icon."
+                        % upd.info["version"] if upd.installed() else
+                        "HandDeck %s is out: shogy-hr.com/handdeck" % upd.info["version"])
         if now - state.get("flag_check", 0) > 1:
             state["flag_check"] = now
             try:
@@ -1517,6 +1556,7 @@ def main():
         except Exception:
             pass
         log("=== HandDeck stop ===")
+        tray.close()
         if state.get("stopped_flag"):
             try:
                 with open(takeover, "w") as f:

@@ -63,7 +63,7 @@ Download `HandDeck-Setup-<version>.exe` from [Releases](https://github.com/Shogy
 [shogy-hr.com/handdeck](https://shogy-hr.com/handdeck). It installs for the current Windows user (no administrator
 rights), with Python and all packages inside, and has an uninstaller (Windows Settings › Apps). The setup is built
 from this repository by GitHub Actions ([setup.yml](.github/workflows/setup.yml), [installer/](installer)); the
-SHA-256 of each setup is published with it. Updates: SET › UPDATE in VR (tap twice) installs a new version.
+SHA-256 of each setup is published with it. Updates: SET › CHECK FOR UPDATES in VR (tap twice to install), or right-click the HandDeck icon next to the clock.
 
 Code signing policy: see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 

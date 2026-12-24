@@ -1,0 +1,140 @@
+"""The HandDeck icon next to the clock (Windows notification area).
+
+It shows that HandDeck is running and what it is doing (hover over it), and its right-click menu has
+Restart, Stop, Open HandDeck folder, Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
+HandDeck works the same without it: if the icon can't be made, it is simply not there.
+"""
+import os
+import threading
+import time
+
+BMC_URL = "https://buymeacoffee.com/shogy_hr"
+
+
+class Tray:
+    def __init__(self, version, home, log, upd):
+        self.version, self.home, self.log, self.upd = version, home, log, upd
+        self.status = "starting"
+        self.icon = None
+        # what the menu does; main() points these at the running HandDeck once SteamVR is connected
+        self.restart = lambda: None
+        self.stop = lambda: os._exit(0)
+        self.leave_for_update = lambda: os._exit(0)
+
+    # --- icon ------------------------------------------------------------------------------------
+    def start(self):
+        try:
+            import pystray
+            from PIL import Image
+        except Exception as e:
+            self.log("no tray icon (%r)" % e)
+            return False
+        try:
+            img = Image.open(os.path.join(self.home, "handdeck.ico"))
+            if (32, 32) in img.ico.sizes():
+                img.size = (32, 32)
+            img = img.convert("RGBA")
+        except Exception:
+            img = Image.new("RGBA", (32, 32), (88, 237, 212, 255))
+        M, I = pystray.Menu, pystray.MenuItem
+        menu = M(
+            I(lambda item: "HandDeck %s: %s" % (self.version, self.status), None, enabled=False),
+            M.SEPARATOR,
+            I("Restart HandDeck", self._do(lambda: self.restart())),
+            I("Stop HandDeck", self._do(lambda: self.stop())),
+            I("Open HandDeck folder", self._do(lambda: os.startfile(self.home))),
+            M.SEPARATOR,
+            I(lambda item: self._update_text(), self._do(self._update_action)),
+            M.SEPARATOR,
+            I("Support HandDeck - Buy Me a Coffee", self._do(lambda: os.startfile(BMC_URL))),
+        )
+        self.icon = pystray.Icon("ShoGy-HandDeck", img, self._title(), menu)
+        threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
+        self.log("tray icon shown (next to the clock)")
+        return True
+
+    def _do(self, fn):
+        def run(icon, item):
+            try:
+                fn()
+            except Exception as e:
+                self.log("tray: %r" % e)
+        return run
+
+    def _title(self):
+        return ("HandDeck %s - %s" % (self.version, self.status))[:127]
+
+    def set_status(self, text):
+        if text == self.status:
+            return
+        self.status = text
+        if self.icon:
+            try:
+                self.icon.title = self._title()
+                self.icon.update_menu()
+            except Exception:
+                pass
+
+    def notify(self, text):
+        if self.icon:
+            try:
+                self.icon.notify(text, "HandDeck")
+            except Exception:
+                pass
+
+    def close(self):
+        if self.icon:
+            try:
+                self.icon.visible = False
+                self.icon.stop()
+            except Exception:
+                pass
+
+    # --- updates -------------------------------------------------------------------------------
+    def _update_text(self):
+        u = self.upd
+        if u.state == "available":
+            return ("Install HandDeck %s" % u.info["version"]) if u.installed() else \
+                   ("HandDeck %s is out (shogy-hr.com/handdeck)" % u.info["version"])
+        if u.state == "checking":
+            return "Checking for updates ..."
+        if u.state in ("downloading", "starting"):
+            return "Installing the update ..."
+        return "Check for updates"
+
+    def _update_action(self):
+        u = self.upd
+        if u.state == "available":
+            if u.installed():
+                self.log("update to %s chosen from the tray icon" % u.info["version"])
+                self.notify("Downloading HandDeck %s ..." % u.info["version"])
+                u.install(self.leave_for_update)
+            else:
+                os.startfile("https://shogy-hr.com/handdeck")
+            return
+        if u.state in ("checking", "downloading", "starting"):
+            return
+        u.on = True
+        u.check()
+        threading.Thread(target=self._report_check, daemon=True).start()
+
+    def _report_check(self):
+        for _ in range(60):
+            time.sleep(0.5)
+            u = self.upd
+            if u.state == "latest":
+                self.notify("HandDeck %s is up to date." % self.version)
+                break
+            if u.state == "available":
+                u.news = False        # said here, not again on the panel
+                self.notify("HandDeck %s is out. Right-click the icon > Install HandDeck %s"
+                            % (u.info["version"], u.info["version"]) if u.installed() else
+                            "HandDeck %s is out: shogy-hr.com/handdeck" % u.info["version"])
+                break
+            if u.state == "failed":
+                self.notify("Could not check for updates (no internet?).")
+                break
+        try:
+            self.icon.update_menu()
+        except Exception:
+            pass

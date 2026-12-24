@@ -47,13 +47,16 @@ primary_hand = right / left / both.
 INSTALL AND START
 Setup: run HandDeck-Setup.exe. It installs for your Windows user only (no administrator rights), with Python and
 everything else inside, so nothing is downloaded at the first start. Start menu: HandDeck, HandDeck demo (no game
-needed), Stop HandDeck, the HandDeck folder (settings and log) and Uninstall. Start SteamVR, then HandDeck: it runs
-without a window (if SteamVR isn't running yet, a message box says it is waiting for it).
+needed), Stop HandDeck, the HandDeck folder (settings and log), Support HandDeck - Buy Me a Coffee and Uninstall.
+Start SteamVR, then HandDeck: it runs without a window (if SteamVR isn't running yet, a message box says it is
+waiting for it). Its icon sits next to the clock: hover for what it is doing; right-click for Restart HandDeck,
+Stop HandDeck, Open HandDeck folder, Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
 
 UPDATES (SET page 9)
-UPDATE shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message on the panel tells you once).
+CHECK FOR UPDATES: tap to check now. It shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message
+on the panel and at the tray icon tells you once).
 Tap it twice: HandDeck downloads the new setup, checks it (SHA-256), installs it and starts again by itself.
 SteamVR and the game keep running. Nothing is ever installed without your taps. A HandDeck from the zip only says
 that a new version is out (get it at shogy-hr.com/handdeck). UPDATES = OFF: no checking at all.
@@ -175,7 +178,7 @@ fingertip. The finger gun's aim point and the calibration dots always show.
 RESTART / QUIT
 On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.
 SC-HANDDECK.bat first closes any older HandDeck that is still running (also one stuck in the background), and
-SC-HANDDECK-STOP.bat (or Stop HandDeck in the Start menu) closes every HandDeck; SteamVR and the game keep running.
+SC-HANDDECK-STOP.bat (or Stop HandDeck at the tray icon or in the Start menu) closes every HandDeck; SteamVR and the game keep running.
 Only one HandDeck runs at a time: starting one closes the other (also between the setup and the zip version).
 
 SETTINGS IN VR

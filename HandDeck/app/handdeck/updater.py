@@ -1,4 +1,5 @@
-"""Updates: asks shogy-hr.com whether a newer HandDeck exists and, only when you tap UPDATE twice, installs it.
+"""Updates: asks shogy-hr.com whether a newer HandDeck exists and, only when you choose it
+(SET > CHECK FOR UPDATES, tap twice, or the tray icon menu), installs it.
 
 What is sent: one plain download of a small version file (https://shogy-hr.com/handdeck/version.json), at start and
 every 6 hours, with "HandDeck/<version>" as the browser name. Nothing about you, your PC or the game is sent.
@@ -50,7 +51,7 @@ class Updater:
         return os.path.exists(os.path.join(self.home, "unins000.exe"))
 
     def text(self):
-        """What SET > UPDATE shows."""
+        """What SET > CHECK FOR UPDATES shows."""
         if not self.on:
             return "UPDATES OFF"
         s = self.state

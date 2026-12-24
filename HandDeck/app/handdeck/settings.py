@@ -42,7 +42,7 @@ ITEMS = [
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
     ("update_check", "app", "update_check", "UPDATES", "bool", None),
-    ("update", None, None, "UPDATE", "action", None),
+    ("update", None, None, "CHECK FOR UPDATES", "action", None),
     # SteamVR's own setting (kept by SteamVR, not in config.ini)
     ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
     ("window", "panel", "window", "WINDOW", "choice", ("handdeck", "steamvr")),
