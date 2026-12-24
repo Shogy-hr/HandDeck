@@ -58,12 +58,15 @@ Name: "{group}\HandDeck demo (no game needed)"; Filename: "{app}\py\pythonw.exe"
 Name: "{group}\Stop HandDeck"; Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop"; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Comment: "Closes HandDeck; SteamVR and the game keep running"
 Name: "{group}\HandDeck folder (settings and log)"; Filename: "{app}"
 Name: "{group}\Read me"; Filename: "{app}\README.txt"
+Name: "{group}\Support HandDeck - Buy Me a Coffee"; Filename: "https://buymeacoffee.com/shogy_hr"; Comment: "Voluntary support for ShoGy-HR, the maker of HandDeck (opens the website)"
 Name: "{group}\Uninstall HandDeck"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\SC HandDeck"; Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Tasks: desktopicon
 
 [Run]
 ; normal install: a "Start HandDeck" tick on the last page
 Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Description: "Start HandDeck"; Flags: nowait postinstall skipifsilent
+; not ticked: opens the page only if the player ticks it
+Filename: "https://buymeacoffee.com/shogy_hr"; Description: "Support HandDeck - Buy Me a Coffee (opens the website)"; Flags: postinstall shellexec skipifsilent unchecked nowait
 ; update from inside HandDeck (silent): start the new HandDeck straight away
 Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --updated"; WorkingDir: "{app}"; Flags: nowait; Check: SilentUpdate
 ; first install without questions (/SILENT): start it too

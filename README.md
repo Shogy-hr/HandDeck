@@ -67,6 +67,13 @@ SHA-256 of each setup is published with it. Updates: SET › UPDATE in VR (tap t
 
 Code signing policy: see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
+## Support HandDeck - Buy Me a Coffee
+
+HandDeck is free, with every feature for everyone. If you'd like to support its development:
+[buymeacoffee.com/shogy_hr](https://buymeacoffee.com/shogy_hr) (also in the Start menu after installing).
+Donations are voluntary and go to ShoGy-HR, the maker of HandDeck. Roberts Space Industries / Cloud Imperium
+neither collect nor endorse them. Donors get nothing extra: no early access, no priority support.
+
 ## Data and privacy
 
 Telemetry stays on your PC. The only internet use is the update check: at start and every 6 hours HandDeck

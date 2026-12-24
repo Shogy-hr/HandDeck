@@ -19,6 +19,12 @@ Game Telemetry Actions = Yes. HandDeck reads the telemetry passphrase from your 
 config.ini). It never presses anything by itself: an action is sent only when you touch a button.
 Combat actions are not available through the interface; fly and fight with your HOTAS as usual.
 
+SUPPORT HANDDECK - BUY ME A COFFEE
+HandDeck is free, with every feature for everyone. If you'd like to support its development:
+https://buymeacoffee.com/shogy_hr (with the setup also in the Start menu). Donations are voluntary and go to
+ShoGy-HR, the maker of HandDeck. Roberts Space Industries / Cloud Imperium neither collect nor endorse them.
+Donors get nothing extra: no early access, no priority support.
+
 DATA AND PRIVACY
 Telemetry stays on your PC. The only thing HandDeck does on the internet is the update check: at start and every
 6 hours it downloads one small file, shogy-hr.com/handdeck/version.json (the site sees your IP address and the
