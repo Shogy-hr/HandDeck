@@ -26,6 +26,13 @@ from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa:
 
 HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
 LOG_PATH = os.path.join(HOME, "HandDeck_log.txt")
+# one HandDeck at a time, whichever copy (installed, zip): a new one writes this file and the running one closes
+_SHARED = os.path.join(os.environ.get("LOCALAPPDATA") or HOME, "ShoGy-HandDeck")
+try:
+    os.makedirs(_SHARED, exist_ok=True)
+except OSError:
+    _SHARED = HOME
+TAKEOVER = os.path.join(_SHARED, "take_over.flag")
 _log_f = None
 
 
@@ -42,7 +49,7 @@ def log(msg):
         pass
 
 
-VERSION = "2026.12.23"      # date of the build: testers quote it in bug reports
+VERSION = "0.9.0"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -125,6 +132,9 @@ hand_tip_offset = 0.0 0.0 -0.12
 [app]
 ; 1 = SteamVR starts HandDeck by itself; it then shows the panel only while Star Citizen is running
 autostart = 0
+; 1 = look for a new HandDeck at start and every 6 hours (only shogy-hr.com/handdeck/version.json is downloaded,
+; nothing is sent); installing one is always your choice: SET > UPDATE, tap twice
+update_check = 1
 
 [streamdeck]
 ; where the Stream Deck pages come from (layout = streamdeck):
@@ -253,6 +263,7 @@ def load_cfg():
         "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),
         "panel_size": (panel.W, panel.H), "ctl_off_s": None,
         "autostart": g("app", "autostart") in ("1", "yes", "true"),
+        "update_check": g("app", "update_check") not in ("0", "no", "false"),
         "home": HOME, "cfg_path": path,
         "icon_png": os.path.join(ROOT, "input", "icon.png"), "dash_size": (panel.DW, panel.DH),
         "press_m": float(g("touch", "press_mm")) / 1000, "release_m": float(g("touch", "release_mm")) / 1000,
@@ -727,13 +738,36 @@ class Mover:
         return False
 
 
+def _msgbox(text):
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, "HandDeck (ShoGy-HR)", 0x40 | 0x10000)   # info, in front
+    except Exception:
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true", help="use a built-in pretend game instead of Star Citizen")
     ap.add_argument("--preview", metavar="PNG", help="draw the panel once to a PNG and quit (no VR)")
     ap.add_argument("--steamvr", action="store_true", help="started by SteamVR (START WITH STEAMVR)")
     ap.add_argument("--restarted", action="store_true", help="started by RESTART HANDDECK: wait for the old copy to close")
+    ap.add_argument("--updated", action="store_true", help="started by the setup after an update")
+    ap.add_argument("--stop", action="store_true", help="close every running HandDeck (SteamVR and the game keep running)")
     args = ap.parse_args()
+    if args.stop:
+        with open(TAKEOVER, "w") as f:
+            f.write("stop %d" % os.getpid())
+        for _ in range(10):        # wait (up to 5 s) until a running HandDeck says it has closed
+            time.sleep(0.5)
+            try:
+                if open(TAKEOVER).read().startswith("stopped"):
+                    break
+            except OSError:
+                break
+        return
+    if args.updated:
+        args.restarted = True
 
     no_quick_edit()
     import threading
@@ -822,9 +856,10 @@ def main():
     from handdeck.vr import VR, AlreadyRunning
     make_icon_png(cfg["icon_png"])
     vr = None
-    takeover = os.path.join(ROOT, "input", "take_over.flag")
+    takeover = TAKEOVER
     started = time.time()
     tries = 0
+    boxed = False
     while vr is None:
         try:
             vr = VR(cfg, log)
@@ -844,6 +879,12 @@ def main():
             time.sleep(1)
         except openvr.OpenVRError as e:
             log("SteamVR is not running yet (%r); trying again in 5 s" % e)
+            if not boxed and not args.steamvr and not args.restarted and sys.executable.lower().endswith("pythonw.exe"):
+                boxed = True        # once: started from the shortcut without a window, so say it in a box
+                threading.Thread(target=_msgbox, args=(
+                    "HandDeck is running and waits for SteamVR.\n\nStart SteamVR and put on your headset: the panel "
+                    "appears in front of you, a little below your view.\n\nTo close HandDeck: SET > QUIT HANDDECK in VR, "
+                    "or Stop HandDeck in the Start menu.",), daemon=True).start()
             time.sleep(5)
     from handdeck.obs import OBS
     obs = OBS(log)
@@ -907,6 +948,25 @@ def main():
             deck.ui["calib"] = {"step": 0, "side": side, "deltas": [], "hist": [], "t0": time.time(), "prog": 0.0}
             log("finger calibration started (%s hand)" % side)
             return
+        if key == "update":
+            if upd.state == "available" and upd.installed():
+                if state.get("confirm") == key and time.time() - state.get("confirm_t", 0) < 3:
+                    state["confirm"] = None
+                    upd.install(lambda: state.update(leave="update"))
+                    deck.toast("DOWNLOADING HANDDECK %s" % upd.info["version"], 3)
+                    log("update to %s chosen in VR" % upd.info["version"])
+                else:
+                    state["confirm"], state["confirm_t"] = key, time.time()
+                    deck.toast("TAP AGAIN TO INSTALL %s" % upd.info["version"], 3)
+            elif upd.state == "available":
+                deck.toast("NEW HANDDECK: SHOGY-HR.COM/HANDDECK", 4)
+            elif upd.state in ("downloading", "starting", "checking"):
+                deck.toast(upd.text(), 2)
+            else:
+                upd.on = True
+                upd.check()
+                deck.toast("CHECKING FOR A NEW HANDDECK", 2)
+            return
         if key in ("restart", "quit"):
             # tap twice within 3 s, so a stray tap doesn't close HandDeck
             if state.get("confirm") == key and time.time() - state.get("confirm_t", 0) < 3:
@@ -939,6 +999,10 @@ def main():
             if not val and vr.ume is not None:
                 vr.ume.stop()
                 vr.ume = None
+        if key == "update_check":
+            upd.on = bool(val)
+            if val:
+                upd.check()
         cfg[key] = val
         _k, sec, ini_key, label, _kind, _spec = settings.BY_KEY[key]
         settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
@@ -975,6 +1039,12 @@ def main():
         log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
 
     deck.on_setting = on_setting
+    from handdeck import updater
+    upd = updater.Updater(VERSION, HOME, log, cfg["update_check"])
+    upd.last = time.time() - updater.EVERY_S + 20      # first look 20 s after the start, not during it
+    if args.updated:
+        deck.toast("UPDATED TO HANDDECK %s" % VERSION, 5)
+        log("started after an update: now %s" % VERSION)
     mover = Mover(cfg)
     mover.on_moved = lambda: deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
 
@@ -1264,15 +1334,28 @@ def main():
             draw()
             if state["leave"] == "restart":
                 restart_self()
+            elif state["leave"] == "update":
+                log("closing for the update (the setup starts the new HandDeck)")
             else:
                 log("closed from VR (QUIT HANDDECK)")
             return False
         now = time.time()
+        upd.tick(now)
+        ut = upd.text()
+        if deck.ui["values"].get("update") != ut:
+            deck.ui["values"]["update"] = ut
+        if upd.news:
+            upd.news = False
+            deck.toast("NEW HANDDECK %s: SET > UPDATE" % upd.info["version"], 5)
         if now - state.get("flag_check", 0) > 1:
             state["flag_check"] = now
             try:
                 if os.path.getmtime(takeover) > started and open(takeover).read().strip() != str(os.getpid()):
-                    log("another HandDeck was started by hand: this one closes")
+                    if open(takeover).read().startswith("stop "):
+                        log("closed by STOP HANDDECK")
+                        state["stopped_flag"] = True
+                    else:
+                        log("another HandDeck was started by hand: this one closes")
                     return False
             except OSError:
                 pass
@@ -1433,6 +1516,12 @@ def main():
         except Exception:
             pass
         log("=== HandDeck stop ===")
+        if state.get("stopped_flag"):
+            try:
+                with open(takeover, "w") as f:
+                    f.write("stopped")
+            except OSError:
+                pass
     os._exit(0)
 
 if __name__ == "__main__":

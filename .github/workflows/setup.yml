@@ -1,0 +1,68 @@
+# Builds HandDeck-Setup-<version>.exe on a clean GitHub Windows machine, from the code in this repository.
+# Manual run: Actions > Build Windows setup > Run workflow (the setup is attached to the run).
+# A tag v1.2.3 also makes a DRAFT release with the setup: nothing is public until it is published by hand.
+name: Build Windows setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (empty = the one in main.py)"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Stage files (Python and packages checked by SHA-256)
+        shell: pwsh
+        env:
+          IN_VERSION: ${{ github.event.inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $v = "$env:IN_VERSION"
+          if ($env:REF_TYPE -eq "tag") { $v = $env:REF_NAME.TrimStart("v") }
+          python installer/stage.py $v
+
+      - name: Build the setup (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DHD_VERSION=$env:HD_VERSION" installer\handdeck.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = "dist\HandDeck-Setup-$env:HD_VERSION.exe"
+          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$h  HandDeck-Setup-$env:HD_VERSION.exe" | Set-Content "dist\HandDeck-Setup-$env:HD_VERSION.exe.sha256" -Encoding ascii
+          "SHA-256: $h" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      # Code signing (SignPath Foundation), switched on once the project is accepted:
+      # - uses: signpath/github-action-submit-signing-request@v1
+      #   with: { api-token: "${{ secrets.SIGNPATH_API_TOKEN }}", organization-id: "...", project-slug: "handdeck",
+      #           signing-policy-slug: "release-signing", artifact-configuration-slug: "setup",
+      #           github-artifact-id: "...", wait-for-completion: true, output-artifact-directory: "dist" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandDeck-Setup-${{ env.HD_VERSION }}
+          path: dist/*
+
+      - name: Draft release (tags only)
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" dist/* --draft --title "HandDeck $env:HD_VERSION" --notes "Draft: checked and published by hand."

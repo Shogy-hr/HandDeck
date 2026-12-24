@@ -10,3 +10,5 @@ HandDeck/*_log.txt
 SC3D_STATUS.txt
 __pycache__/
 *.pyc
+build/
+dist/

@@ -1,0 +1,7 @@
+# Windows packages bundled in the setup: exact versions, checked by SHA-256 when the build downloads them from PyPI
+grpcio==1.86.1 --hash=sha256:0beb4cdc29da9593cb414a63426d0c56197e3b3565aecf814a4114aab1b94332
+numpy==2.5.5 --hash=sha256:919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30
+openvr==2.18.401 --hash=sha256:1ec200e63bc968d12659c2609e6472b4c997ad47ade6c4a640ed1dc08a3a7906
+pillow==13.0.0 --hash=sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b
+protobuf==7.37.1 --hash=sha256:95e9203bdda228df098d4edee78602d00d31939189cddebd488e2c3990834cc8
+typing-extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8

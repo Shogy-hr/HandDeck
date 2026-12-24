@@ -1,0 +1,148 @@
+"""Updates: asks shogy-hr.com whether a newer HandDeck exists and, only when you tap UPDATE twice, installs it.
+
+What is sent: one plain download of a small version file (https://shogy-hr.com/handdeck/version.json), at start and
+every 6 hours, with "HandDeck/<version>" as the browser name. Nothing about you, your PC or the game is sent.
+SET > UPDATES = OFF stops it completely.
+
+Installed HandDeck (made by HandDeck-Setup.exe): the new setup is downloaded from the address in the version file,
+its SHA-256 checked against the version file, and run silently; it closes this HandDeck, installs over it and starts
+the new one. SteamVR and the game keep running. A HandDeck from the zip only says that a new version is out.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+URL = "https://shogy-hr.com/handdeck/version.json"
+EVERY_S = 6 * 3600
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
+
+
+class Updater:
+    def __init__(self, version, home, log, on=True):
+        self.version, self.home, self.log, self.on = version, home, log, on
+        self.url = URL
+        try:          # for testing: a version file of your own (a https:// or file:/// address) in update_url.txt
+            with open(os.path.join(home, "update_url.txt"), encoding="utf-8") as f:
+                self.url = f.read().strip() or URL
+            log("updates: test address %s" % self.url)
+        except OSError:
+            pass
+        self.state = "idle"        # idle, checking, latest, available, downloading, failed, starting
+        self.info = None
+        self.frac = 0.0
+        self.err = ""
+        self.last = 0.0
+        self.news = False          # a new version was just found (the frame loop shows a toast once)
+        self.lock = threading.Lock()
+
+    def installed(self):
+        """Made by the setup (it leaves its uninstaller here): can update itself."""
+        return os.path.exists(os.path.join(self.home, "unins000.exe"))
+
+    def text(self):
+        """What SET > UPDATE shows."""
+        if not self.on:
+            return "UPDATES OFF"
+        s = self.state
+        if s == "checking":
+            return "CHECKING ..."
+        if s == "latest":
+            return "UP TO DATE %s" % self.version
+        if s == "available":
+            v = self.info["version"]
+            return ("INSTALL %s" % v) if self.installed() else ("NEW: %s" % v)
+        if s == "downloading":
+            return "DOWNLOADING %d %%" % round(self.frac * 100)
+        if s == "starting":
+            return "INSTALLING ..."
+        if s == "failed":
+            return "FAILED: TAP TO RETRY"
+        return "VERSION %s" % self.version
+
+    # --- checking ------------------------------------------------------------------------------
+    def tick(self, now):
+        if self.on and self.state in ("idle", "latest", "failed", "available") and now - self.last > EVERY_S:
+            self.check()
+
+    def check(self):
+        if self.state in ("checking", "downloading", "starting"):
+            return
+        self.last = time.time()
+        self.state = "checking"
+        threading.Thread(target=self._check, name="update check", daemon=True).start()
+
+    def _get(self, url, timeout=15):
+        req = urllib.request.Request(url, headers={"User-Agent": "HandDeck/%s" % self.version})
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def _check(self):
+        try:
+            with self._get(self.url) as r:
+                data = json.loads(r.read(65536).decode("utf-8"))
+            info = data.get("stable", data)
+            if not info or not info.get("version"):
+                raise ValueError("no version in the version file")
+            if vtuple(info["version"]) > vtuple(self.version):
+                self.info = info
+                self.state = "available"
+                self.news = True
+                self.log("updates: HandDeck %s is out (this is %s)" % (info["version"], self.version))
+            else:
+                self.state = "latest"
+                self.log("updates: up to date (%s)" % self.version)
+        except Exception as e:
+            self.state, self.err = "failed", repr(e)
+            self.log("updates: check failed (%r)" % e)
+
+    # --- installing ----------------------------------------------------------------------------
+    def install(self, on_started):
+        """Downloads, checks and starts the new setup; on_started() then closes this HandDeck."""
+        if self.state != "available" or not self.installed():
+            return False
+        self.state, self.frac = "downloading", 0.0
+        threading.Thread(target=self._install, args=(on_started,), name="update", daemon=True).start()
+        return True
+
+    def _install(self, on_started):
+        info = self.info
+        try:
+            url, want = info["url"], info["sha256"].lower()
+            if not (url.startswith("https://") or url.startswith("file:///")):
+                raise ValueError("refusing a setup address that is not https")
+            path = os.path.join(tempfile.gettempdir(), "HandDeck-Setup-%s.exe" % re.sub(r"[^0-9A-Za-z.]", "", info["version"]))
+            h = hashlib.sha256()
+            with self._get(url, timeout=30) as r, open(path, "wb") as f:
+                total = int(r.headers.get("Content-Length") or info.get("size") or 0)
+                got = 0
+                while True:
+                    b = r.read(1 << 16)
+                    if not b:
+                        break
+                    f.write(b)
+                    h.update(b)
+                    got += len(b)
+                    if total:
+                        self.frac = min(1.0, got / total)
+            if h.hexdigest() != want:
+                os.remove(path)
+                raise ValueError("the download does not match the version file (SHA-256): not installed")
+            self.log("updates: setup %s downloaded and checked (SHA-256 ok); installing" % info["version"])
+            flags = 0x00000008 | 0x00000200          # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: it outlives us
+            subprocess.Popen([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
+                              "/LOG=" + os.path.join(self.home, "HandDeck_update_log.txt")],
+                             creationflags=flags if sys.platform == "win32" else 0, close_fds=True)
+            self.state = "starting"
+            on_started()
+        except Exception as e:
+            self.state, self.err = "failed", repr(e)
+            self.log("updates: install failed (%r)" % e)

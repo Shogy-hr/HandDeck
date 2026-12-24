@@ -41,6 +41,8 @@ ITEMS = [
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
+    ("update_check", "app", "update_check", "UPDATES", "bool", None),
+    ("update", None, None, "UPDATE", "action", None),
     # SteamVR's own setting (kept by SteamVR, not in config.ini)
     ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
     ("window", "panel", "window", "WINDOW", "choice", ("handdeck", "steamvr")),
@@ -96,6 +98,10 @@ def show(key, value):
         return "%d cm" % round(value * 100)
     if key == "tip_reach_m":
         return "+%.1f cm" % (value * 100)
+    if key == "update":
+        return value or "TAP TO CHECK"
+    if key == "update_check":
+        return "CHECK FOR NEW" if value else "OFF"
     if kind == "action":
         return "TAP TWICE" if key in ("restart", "quit") else "TAP < or >"
     if key == "ctl_off_s":
