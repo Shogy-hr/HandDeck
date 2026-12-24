@@ -346,17 +346,71 @@ def _():
     return yes and not no, "stop seen; a take-over is not taken for a stop"
 
 
-@test("2b", "PANEL ON: left key = LEFT ARM, middle = IN FRONT, right key = RIGHT ARM (one press each)")
+@test("2b", "PANEL ON: left key = LEFT ARM, right key = RIGHT ARM; the middle only shows where the panel is")
 def _():
     from handdeck import panel
     n = [i for i, x in enumerate(settings.SET_LIST) if x and x[0] == "anchor"][0]
     pg, row = divmod(n, panel.SET_ROWS)
     acts = [panel.set_action(row * 4 + c, pg) for c in range(4)]
-    want = [("set", "anchor", "left"), ("set", "anchor", "world"), ("set", "anchor", "world"), ("set", "anchor", "right")]
+    want = [("set", "anchor", "left"), None, None, ("set", "anchor", "right")]
     direct = settings.step("anchor", "world", ("=", "right")) == "right"
     others = panel.set_action(((n + 1) % panel.SET_ROWS) * 4, pg) if n + 1 < len(settings.SET_LIST) else None
     ok = acts == want and direct and (others is None or others[0] in ("dec", "page"))
-    return ok, "SET page %d: %s" % (pg + 1, ", ".join(a[2] for a in acts))
+    return ok, "SET page %d: %s" % (pg + 1, ", ".join(a[2] if a else "(shows)" for a in acts))
+
+
+@test("40", "taking the panel off the arm: put down = IN FRONT (on_drop); an accidental grab is not a drop")
+def _():
+    mv, vr, cfg = new_mover("left", detached=False)
+    drops = []
+    mv.on_drop = lambda: drops.append(CLOCK.t)
+    cancels = []
+    mv.on_cancel = lambda was: cancels.append(was)
+    # an accidental fist (closed and opened at once): undone, no drop
+    vr.set_hand("right", hand_at(ON_PANEL), OPEN)
+    run(mv, vr, 0.3)
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
+    accident_ok = not drops and len(cancels) == 1
+    # a real move: closed, moved 20 cm, opened: one drop
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    run(mv, vr, 0.6, lambda t: vr.set_hand("right", hand_at((0.2, 1.2, -0.43)), FIST))
+    run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at((0.2, 1.2, -0.43)), OPEN))
+    return accident_ok and len(drops) == 1 and mv.on is None, "accident: %d drops, %d undo; real move: %d drop" % (
+        0 if accident_ok else len(drops), len(cancels), len(drops))
+
+
+@test("41", "watch tap: a fingertip or knuckle within 4.5 cm taps once; 8 cm away re-arms; far does nothing")
+def _():
+    from handdeck import watch as W
+    w = W.Watch.__new__(W.Watch)
+    w.frame = (np.array([0.0, 1.0, -0.3]), None, None, None)
+    w.tap_armed, w.flash_t = True, 0.0
+    c = w.frame[0]
+    far = w.tapped(c + (0, 0.09, 0), [c + (0.1, 0, 0)])
+    knuckle = w.tapped(None, [c + (0.2, 0, 0), c + (0, 0.04, 0)])        # index tip lost, a knuckle on the face
+    again = w.tapped(c + (0, 0.02, 0))                                     # still there: no second tap
+    w.tapped(c + (0, 0.09, 0))                                             # away
+    tip = w.tapped(c + (0.03, 0.0, 0.0))
+    ok = not far and knuckle and not again and tip
+    return ok, "far %s, knuckle %s, held %s, tip after moving away %s" % (far, knuckle, again, tip)
+
+
+@test("42", "tab row: RECENTER is a wide key with its name, SET a small gear at the end; laser grabs on the header")
+def _():
+    from handdeck import panel
+    L = panel.relayout()
+    rec, st = L.tabs["RECENTER"], L.tabs["SET"]
+    names = list(L.tabs)
+    pages = [n for n in names if n not in ("RECENTER", "SET")]
+    tw = L.tabs[pages[0]][2] - L.tabs[pages[0]][0]
+    order = names[-2:] == ["RECENTER", "SET"]
+    wide = rec[2] - rec[0] > 1.8 * tw and st[2] - st[0] < tw + 10
+    fits = st[2] <= L.W - panel.PAD + 1
+    head = L.hit_laser(40, panel.PAD + 20) == ("move", None) and L.hit(40, panel.PAD + 20) is None
+    img = panel.render({"page": "SET", "set_page": 0, "values": {"anchor": "world"}}, None, set(), "demo")
+    return order and wide and fits and head and img is not None, "RECENTER %d px, SET %d px, page tab %d px, header grab %s" % (
+        rec[2] - rec[0], st[2] - st[0], tw, head)
 
 
 if __name__ == "__main__":

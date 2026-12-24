@@ -1440,8 +1440,29 @@ class VR:
             return self.dash_width
         wide = (getattr(self, "tex_w", None) or 768) / 768.0
         if self.cfg.get("anchor", "world") != "world":    # close to the eyes: a wide picture grows much less
-            return self.cfg["width_m"] * 0.6 * wide ** 0.33
-        return self.cfg["width_m"] * wide
+            w = self.cfg["width_m"] * 0.6 * wide ** 0.33
+        else:
+            w = self.cfg["width_m"] * wide
+        ea = getattr(self, "_wease", None)              # arm size <-> in-front size: over a third of a second
+        if ea:
+            k = (time.time() - ea[0]) / 0.35
+            if k >= 1:
+                self._wease = None
+            else:
+                k = k * k * (3 - 2 * k)
+                w = ea[1] + (w - ea[1]) * k
+        return w
+
+    def ease_width(self, from_w):
+        """The next width changes grow or shrink smoothly from from_w (call width_tick() every frame)."""
+        self._wease = (time.time(), float(from_w))
+
+    def width_tick(self):
+        """While the width eases: give SteamVR the width of this moment."""
+        if getattr(self, "_wease", None) and not self.dash_mode:
+            w = self.width_m()
+            for h in self._panels():
+                self.ov.setOverlayWidthInMeters(h, w)
 
     def _resized(self, w, h):
         """The panel picture changed size (another Stream Deck shape): laser and width follow."""
@@ -1476,7 +1497,25 @@ class VR:
         if not ok:
             return None
         mask = (1 << openvr.k_EButton_SteamVR_Trigger) | (1 << openvr.k_EButton_A)
-        return bool(st.ulButtonPressed & mask) or st.rAxis[1].x > 0.5
+        if st.ulButtonPressed & mask:
+            return True
+        # the trigger's own axis (not always axis 1): half pulled counts, no need to squeeze it all the way
+        tax = self._trigger_axes.get(dev) if hasattr(self, "_trigger_axes") else None
+        if tax is None:
+            tax = []
+            for i in range(5):
+                try:
+                    t = self.sys.getInt32TrackedDeviceProperty(dev, openvr.Prop_Axis0Type_Int32 + i)
+                except Exception:
+                    t = None
+                if t == openvr.k_eControllerAxis_Trigger:
+                    tax.append(i)
+            if not tax:
+                tax = [1]
+            if not hasattr(self, "_trigger_axes"):
+                self._trigger_axes = {}
+            self._trigger_axes[dev] = tax
+        return any(st.rAxis[i].x > 0.4 for i in tax)
 
     def pick_pointer(self, target):
         """The controller whose laser points at target (the one being used), or None."""

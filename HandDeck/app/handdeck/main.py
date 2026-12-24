@@ -49,7 +49,7 @@ def log(msg):
         pass
 
 
-VERSION = "0.9.4"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.5"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -576,10 +576,12 @@ class Mover:
         self.snap = None              # fist next to the watch? (then opening it puts the panel back on the arm)
         self.toast = None
         self.detached = lambda: False
+        self.dropped_at = 0.0
         self.msg = None               # (text, 0..1 pinning) shown across the panel while it moves
         self.gun_ray = lambda side: None
         self.on_cancel = None
         self.on_snap = None
+        self.on_drop = None           # put down after a real move (an arm panel taken off the arm is then IN FRONT)
         self._closed = {}
         self._closed_at = {}
         self._why_t = 0.0
@@ -731,8 +733,11 @@ class Mover:
     def drop(self, vr, why=None):
         self.on = None
         self.msg = None
+        self.dropped_at = time.time()
         if why:
             log("panel put down (%s)" % why)
+        if self.on_drop:
+            self.on_drop()
         off = vr.panel_offsets()
         if off:
             for key, val in zip(("forward_m", "right_m", "down_m"), off):
@@ -994,10 +999,23 @@ def main():
             vr.ume = None
 
     def watch_side():
-        """The watch's wrist: the arm that carries the panel, else the hand that isn't the main hand (left)."""
+        """The watch's wrist: the arm that carries the panel; for a panel taken off an arm, that arm; else the hand
+        that isn't the main hand (left)."""
         if cfg["anchor"] in ("left", "right"):
             return cfg["anchor"]
+        if state.get("back_arm") in ("left", "right"):
+            return state["back_arm"]
         return "right" if cfg.get("primary_hand") == "left" else "left"
+
+    def set_anchor(val, why):
+        """PANEL ON changed by what you did with the panel (not in SET): saved, and SET shows it."""
+        prev_w = vr.width_m()
+        cfg["anchor"] = val
+        settings.save(cfg["cfg_path"], "panel", "anchor", settings.ini_text("anchor", val))
+        deck.ui["values"]["anchor"] = val
+        vr.ease_width(prev_w)              # arm size <-> in-front size, smoothly
+        vr.set_width(cfg["width_m"])
+        log("panel on: %s (%s)" % (settings.show("anchor", val), why))
 
     def recenter():
         """RECENTER: on an arm panel that you moved off the arm, it goes back onto the arm; otherwise in front of you."""
@@ -1079,6 +1097,7 @@ def main():
                 deck.toast("CONTROLLERS OFF AFTER " + settings.show(key, val))
             return
         old = cfg[key]
+        w_before = vr.width_m()
         val = settings.step(key, old, direction)
         if key == "sd_source" and val == "file" and not os.path.exists(os.path.join(HOME, "deck.json")):
             val = settings.step(key, val, direction)     # no deck.json (made in the editor) here: skip "file"
@@ -1118,6 +1137,8 @@ def main():
             vr._watch = {"on": False, "since": 0.0, "pos": None}
         elif key == "anchor":
             state["detached"] = False
+            state.pop("back_arm", None)
+            vr.ease_width(w_before)
             vr.set_width(cfg["width_m"])
             if val == "world":
                 vr.place_panel()
@@ -1146,13 +1167,13 @@ def main():
         if cfg["anchor"] != "world" and not state.get("detached"):
             state["detached"] = True
             deck.ui["attached"] = False
-            log("panel taken off the %s arm: it stays where you put it (RECENTER puts it back)" % cfg["anchor"])
+            log("panel taken off the %s arm (put down, it is IN FRONT; the watch puts it back)" % cfg["anchor"])
     mover.on_start = _detach
     from handdeck import watch as watchmod
     wwatch = watchmod.Watch(vr, cfg, log)
 
     def _snap_test(pt):
-        near = cfg["anchor"] != "world" and state.get("detached") and wwatch.near(pt)
+        near = (cfg["anchor"] == "world" or state.get("detached")) and wwatch.near(pt)
         if near and not state.get("snap"):
             deck.toast("OPEN YOUR HAND TO ATTACH", 3)
         state["snap"] = bool(near)
@@ -1161,12 +1182,27 @@ def main():
     def _snapped():
         state["snap"] = False
         state["snapped"] = True
+        state["snap_t"] = time.time()
         state["detached"] = False
+        if cfg["anchor"] == "world":
+            arm = watch_side()
+            state.pop("back_arm", None)
+            set_anchor(arm, "put down at the watch")
         deck.ui["attached"] = True
         vr._watch = {"on": True, "since": 0.0, "pos": None}
         wwatch.flash_t = time.time()
         log("panel back on the %s arm (put down at the watch)" % cfg["anchor"])
     mover.snap, mover.on_snap = _snap_test, _snapped
+
+    def _dropped():
+        """Put down after taking it off the arm: the panel is now IN FRONT (PANEL ON shows it); the watch stays on
+        that arm, and a tap on it (or the magnet) puts the panel back."""
+        if state.get("detached") and cfg["anchor"] in ("left", "right"):
+            state["back_arm"] = cfg["anchor"]
+            state["detached"] = False
+            set_anchor("world", "taken off the arm")
+            deck.toast("PANEL ON: IN FRONT")
+    mover.on_drop = _dropped
     mover.toast = deck.toast
     # a private add-on of your own, if the HandDeck folder has local/addon.py (not part of HandDeck, never shipped)
     addon = None
@@ -1209,17 +1245,19 @@ def main():
             if kind == "down":
                 log("laser click at (%d, %d)%s" % (x, y, "; window pinned or in dashboard: %s" % (
                     "dashboard open" if vr.dashboard_open() else "dashboard closed") if vr.dash_mode else ""))
-            hit = panel.LAYOUT.hit(x, y) if kind != "leave" else None
+            hit = panel.LAYOUT.hit_laser(x, y) if kind != "leave" else None   # the whole header is the handle
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
             elif mover.on:
-                # while the panel hangs on the beam, a click only pins it: the mover reads the trigger itself; this
-                # is for a controller whose trigger it can't read
+                # while the panel hangs on the beam, the next laser click anywhere on it pins it (the same click that
+                # grabbed it, so no need to pull the trigger all the way); the mover also reads the trigger itself
                 m = mover.on
-                if (kind == "down" and m["mode"] == "ray" and m.get("dev") is not None
-                        and vr.trigger_down(m["dev"]) is None and time.time() - m["t0"] > 0.3):
+                if kind == "down" and m["mode"] == "ray" and m.get("dev") is not None and time.time() - m["t0"] > 0.3:
                     mover.drop(vr, "clicked again")
+                    state["laser_hold"] = state["laser_down"] = None
                 continue
+            elif kind == "down" and time.time() - mover.dropped_at < 0.4:
+                continue                          # the click that just pinned the panel presses nothing
             elif kind == "down" and hit:
                 state["laser_src"] = ("ctl", None, (x, y))
                 r = deck.press(hit, False)
@@ -1316,7 +1354,7 @@ def main():
         if mover.on:                          # the panel hangs on this beam: its shots only pin it (the mover)
             state["gun_down"] = bool(g["trigger"])
             return side
-        key = panel.LAYOUT.hit(hit[0], hit[1]) if hit else None
+        key = panel.LAYOUT.hit_laser(hit[0], hit[1]) if hit else None
         if hit:
             state["gun_hit"] = (key, hit[2])
         if g["trigger"] and not state.get("gun_down"):
@@ -1495,6 +1533,7 @@ def main():
             wwatch.draw(watch_side(), status, beam_to, bool(state.get("snap")))
         else:
             wwatch.hide()
+        vr.width_tick()
         vr.flip()
         vr.follow_dash()
         if vr.dash_mode and vr.panel_m is None:
@@ -1524,9 +1563,16 @@ def main():
                 addon_box[0] = None
         if not vr.dash_mode:
             other = "right" if watch_side() == "left" else "left"
-            if wwatch.tapped(tips.get(other)):
+            busy_mv = mover.on is not None or time.time() - max(mover.dropped_at, state.get("snap_t", 0.0)) < 0.8
+            if wwatch.tapped(None if busy_mv else tips.get(other), None if busy_mv else vr.hand_points(other)):
                 log("watch tapped")
-                if cfg["anchor"] == "world":
+                if cfg["anchor"] == "world" and state.get("back_arm"):
+                    arm = state.pop("back_arm")        # taken off an arm: the watch puts it back on that arm
+                    state["detached"] = False
+                    set_anchor(arm, "watch tapped")
+                    vr._watch = {"on": True, "since": 0.0, "pos": None}
+                    deck.toast("BACK ON YOUR ARM")
+                elif cfg["anchor"] == "world":
                     recenter()                         # the panel comes in front of you
                     deck.toast("PANEL IN FRONT OF YOU")
                 elif state.get("detached"):

@@ -80,8 +80,8 @@ off is up to its driver.
 
 PAGES
 PILOT, SHIP, WORK (MINE / SALVAGE / SCAN), FOOT, SOCIAL (34 emotes), INFO and MY (your own). They switch by themselves with your seat
-and job (pilot, crew, mining, salvage, scanning, on foot), like CIG's StarDeck. The headset key next to SET is
-RECENTER (hold it).
+and job (pilot, crew, mining, salvage, scanning, on foot), like CIG's StarDeck. RECENTER is the key with
+the headset next to the gear (hold it); the gear at the end of the row is SET.
 
 INFO PAGE
 Gauges and lights like StarDeck on a Stream Deck +: health, oxygen, breath, radiation, HIT / PROX / MISL,
@@ -107,8 +107,8 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
   STANDARD ...    StarDeck's own pages for that Stream Deck model
 
 PANEL ON YOUR ARM
-SET > PANEL ON (page 2) has one key per choice: LEFT ARM (left key), IN FRONT (middle) and RIGHT ARM (right
-key); the chosen one is lit. On an arm: raise that hand in front of you and turn it as if you look at a watch:
+SET > PANEL ON (page 2): the left key puts the panel on your LEFT ARM, the right key on your RIGHT ARM (the
+chosen one is lit); the middle shows where the panel is now: IN FRONT, LEFT ARM or RIGHT ARM. On an arm: raise that hand in front of you and turn it as if you look at a watch:
 the panel shows centred over the watch on your wrist (its lower edge at least arm_gap_cm = 5 cm above it, higher
 if needed so the hand stays below it), as far from your eyes as the hand. Once it shows it stays while you look
 its way or work on it, and hides when you lower the arm or look away, so it doesn't pop up when you reach for a
@@ -116,14 +116,15 @@ glass. The other hand presses it. On the arm the panel is smaller than in front 
 ARM PANEL: OPENS IN FRONT (arm_style = front) is the mobiGlas way instead: looking at the wrist opens the panel
 there and it stays, without moving, until you look away from it for 2 seconds; both hands press it.
 Close your other hand into a fist on the panel to grab it and take it off the arm: it follows your hand and
-stays where you open the hand. To put it back on the arm: carry it to the watch (the watch lights up and says
-ATTACH) and open your hand there, or tap the watch, or use RECENTER.
+stays where you open the hand, and PANEL ON then shows IN FRONT (the watch stays on that arm). To put it back on
+the arm: carry it to the watch (the watch lights up and says ATTACH) and open your hand there, or tap the watch,
+or press LEFT ARM / RIGHT ARM. A panel that is in front of you also goes onto the arm with the watch this way.
 
 THE WATCH (SET > ON THE WRIST)
 You always wear a HandDeck watch in your theme's colour: on the arm that carries the panel, or with PANEL ON =
 IN FRONT on your left wrist (on the right one if MAIN HAND is LEFT). It shows the time, and LINKED while the panel
-sits on the arm or DECK OUT while it is somewhere else. Tap the watch with your other hand's finger to bring the
-panel back: onto the arm, or in front of you. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
+sits on the arm or DECK OUT while it is somewhere else. Tap the watch with your other hand (a fingertip, or any
+finger or knuckle of it, on the watch face) to bring the panel back: onto the arm it came off, or in front of you. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
 glows less while the panel is away). BEAM: the light from the watch up to the panel's lower corners, OFF / 25 / 50 / 75 / 100 %.
 The watch needs finger tracking on that hand. If it shows on the palm side, set watch_flip = 1 in config.ini.
 
@@ -196,9 +197,9 @@ Close your hand into a fist on the panel (anywhere on it) and move your hand; op
 Or hold a fingertip on the dotted handle at the top of the panel for half a second: it grabs and follows your finger
 every way, also further away or closer.
 While the panel moves its whole edge glows and it says MOVING: HOLD STILL TO PIN IT. Hold your hand (or the
-controller) still and it counts down PINNING IT HERE 3, 2, 1 and stays there - whichever way you moved it. With a laser (a controller or the finger gun) shoot the handle: the panel
+controller) still and it counts down PINNING IT HERE 3, 2, 1 and stays there - whichever way you moved it. With a laser (a controller or the finger gun) shoot the top bar of the panel: the panel
 hangs on the beam and swings with it; push your hand forward to send it further away (even far), pull it back to
-bring it closer, and shoot again to pin it there. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
+bring it closer, and click (or shoot) again to pin it there. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands, from where it is now, in 2 cm steps;
 while you move the panel by hand they show its distance and height as it goes.
 

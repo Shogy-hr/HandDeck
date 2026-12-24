@@ -15,6 +15,9 @@ from PIL import Image, ImageDraw
 
 from . import panel
 
+TAP_M = 0.045        # a fingertip (or knuckle) this close to the watch face is a tap
+TAP_AWAY_M = 0.075   # and it has to move this far away before the next tap
+
 # watch colour per theme (bright enough to read on a dark face); other themes use the theme's own light colour
 WATCH_RGB = {"handdeck": (140, 220, 230), "crusader": (120, 170, 255), "pirate": (255, 110, 90),
              "navy": (146, 204, 255), "military": (166, 232, 112), "alien": (194, 156, 255), "argo": (255, 174, 64),
@@ -275,15 +278,19 @@ class Watch:
             self.cone["a"] = a
 
     # --- tapping the watch ----------------------------------------------------------------------------------
-    def tapped(self, tip):
-        """True once when a fingertip touches the watch face (it must move away again before the next tap)."""
-        if tip is None or self.frame is None:
-            self.tap_armed = True if tip is None else self.tap_armed
+    def tapped(self, tip, pts=None):
+        """True once when the other hand touches the watch face: its index fingertip, or any fingertip or knuckle
+        of it (pts, from finger tracking). It must move away again before the next tap. A generous zone, because
+        with the hands this close the tracking often loses the tapping finger for a moment."""
+        cands = [p for p in ([tip] + (list(pts) if pts is not None else [])) if p is not None]
+        if not cands or self.frame is None:
+            if not cands:
+                self.tap_armed = True
             return False
-        d = float(np.linalg.norm(tip - self.frame[0]))
-        if d > 0.06:
+        d = min(float(np.linalg.norm(p - self.frame[0])) for p in cands)
+        if d > TAP_AWAY_M:
             self.tap_armed = True
-        elif d < 0.03 and self.tap_armed:
+        elif d < TAP_M and self.tap_armed:
             self.tap_armed = False
             self.flash_t = time.time()
             return True

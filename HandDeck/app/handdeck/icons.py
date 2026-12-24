@@ -493,7 +493,7 @@ def _face(p):          # emotes
 DRAW.update({
     "goto_mine": _gem, "goto_salv": _beam, "goto_scan": _scan, "goto_social": _face, "emote": _face,
     "v_mining_use_consumable1": _flask(1), "v_mining_use_consumable2": _flask(2), "v_mining_use_consumable3": _flask(3),
-    "v_mining_use_permanent_modifier": _cog, "v_toggle_mining_laser_type": _bolt, "v_jettison_volatile_cargo": _jettison,
+    "v_mining_use_permanent_modifier": _cog, "ui_settings": _cog, "v_toggle_mining_laser_type": _bolt, "v_jettison_volatile_cargo": _jettison,
     "v_scanning_trigger_scan": _scan, "v_inc_scan_focus_level": _magnify("+"), "v_dec_scan_focus_level": _magnify("-"),
     "v_salvage_toggle_gimbal_mode": _gimbal, "v_salvage_reset_gimbal": _reset, "v_salvage_focus_fracture": _crack,
     "v_salvage_focus_disintegrate": _dust, "v_salvage_cycle_modifiers_left": _chevrons("L"),

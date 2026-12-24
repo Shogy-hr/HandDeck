@@ -142,13 +142,15 @@ class Layout:
         self.page = None                          # set by HandDeck: which page the hits are for
         self.tabs = {}
         x = PAD
-        names = model.PAGE_ORDER + ["SET", "RECENTER"]
-        rw = 62                                   # RECENTER: a small key with an icon at the end of the row
-        tw = (W - 2 * PAD - rw - (len(names) - 1) * GAP) // (len(names) - 1)
+        names = model.PAGE_ORDER + ["RECENTER", "SET"]
+        sw = 62                                   # SET: a small key with a gear at the end of the row
+        # RECENTER: a wider key with its icon and its name (an icon alone did not say what it does)
+        tw = (W - 2 * PAD - sw - GAP - (len(names) - 1) * GAP) // (len(names))
+        rw = 2 * tw + GAP
         # grab handle: the middle of the header (hold it, or pinch it, to move the panel)
         self.handle = (W // 2 - 130, PAD - 4, W // 2 + 130, PAD + HEAD_H - 6)
         for name in names:
-            w = rw if name == "RECENTER" else tw
+            w = sw if name == "SET" else (rw if name == "RECENTER" else tw)
             self.tabs[name] = (x, PAD + HEAD_H, x + w, PAD + HEAD_H + TAB_H)
             x += w + GAP
         # the 4 x 4 grid (HandDeck pages, and SET in either style)
@@ -183,6 +185,12 @@ class Layout:
             if x0 <= u <= x1 and y0 <= v <= y1:
                 return ("btn", i)
         return None
+
+    def hit_laser(self, u, v):
+        """As hit, but for a laser the whole header strip is the handle (the small handle was hard to hit)."""
+        if PAD - 4 <= v <= PAD + HEAD_H - 4 and 0 <= u <= self.W:
+            return ("move", None)
+        return self.hit(u, v)
 
     def box(self, target):
         kind, val = target
@@ -303,7 +311,13 @@ def _render(ui, frame, allowed, status):
         d.rounded_rectangle(box, radius=10, fill=fill, outline=GOLD if (on or hov) else EDGE, width=3 if hov else 2)
         ink_t = PRESS_INK if prs else GOLD if on else INK
         if name == "RECENTER":
-            ic = icons.get("hmd_recenter", 40, ink_t)
+            ic = icons.get("hmd_recenter", 30, ink_t)
+            cy = int((box[1] + box[3]) / 2)
+            img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 15), cy - 26))
+            lab = "RECENTER"
+            _center(d, (box[0], cy + 4, box[2], box[3] - 4), lab, font(_fit_size(d, lab, box[2] - box[0] - 10, 17)), ink_t)
+        elif name == "SET":
+            ic = icons.get("ui_settings", 40, ink_t)
             img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
         else:
             lab = model.tab_label(name)
@@ -850,8 +864,9 @@ def set_action(i, set_page):
         if n >= len(settings.SET_LIST) or settings.SET_LIST[n] is None:
             return None
         key = settings.SET_LIST[n][0]
-        if key in settings.DIRECT:                 # PANEL ON: one key per choice (left, middle, right)
-            return ("set", key, settings.DIRECT[key][col])
+        if key in settings.DIRECT:                 # PANEL ON: LEFT ARM | (where it is now) | RIGHT ARM
+            ch = settings.DIRECT[key][col]
+            return ("set", key, ch) if ch is not None else None
         if col in (1, 2):
             return None
         return ("dec" if col == 0 else "inc", key)
@@ -863,10 +878,14 @@ def set_action(i, set_page):
 
 
 def _render_direct(d, ui, row, key, label, val, left, mid, right):
-    """A setting with one key per choice (PANEL ON: LEFT ARM | IN FRONT | RIGHT ARM); the chosen one is lit."""
+    """PANEL ON: LEFT ARM and RIGHT ARM keys (the chosen one is lit); the middle only shows where the panel is now
+    (IN FRONT, LEFT ARM or RIGHT ARM), it is not a key."""
     choice = settings.DIRECT[key]
-    for b, ch, idx in ((left, choice[0], (row * 4,)), (mid, choice[1], (row * 4 + 1, row * 4 + 2)),
-                       (right, choice[3], (row * 4 + 3,))):
+    # the middle: where the panel is now, no key frame
+    d.rounded_rectangle(mid, radius=14, fill=MID, outline=EDGE, width=2)
+    _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
+    _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), settings.show(key, val), font(34), GOLD)
+    for b, ch, idx in ((left, choice[0], (row * 4,)), (right, choice[3], (row * 4 + 3,))):
         on = val == ch
         hov = ui.get("hover") in [("btn", i) for i in idx]
         prs = ui.get("pressed") in [("btn", i) for i in idx]
@@ -874,14 +893,10 @@ def _render_direct(d, ui, row, key, label, val, left, mid, right):
                             outline=GOLD if (hov or on) else EDGE, width=4 if (hov or on) else 2)
         txt = settings.show(key, ch)
         ink = PRESS_INK if prs else (GOLD if on else INK)
-        if b is mid:
-            _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
-            _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), txt, font(34), ink)
-        else:
-            w1, w2 = txt.split(" ", 1) if " " in txt else (txt, "")
-            cy = (b[1] + b[3]) // 2
-            _center(d, (b[0], cy - 34, b[2], cy + 2), w1, font(26), ink)
-            _center(d, (b[0], cy, b[2], cy + 34), w2, font(26), ink)
+        w1, w2 = txt.split(" ", 1) if " " in txt else (txt, "")
+        cy = (b[1] + b[3]) // 2
+        _center(d, (b[0], cy - 34, b[2], cy + 2), w1, font(26), ink)
+        _center(d, (b[0], cy, b[2], cy + 34), w2, font(26), ink)
 
 
 def _render_set(d, img, ui):

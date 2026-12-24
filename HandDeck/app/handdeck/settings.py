@@ -79,7 +79,7 @@ DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 # settings whose < > keys must be held (like EXIT SEAT), so a stray tap or laser click can't change them
 HOLD_KEYS = {"window", "autostart"}
 # settings chosen with one key per value on the SET page (left key, the two middle cells, right key)
-DIRECT = {"anchor": ("left", "world", "world", "right")}
+DIRECT = {"anchor": ("left", None, None, "right")}   # the middle only shows where the panel is
 
 
 def show(key, value):
