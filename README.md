@@ -57,9 +57,22 @@ CIG's StarDeck uses (in the game: Options › Comms, FOIP, VR & Head Tracking �
 Game Telemetry Actions = Yes). An action is sent **only when you press a button**; nothing happens by itself.
 Combat actions are not available through the interface.
 
+## Install
+
+Download `HandDeck-Setup-<version>.exe` from [Releases](https://github.com/Shogy-hr/HandDeck/releases) or
+[shogy-hr.com/handdeck](https://shogy-hr.com/handdeck). It installs for the current Windows user (no administrator
+rights), with Python and all packages inside, and has an uninstaller (Windows Settings › Apps). The setup is built
+from this repository by GitHub Actions ([setup.yml](.github/workflows/setup.yml), [installer/](installer)); the
+SHA-256 of each setup is published with it. Updates: SET › UPDATE in VR (tap twice) installs a new version.
+
+Code signing policy: see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+
 ## Data and privacy
 
-Telemetry stays on your PC. HandDeck sends nothing to the internet. It keeps a log, `HandDeck\HandDeck_log.txt`.
+Telemetry stays on your PC. The only internet use is the update check: at start and every 6 hours HandDeck
+downloads `https://shogy-hr.com/handdeck/version.json`; nothing is sent (the site sees the IP address and the
+HandDeck version). SET › UPDATES = OFF turns it off. Details: [installer/PRIVACY.txt](installer/PRIVACY.txt).
+HandDeck keeps a log, `HandDeck_log.txt`, in its folder.
 
 ## Hand tracking
 

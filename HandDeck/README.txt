@@ -19,9 +19,11 @@ Game Telemetry Actions = Yes. HandDeck reads the telemetry passphrase from your 
 config.ini). It never presses anything by itself: an action is sent only when you touch a button.
 Combat actions are not available through the interface; fly and fight with your HOTAS as usual.
 
-DATA
-Telemetry stays on your PC. HandDeck sends nothing to the internet (the first start downloads Python from
-python.org). It writes a log, HandDeck_log.txt, in this folder.
+DATA AND PRIVACY
+Telemetry stays on your PC. The only thing HandDeck does on the internet is the update check: at start and every
+6 hours it downloads one small file, shogy-hr.com/handdeck/version.json (the site sees your IP address and the
+HandDeck version, nothing else is sent). SET > UPDATES = OFF turns it off. It writes a log, HandDeck_log.txt, in
+this folder. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
 
 HAND TRACKING (bare hands)
 Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
@@ -36,8 +38,19 @@ The right hand is the main hand: when it is at the panel, only it presses (gold 
 presses when the right one is away from the panel (fainter blue dot). Change it in config.ini, [hands]
 primary_hand = right / left / both.
 
-START
-Start SteamVR, then double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
+INSTALL AND START
+Setup: run HandDeck-Setup.exe. It installs for your Windows user only (no administrator rights), with Python and
+everything else inside, so nothing is downloaded at the first start. Start menu: HandDeck, HandDeck demo (no game
+needed), Stop HandDeck, the HandDeck folder (settings and log) and Uninstall. Start SteamVR, then HandDeck: it runs
+without a window (if SteamVR isn't running yet, a message box says it is waiting for it).
+Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
+Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game).
+
+UPDATES (SET page 9)
+UPDATE shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message on the panel tells you once).
+Tap it twice: HandDeck downloads the new setup, checks it (SHA-256), installs it and starts again by itself.
+SteamVR and the game keep running. Nothing is ever installed without your taps. A HandDeck from the zip only says
+that a new version is out (get it at shogy-hr.com/handdeck). UPDATES = OFF: no checking at all.
 
 ONE WINDOW
 The HandDeck panel is the only window: press its buttons with your finger, or with the controller laser (or
@@ -156,11 +169,13 @@ fingertip. The finger gun's aim point and the calibration dots always show.
 RESTART / QUIT
 On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.
 SC-HANDDECK.bat first closes any older HandDeck that is still running (also one stuck in the background), and
-SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running.
+SC-HANDDECK-STOP.bat (or Stop HandDeck in the Start menu) closes every HandDeck; SteamVR and the game keep running.
+Only one HandDeck runs at a time: starting one closes the other (also between the setup and the zip version).
 
 SETTINGS IN VR
 SET tab on the panel: theme, layout (HandDeck or Stream Deck), Stream Deck pages, opacity, size, tilt, height,
-distance, reset position, hold time (0.3 to 3 s), finger dot, main hand, click sound, lock position, start with SteamVR.
+distance, reset position, hold time (0.3 to 3 s), finger dot, main hand, click sound, lock position, start with SteamVR,
+updates.
 The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer), with SHOW/HIDE PANEL and
 RECENTER PANEL and RESET POSITION (back to the start place). Every change is saved in config.ini straight away.
 
