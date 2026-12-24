@@ -171,7 +171,8 @@ every way, also further away or closer.
 While the panel moves its whole edge glows and it says MOVING: HOLD STILL TO PIN IT. Hold your hand (or the
 controller) still and it counts down PINNING IT HERE 3, 2, 1 and stays there - whichever way you moved it. With the laser it works like dragging with a mouse: press the trigger
 on the handle, move the controller, let go to put it down. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
-the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands.
+the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands, from where it is now, in 2 cm steps;
+while you move the panel by hand they show its distance and height as it goes.
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is

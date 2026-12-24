@@ -633,6 +633,22 @@ class VR:
         fwd = to / n if n > 0.05 else hf[1]
         self._set_panel(pos, np.cross(fwd, np.array([0.0, 1.0, 0.0])))
 
+    def nudge_panel(self, d_forward=0.0, d_down=0.0):
+        """Moves the panel from where it is now: further away from you (or closer) and down (or up)."""
+        if self.dash_mode or self.panel_m is None:
+            return False
+        hf = self._head_frame()
+        if hf is None:
+            return False
+        head, fwd, right, up = hf
+        pos = self.panel_m[:, 3].copy()
+        away = pos - head
+        away[1] = 0.0
+        n = float(np.linalg.norm(away))
+        away = away / n if n > 0.05 else fwd
+        self.move_panel(pos + away * d_forward - up * d_down)
+        return True
+
     def panel_offsets(self):
         """Where the panel is now, as (forward_m, right_m, down_m) from the head: saved, so it comes back there."""
         hf = self._head_frame()

@@ -27,8 +27,8 @@ ITEMS = [
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
     ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
     ("tilt_deg", "panel", "tilt_deg", "TILT", "num", (0, 80, 5)),
-    ("down_m", "panel", "down_m", "HEIGHT", "num", (-0.30, 0.70, -0.05)),     # + raises the panel
-    ("forward_m", "panel", "forward_m", "DISTANCE", "num", (0.25, 0.80, 0.05)),
+    ("down_m", "panel", "down_m", "HEIGHT", "num", (-0.50, 0.80, -0.02)),     # + raises the panel
+    ("forward_m", "panel", "forward_m", "DISTANCE", "num", (0.15, 1.20, 0.02)),
     ("reset_pos", None, None, "RESET POSITION", "action", None),
     ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),

@@ -897,7 +897,10 @@ def main():
         elif key == "tilt_deg":
             vr.retilt()
         elif key in ("down_m", "forward_m"):
-            vr.place_panel()
+            # DISTANCE / HEIGHT move the panel from where it is now (also after you moved it by hand)
+            moved = vr.nudge_panel(val - old if key == "forward_m" else 0.0, val - old if key == "down_m" else 0.0)
+            if not moved:
+                vr.place_panel()
         elif key == "arm_style":
             vr._watch = {"on": False, "since": 0.0, "pos": None}
         elif key == "anchor":
@@ -1263,6 +1266,9 @@ def main():
             deck.reset_hands()
             deck.ui["moving"] = mover.update(vr, tips)
             mm = mover.msg if deck.ui["moving"] else None
+            off = vr.panel_offsets() if deck.ui["moving"] else None
+            if off:                                  # DISTANCE and HEIGHT follow the panel while you move it
+                deck.ui["values"]["forward_m"], deck.ui["values"]["down_m"] = round(off[0], 2), round(off[2], 2)
             deck.ui["move_msg"], deck.ui["move_frac"] = (mm[0], mm[1]) if mm else (None, 0.0)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
             if not deck.ui["moving"]:
