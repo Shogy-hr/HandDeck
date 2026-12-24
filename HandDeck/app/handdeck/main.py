@@ -1033,7 +1033,7 @@ def main():
             log("finger calibration started (%s hand)" % side)
             return
         if key == "update":
-            if upd.state == "available" and upd.installed():
+            if upd.state == "available" and upd.can_install():
                 if state.get("confirm") == key and time.time() - state.get("confirm_t", 0) < 3:
                     state["confirm"] = None
                     upd.install(lambda: state.update(leave="update"))
@@ -1441,7 +1441,7 @@ def main():
             upd.news = False
             deck.toast("NEW HANDDECK %s: SET > CHECK FOR UPDATES" % upd.info["version"], 5)
             tray.notify("HandDeck %s is out. Install it in VR (SET > CHECK FOR UPDATES) or right-click this icon."
-                        % upd.info["version"] if upd.installed() else
+                        % upd.info["version"] if upd.can_install() else
                         "HandDeck %s is out: shogy-hr.com/handdeck" % upd.info["version"])
         if now - state.get("flag_check", 0) > 1:
             state["flag_check"] = now

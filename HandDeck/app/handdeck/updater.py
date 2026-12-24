@@ -50,6 +50,11 @@ class Updater:
         """Made by the setup (it leaves its uninstaller here): can update itself."""
         return os.path.exists(os.path.join(self.home, "unins000.exe"))
 
+    def can_install(self):
+        """This copy can install the new version itself: made by the setup, and the version file names a setup."""
+        i = self.info or {}
+        return self.installed() and bool(i.get("url")) and bool(i.get("sha256"))
+
     def text(self):
         """What SET > CHECK FOR UPDATES shows."""
         if not self.on:
@@ -61,7 +66,7 @@ class Updater:
             return "UP TO DATE %s" % self.version
         if s == "available":
             v = self.info["version"]
-            return ("INSTALL %s" % v) if self.installed() else ("NEW: %s" % v)
+            return ("INSTALL %s" % v) if self.can_install() else ("NEW: %s ON THE SITE" % v)
         if s == "downloading":
             return "DOWNLOADING %d %%" % round(self.frac * 100)
         if s == "starting":
@@ -108,7 +113,7 @@ class Updater:
     # --- installing ----------------------------------------------------------------------------
     def install(self, on_started):
         """Downloads, checks and starts the new setup; on_started() then closes this HandDeck."""
-        if self.state != "available" or not self.installed():
+        if self.state != "available" or not self.can_install():
             return False
         self.state, self.frac = "downloading", 0.0
         threading.Thread(target=self._install, args=(on_started,), name="update", daemon=True).start()

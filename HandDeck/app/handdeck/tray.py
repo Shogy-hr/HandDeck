@@ -94,7 +94,7 @@ class Tray:
     def _update_text(self):
         u = self.upd
         if u.state == "available":
-            return ("Install HandDeck %s" % u.info["version"]) if u.installed() else \
+            return ("Install HandDeck %s" % u.info["version"]) if u.can_install() else \
                    ("HandDeck %s is out (shogy-hr.com/handdeck)" % u.info["version"])
         if u.state == "checking":
             return "Checking for updates ..."
@@ -105,7 +105,7 @@ class Tray:
     def _update_action(self):
         u = self.upd
         if u.state == "available":
-            if u.installed():
+            if u.can_install():
                 self.log("update to %s chosen from the tray icon" % u.info["version"])
                 self.notify("Downloading HandDeck %s ..." % u.info["version"])
                 u.install(self.leave_for_update)
@@ -128,7 +128,7 @@ class Tray:
             if u.state == "available":
                 u.news = False        # said here, not again on the panel
                 self.notify("HandDeck %s is out. Right-click the icon > Install HandDeck %s"
-                            % (u.info["version"], u.info["version"]) if u.installed() else
+                            % (u.info["version"], u.info["version"]) if u.can_install() else
                             "HandDeck %s is out: shogy-hr.com/handdeck" % u.info["version"])
                 break
             if u.state == "failed":
