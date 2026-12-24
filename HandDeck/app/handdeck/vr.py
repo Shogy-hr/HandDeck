@@ -1299,7 +1299,8 @@ class VR:
             return None
         st = [self._straight(b, f) for f in (6, 11, 16, 21)]
         f = self._fist.setdefault(side, False)
-        if not f and max(st) < 0.7:
+        # closed: three of the four fingers well bent and none straight (tracking often loses the little finger)
+        if not f and sorted(st)[2] < 0.7 and max(st) < 0.85:
             f = True
         elif f and sum(1 for s in st if s > 0.85) >= 2:
             f = False
