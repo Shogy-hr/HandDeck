@@ -450,7 +450,7 @@ class VR:
         fingers, back of the hand, thumb side), all in the room, from the finger tracking bones; None without them."""
         now = now or time.time()
         hb = self.hand_bones.get(side)
-        if not hb or now - hb[2] > 0.3:
+        if not hb or now - hb[2] > 1.0:          # a short tracking drop: keep the watch on the hand (up to 1 s)
             return None
         dm = self.device_m(hb[0])
         if dm is None:
@@ -606,6 +606,13 @@ class VR:
         self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
         if self.shown:
             self.ov.showOverlay(self.panel)
+
+    def restore_panel(self, m):
+        """Puts the panel back exactly where it was (an accidental grab undone)."""
+        if self.dash_mode or m is None:
+            return
+        self.panel_m = m.copy()
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self.panel_m))
 
     def place_panel(self):
         """Puts the panel in front of and below the head, facing the player."""
@@ -820,6 +827,8 @@ class VR:
                 if now - last < 0.35:
                     continue
                 out.append(("down", ev.data.mouse.x, h - ev.data.mouse.y))
+                if ev.trackedDeviceIndex != openvr.k_unTrackedDeviceIndexInvalid:
+                    self.last_click = (ev.trackedDeviceIndex, now)     # which controller clicked
             elif ev.eventType == openvr.VREvent_MouseButtonUp:
                 out.append(("up", ev.data.mouse.x, h - ev.data.mouse.y))
             elif ev.eventType == openvr.VREvent_MouseLeave:
@@ -1473,6 +1482,9 @@ class VR:
         """The controller whose laser points at target (the one being used), or None."""
         if self.panel_m is None:
             return None
+        lc = getattr(self, "last_click", None)
+        if lc and time.time() - lc[1] < 2.0 and self.device_m(lc[0]) is not None:
+            return lc[0]                       # the controller that just clicked (not a tracked hand beside it)
         from .panel import LAYOUT
         b = LAYOUT.box(target)
         aim = self.panel_point((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)

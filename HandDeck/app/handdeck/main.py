@@ -561,6 +561,7 @@ class Mover:
         self.detached = lambda: False
         self.msg = None               # (text, 0..1 pinning) shown across the panel while it moves
         self.gun_ray = lambda side: None
+        self.on_cancel = None
         self.on_snap = None
         self._closed = {}
         self._closed_at = {}
@@ -602,6 +603,7 @@ class Mover:
         if self.on_start:
             self.on_start()
         self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
+                   "start_m": vr.panel_m.copy(), "was_detached": self.detached(),
                    "lost": None, "dev": dev, "t0": now, "seen_down": False}
         self.msg = ("MOVING: HOLD STILL TO PIN IT", 0.0)
         if mode == "ray":
@@ -667,6 +669,14 @@ class Mover:
                 if m.get("near") and self.on_snap:      # opened next to the watch: back onto the arm
                     self.on = None
                     self.on_snap()
+                    return False
+                if now - m["t0"] < 0.4:                 # closed and opened at once: an accident, undo it
+                    self.on = None
+                    self.msg = None
+                    vr.restore_panel(m["start_m"])
+                    log("fist opened at once: panel left where it was (%s hand)" % m["side"])
+                    if self.on_cancel:
+                        self.on_cancel(m["was_detached"])
                     return False
                 return self.drop(vr)
             pt = fs[1] if fs is not None else None
@@ -1016,6 +1026,11 @@ def main():
         addon = None
     addon_box = [addon]
     mover.detached = lambda: bool(state.get("detached"))
+
+    def _cancel(was_detached):
+        state["detached"] = was_detached           # an accidental grab of the arm panel leaves it on the arm
+        state["cancelled"] = True
+    mover.on_cancel = _cancel
     mover.gun_ray = lambda side: (state.get("gun_rays") or {}).get(side)
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
@@ -1342,7 +1357,7 @@ def main():
                 deck.ui["values"]["forward_m"], deck.ui["values"]["down_m"] = round(off[0], 2), round(off[2], 2)
             deck.ui["move_msg"], deck.ui["move_frac"] = (mm[0], mm[1]) if mm else (None, 0.0)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
-            if not deck.ui["moving"]:
+            if not deck.ui["moving"] and not state.pop("cancelled", False):
                 deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PINNED HERE")
             nearest = None
         elif deck.ui["moving"]:                  # put down from elsewhere (a laser click)
