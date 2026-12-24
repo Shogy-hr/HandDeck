@@ -49,7 +49,7 @@ def log(msg):
         pass
 
 
-VERSION = "0.9.5"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.6"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
