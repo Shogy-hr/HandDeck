@@ -359,25 +359,40 @@ def _():
     return ok, "SET page %d: %s" % (pg + 1, ", ".join(a[2] if a else "(shows)" for a in acts))
 
 
-@test("40", "taking the panel off the arm: put down = IN FRONT (on_drop); an accidental grab is not a drop")
+@test("40", "taking the panel off the arm: IN FRONT from the grab on (on_start); an accidental grab is undone")
 def _():
     mv, vr, cfg = new_mover("left", detached=False)
-    drops = []
-    mv.on_drop = lambda: drops.append(CLOCK.t)
-    cancels = []
-    mv.on_cancel = lambda was: cancels.append(was)
-    # an accidental fist (closed and opened at once): undone, no drop
+    ev = []
+    mv.on_start = lambda: ev.append(("start", vr.moves))
+    mv.on_drop = lambda: ev.append(("drop", vr.moves))
+    mv.on_cancel = lambda was: ev.append(("undo", vr.moves))
+    # an accidental fist (closed and opened at once): started, then undone, no drop
     vr.set_hand("right", hand_at(ON_PANEL), OPEN)
     run(mv, vr, 0.3)
     run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
     run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
-    accident_ok = not drops and len(cancels) == 1
-    # a real move: closed, moved 20 cm, opened: one drop
+    accident = [e[0] for e in ev]
+    ev.clear()
+    # a real move: closed, moved 20 cm, opened: switched before the panel moved, one drop
     run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
     run(mv, vr, 0.6, lambda t: vr.set_hand("right", hand_at((0.2, 1.2, -0.43)), FIST))
     run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at((0.2, 1.2, -0.43)), OPEN))
-    return accident_ok and len(drops) == 1 and mv.on is None, "accident: %d drops, %d undo; real move: %d drop" % (
-        0 if accident_ok else len(drops), len(cancels), len(drops))
+    real = [e[0] for e in ev]
+    first_move = ev[0][1] if ev else -1
+    ok = accident == ["start", "undo"] and real == ["start", "drop"] and mv.on is None
+    ok = ok and ev[1][1] > first_move          # it switched before the panel moved
+    return ok, "accident: %s; real move: %s" % (" > ".join(accident), " > ".join(real))
+
+
+@test("40b", "ARM PANEL only shows (ON HAND on an arm, OPENS IN FRONT in front): no keys on its row")
+def _():
+    from handdeck import panel
+    n = [i for i, x in enumerate(settings.SET_LIST) if x and x[0] == "arm_style"][0]
+    pg, row = divmod(n, panel.SET_ROWS)
+    acts = [panel.set_action(row * 4 + c, pg) for c in range(4)]
+    on_arm = settings.show("arm_style", panel.info_value("arm_style", {"anchor": "left"}))
+    front = settings.show("arm_style", panel.info_value("arm_style", {"anchor": "world"}))
+    return acts == [None] * 4 and on_arm == "ON HAND" and front == "OPENS IN FRONT", "%s / %s, keys %s" % (on_arm, front, acts)
 
 
 @test("41", "watch tap: a fingertip or knuckle within 4.5 cm taps once; 8 cm away re-arms; far does nothing")

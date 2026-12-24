@@ -864,6 +864,8 @@ def set_action(i, set_page):
         if n >= len(settings.SET_LIST) or settings.SET_LIST[n] is None:
             return None
         key = settings.SET_LIST[n][0]
+        if settings.SET_LIST[n][4] == "info":     # ARM PANEL: shows what PANEL ON means, nothing to press
+            return None
         if key in settings.DIRECT:                 # PANEL ON: LEFT ARM | (where it is now) | RIGHT ARM
             ch = settings.DIRECT[key][col]
             return ("set", key, ch) if ch is not None else None
@@ -875,6 +877,13 @@ def set_action(i, set_page):
     if col == 3:
         return ("page", 1)
     return None
+
+
+def info_value(key, vals):
+    """What a shows-only row shows: ARM PANEL follows PANEL ON (in front: opens in front; on an arm: on hand)."""
+    if key == "arm_style":
+        return "front" if vals.get("anchor", "world") == "world" else "wrist"
+    return vals.get(key)
 
 
 def _render_direct(d, ui, row, key, label, val, left, mid, right):
@@ -915,6 +924,13 @@ def _render_set(d, img, ui):
             key, _sec, _ik, label, kind, _spec = settings.SET_LIST[n]
             if key in settings.DIRECT:
                 _render_direct(d, ui, row, key, label, vals.get(key), left, mid, right)
+                continue
+            if kind == "info":                   # ARM PANEL: only shows (IN FRONT: opens in front, on an arm: on hand)
+                for b in (left, right):
+                    d.rounded_rectangle(b, radius=14, outline=EMPTY, width=1)
+                d.rounded_rectangle(mid, radius=14, fill=MID, outline=EDGE, width=2)
+                _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
+                _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), settings.show(key, info_value(key, vals)), font(34), GOLD)
                 continue
             d.rounded_rectangle(mid, radius=14, fill=MID, outline=EDGE, width=2)
             _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
@@ -959,7 +975,10 @@ class DashLayout:
         for it in settings.ITEMS:
             if it[0] == "reset_pos":
                 continue          # it has its own button at the top
-            self.rows.append((it[0], y, (720, y + 4, 830, y + 52), (860, y + 4, 970, y + 52)))
+            if it[4] == "info":    # shows only
+                self.rows.append((it[0], y, (0, 0, -1, -1), (0, 0, -1, -1)))
+            else:
+                self.rows.append((it[0], y, (720, y + 4, 830, y + 52), (860, y + 4, 970, y + 52)))
             y += 60
 
     def hit(self, x, y):
@@ -998,6 +1017,9 @@ def render_dash(values, shown, status, hover=None):
         d.line((40, y - 4, DW - 40, y - 4), fill=EMPTY, width=1)
         d.text((40, y + 14), it[3], font=font(26), fill=INK)
         v = values.get(key)
+        if it[4] == "info":
+            _center(d, (400, y, 710, y + 56), settings.show(key, info_value(key, values)), font(26), GOLD)
+            continue
         if it[4] != "action":
             _center(d, (400, y, 710, y + 56), settings.show(key, v) if v is not None else "--", font(26), GOLD)
         if it[4] == "action":            # one button: tap it (twice for restart / quit)

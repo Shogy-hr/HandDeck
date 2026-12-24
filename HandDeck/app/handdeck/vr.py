@@ -1443,9 +1443,9 @@ class VR:
             w = self.cfg["width_m"] * 0.6 * wide ** 0.33
         else:
             w = self.cfg["width_m"] * wide
-        ea = getattr(self, "_wease", None)              # arm size <-> in-front size: over a third of a second
+        ea = getattr(self, "_wease", None)              # arm size <-> in-front size: quick (0.3 s), not a jump
         if ea:
-            k = (time.time() - ea[0]) / 0.35
+            k = (time.time() - ea[0]) / 0.3
             if k >= 1:
                 self._wease = None
             else:

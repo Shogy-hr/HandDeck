@@ -113,16 +113,17 @@ the panel shows centred over the watch on your wrist (its lower edge at least ar
 if needed so the hand stays below it), as far from your eyes as the hand. Once it shows it stays while you look
 its way or work on it, and hides when you lower the arm or look away, so it doesn't pop up when you reach for a
 glass. The other hand presses it. On the arm the panel is smaller than in front of you (SIZE still changes it).
-ARM PANEL: OPENS IN FRONT (arm_style = front) is the mobiGlas way instead: looking at the wrist opens the panel
-there and it stays, without moving, until you look away from it for 2 seconds; both hands press it.
-Close your other hand into a fist on the panel to grab it and take it off the arm: it follows your hand and
-stays where you open the hand, and PANEL ON then shows IN FRONT (the watch stays on that arm). To put it back on
+ARM PANEL below it only shows what PANEL ON means: ON HAND (the hologram on your wrist) or OPENS IN FRONT.
+Close your other hand into a fist on the panel to grab it and take it off the arm: from that moment it is IN FRONT
+(PANEL ON shows it, and the panel quickly grows to its in-front size); it follows your hand and stays where you
+open the hand. The watch stays on that arm. To put it back on
 the arm: carry it to the watch (the watch lights up and says ATTACH) and open your hand there, or tap the watch,
 or press LEFT ARM / RIGHT ARM. A panel that is in front of you also goes onto the arm with the watch this way.
 
 THE WATCH (SET > ON THE WRIST)
 You always wear a HandDeck watch in your theme's colour: on the arm that carries the panel, or with PANEL ON =
-IN FRONT on your left wrist (on the right one if MAIN HAND is LEFT). It shows the time, and LINKED while the panel
+IN FRONT on the arm the panel came off, else on your left wrist (on the right one if MAIN HAND is LEFT); with
+ON THE WRIST: BAND it is the band instead. It shows the time, and LINKED while the panel
 sits on the arm or DECK OUT while it is somewhere else. Tap the watch with your other hand (a fingertip, or any
 finger or knuckle of it, on the watch face) to bring the panel back: onto the arm it came off, or in front of you. ON THE WRIST: BAND swaps the watch for a slim glowing band (no text; it
 glows less while the panel is away). BEAM: the light from the watch up to the panel's lower corners, OFF / 25 / 50 / 75 / 100 %.

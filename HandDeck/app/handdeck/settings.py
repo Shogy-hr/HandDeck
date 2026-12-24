@@ -21,7 +21,7 @@ ITEMS = [
     ("layout", "panel", "layout", "LAYOUT", "choice", ("handdeck", "streamdeck")),
     ("sd_source", "streamdeck", "source", "STREAM DECK", "choice", SD_SOURCES),
     ("anchor", "panel", "anchor", "PANEL ON", "choice", ("world", "left", "right")),
-    ("arm_style", "panel", "arm_style", "ARM PANEL", "choice", ("front", "wrist")),
+    ("arm_style", None, None, "ARM PANEL", "info", None),   # shows only: follows PANEL ON (no keys)
     ("wrist_look", "panel", "wrist", "ON THE WRIST", "choice", ("watch", "band")),
     ("beam", "panel", "beam", "BEAM", "num", (0.0, 1.0, 0.25)),
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
@@ -117,7 +117,7 @@ def show(key, value):
     if key == "beam":
         return "OFF" if value <= 0 else "%d %%" % round(value * 100)
     if key == "arm_style":
-        return "OPENS IN FRONT" if value == "front" else "ON THE WRIST"
+        return "OPENS IN FRONT" if value == "front" else "ON HAND"
     if key == "theme":
         return THEME_LABEL.get(value, str(value).upper())
     if key == "layout":

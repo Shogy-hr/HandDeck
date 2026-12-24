@@ -68,9 +68,6 @@ wrist = watch
 beam = 0.5
 ; 1 = the watch shows on the palm side instead of the back of the hand (turn it on if it does)
 watch_flip = 0
-; left / right arm: wrist = it shows above the wrist while you hold the arm up and look at it, and hides when you
-; lower it; front = looking at the wrist opens it in front of you and it stays until you look away
-arm_style = wrist
 ; where the panel appears, from your head when HandDeck starts or when you hold RECENTER
 forward_m = 0.42
 right_m = 0.0
@@ -257,7 +254,7 @@ def load_cfg():
         "thumb_arm_m": float(g("hands", "thumb_up_cm") or 5) / 100.0,
         "thumb_fire_m": float(g("hands", "thumb_down_cm") or 3.5) / 100.0,
         "thumb_release_m": float(g("hands", "thumb_release_cm") or 4) / 100.0,
-        "arm_style": "front" if g("panel", "arm_style").lower() == "front" else "wrist",
+        "arm_style": "wrist",     # on an arm the panel is a hologram on the hand (ARM PANEL only shows it now)
         "two_finger_laser": g("hands", "two_finger_laser") not in ("0", "no", "false"),
         "locked": g("panel", "locked") in ("1", "yes", "true"),
         "window": "steamvr" if g("panel", "window").lower() == "steamvr" else "handdeck",
@@ -1053,6 +1050,8 @@ def main():
 
     def on_setting(key, direction):
         """A setting changed in VR: use it now and write it to config.ini."""
+        if settings.BY_KEY.get(key, (0, 0, 0, 0, ""))[4] == "info":
+            return                                 # shows only (ARM PANEL)
         if key == "reset_pos":
             reset_position()
             return
@@ -1164,10 +1163,15 @@ def main():
     mover.on_moved = lambda: deck.ui["values"].update({k: cfg[k] for k in ("down_m", "forward_m")})
 
     def _detach():
-        if cfg["anchor"] != "world" and not state.get("detached"):
-            state["detached"] = True
+        """Taking the panel off the arm: from that moment it is IN FRONT (PANEL ON shows it, the size eases to the
+        in-front size); the watch stays on that arm, and a tap on it or the magnet puts the panel back."""
+        if cfg["anchor"] in ("left", "right"):
+            arm = cfg["anchor"]
+            state["taken_from"] = state["back_arm"] = arm
+            state["detached"] = False
             deck.ui["attached"] = False
-            log("panel taken off the %s arm (put down, it is IN FRONT; the watch puts it back)" % cfg["anchor"])
+            set_anchor("world", "taken off the %s arm" % arm)
+            deck.toast("PANEL ON: IN FRONT")
     mover.on_start = _detach
     from handdeck import watch as watchmod
     wwatch = watchmod.Watch(vr, cfg, log)
@@ -1184,6 +1188,7 @@ def main():
         state["snapped"] = True
         state["snap_t"] = time.time()
         state["detached"] = False
+        state.pop("taken_from", None)
         if cfg["anchor"] == "world":
             arm = watch_side()
             state.pop("back_arm", None)
@@ -1195,13 +1200,7 @@ def main():
     mover.snap, mover.on_snap = _snap_test, _snapped
 
     def _dropped():
-        """Put down after taking it off the arm: the panel is now IN FRONT (PANEL ON shows it); the watch stays on
-        that arm, and a tap on it (or the magnet) puts the panel back."""
-        if state.get("detached") and cfg["anchor"] in ("left", "right"):
-            state["back_arm"] = cfg["anchor"]
-            state["detached"] = False
-            set_anchor("world", "taken off the arm")
-            deck.toast("PANEL ON: IN FRONT")
+        state.pop("taken_from", None)             # put down for real: no undo back onto the arm any more
     mover.on_drop = _dropped
     mover.toast = deck.toast
     # a private add-on of your own, if the HandDeck folder has local/addon.py (not part of HandDeck, never shipped)
@@ -1230,6 +1229,10 @@ def main():
     def _cancel(was_detached):
         state["detached"] = was_detached           # an accidental grab of the arm panel leaves it on the arm
         state["cancelled"] = True
+        arm = state.pop("taken_from", None)
+        if arm:
+            state.pop("back_arm", None)
+            set_anchor(arm, "accidental grab undone")
     mover.on_cancel = _cancel
     mover.gun_ray = lambda side: (state.get("gun_rays") or {}).get(side)
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
