@@ -49,7 +49,7 @@ def log(msg):
         pass
 
 
-VERSION = "0.9.0"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.2"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -739,6 +739,47 @@ class Mover:
         return False
 
 
+def end_our_python(pydir):
+    """Ends the Python programs started from this HandDeck's own py folder (not this one, nothing else)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        pids = (wintypes.DWORD * 4096)()
+        got = wintypes.DWORD()
+        if not ctypes.windll.psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
+            return
+        want = os.path.normcase(os.path.abspath(pydir)) + os.sep
+        for pid in pids[: got.value // ctypes.sizeof(wintypes.DWORD)]:
+            if pid in (0, os.getpid()):
+                continue
+            h = k32.OpenProcess(0x1000 | 0x0001, False, pid)      # QUERY_LIMITED_INFORMATION | TERMINATE
+            if not h:
+                continue
+            try:
+                buf = ctypes.create_unicode_buffer(1024)
+                n = wintypes.DWORD(1024)
+                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) and \
+                        os.path.normcase(buf.value).startswith(want):
+                    k32.TerminateProcess(h, 0)
+                    log("ended HandDeck process %d (it did not close by itself)" % pid)
+            finally:
+                k32.CloseHandle(h)
+    except Exception as e:
+        log("could not end HandDeck processes (%r)" % e)
+
+
+def stop_requested(started):
+    """STOP HANDDECK (tray icon of another copy, Start menu, uninstaller) asked every HandDeck to close."""
+    try:
+        if os.path.getmtime(TAKEOVER) > started:
+            with open(TAKEOVER) as f:
+                return f.read().startswith("stop ")
+    except OSError:
+        pass
+    return False
+
+
 def _msgbox(text):
     try:
         import ctypes
@@ -755,6 +796,8 @@ def main():
     ap.add_argument("--restarted", action="store_true", help="started by RESTART HANDDECK: wait for the old copy to close")
     ap.add_argument("--updated", action="store_true", help="started by the setup after an update")
     ap.add_argument("--stop", action="store_true", help="close every running HandDeck (SteamVR and the game keep running)")
+    ap.add_argument("--force", action="store_true", help="with --stop (the uninstaller): end a HandDeck of this folder "
+                    "that did not close by itself")
     args = ap.parse_args()
     if args.stop:
         with open(TAKEOVER, "w") as f:
@@ -766,6 +809,9 @@ def main():
                     break
             except OSError:
                 break
+        else:
+            if args.force:
+                end_our_python(os.path.join(HOME, "py"))
         return
     if args.updated:
         args.restarted = True
@@ -912,7 +958,17 @@ def main():
                     "HandDeck is running and waits for SteamVR.\n\nStart SteamVR and put on your headset: the panel "
                     "appears in front of you, a little below your view.\n\nHandDeck's icon is next to the clock: "
                     "right-click it to restart or stop HandDeck, check for updates or open its folder.",), daemon=True).start()
-            time.sleep(5)
+            for _ in range(10):           # wait 5 s, but close at once if asked to (Stop HandDeck, uninstall)
+                if stop_requested(started):
+                    log("closed by STOP HANDDECK (was waiting for SteamVR)")
+                    try:
+                        with open(TAKEOVER, "w") as f:
+                            f.write("stopped")
+                    except OSError:
+                        pass
+                    tray.close()
+                    os._exit(0)
+                time.sleep(0.5)
     from handdeck.obs import OBS
     obs = OBS(log)
     vr.make_rec(panel.rec_thumb(False))

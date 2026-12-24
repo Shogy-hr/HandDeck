@@ -41,6 +41,10 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=force
 RestartApplications=no
 
+[Messages]
+UninstalledAll=HandDeck has been removed.%n%nOnly its log (HandDeck_log.txt) is left in the HandDeck folder, on purpose. Nothing was sent anywhere. If something went wrong, you can attach the log to a bug report at shogy-hr.com/handdeck/feedback. Otherwise just delete the folder.
+UninstalledMost=HandDeck has been removed, but some files were still in use and could not be deleted.%n%nThe log (HandDeck_log.txt) is left in the HandDeck folder, on purpose. Nothing was sent anywhere. If something went wrong, you can attach the log to a bug report at shogy-hr.com/handdeck/feedback. You can delete the folder by hand.
+
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut ""SC HandDeck"""; GroupDescription: "Shortcuts:"
 
@@ -73,11 +77,20 @@ Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --
 Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Flags: nowait; Check: SilentFirst
 
 [UninstallRun]
-Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopHandDeck"
+; close HandDeck first (also one still waiting for SteamVR); if it doesn't close, end it, so nothing stays locked
+Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop --force"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopHandDeck"
 
 [UninstallDelete]
+; everything HandDeck made is removed; only HandDeck_log.txt stays (for a bug report, see the note added to it),
+; and files the player put here (layout.json, deck.json from the editor)
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\py"
+Type: files; Name: "{app}\config.ini"
+Type: files; Name: "{app}\hand_offsets.json"
+Type: files; Name: "{app}\finger_calibration.json"
+Type: files; Name: "{app}\HandDeck_update_log.txt"
+Type: files; Name: "{app}\update_url.txt"
+Type: filesandordirs; Name: "{localappdata}\ShoGy-HandDeck"
 
 [Code]
 var
@@ -97,4 +110,24 @@ end;
 function SilentFirst(): Boolean;
 begin
   Result := WizardSilent and not WasInstalled;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  LogPath, Note: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    LogPath := ExpandConstant('{app}\HandDeck_log.txt');
+    if FileExists(LogPath) then
+    begin
+      Note := #13#10 + '==== HandDeck was uninstalled (' + GetDateTimeString('yyyy-mm-dd hh:nn', '-', ':') + ') ====' + #13#10 +
+        'Everything else of HandDeck has been removed. This log was kept on purpose.' + #13#10 +
+        'HandDeck never sends this log or anything else by itself.' + #13#10 +
+        'If you uninstalled because something went wrong, you can attach this file to a bug report:' + #13#10 +
+        '  https://shogy-hr.com/handdeck/feedback  (or https://github.com/Shogy-hr/HandDeck/issues)' + #13#10 +
+        'Otherwise you can simply delete this file and its folder.' + #13#10;
+      SaveStringToFile(LogPath, Note, True);
+    end;
+  end;
 end;
