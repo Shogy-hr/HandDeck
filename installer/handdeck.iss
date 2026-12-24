@@ -64,7 +64,9 @@ Name: "{autodesktop}\SC HandDeck"; Filename: "{app}\py\pythonw.exe"; Parameters:
 ; normal install: a "Start HandDeck" tick on the last page
 Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Description: "Start HandDeck"; Flags: nowait postinstall skipifsilent
 ; update from inside HandDeck (silent): start the new HandDeck straight away
-Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --updated"; WorkingDir: "{app}"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --updated"; WorkingDir: "{app}"; Flags: nowait; Check: SilentUpdate
+; first install without questions (/SILENT): start it too
+Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Flags: nowait; Check: SilentFirst
 
 [UninstallRun]
 Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopHandDeck"
@@ -72,3 +74,23 @@ Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\py"
+
+[Code]
+var
+  WasInstalled: Boolean;
+
+function InitializeSetup(): Boolean;
+begin
+  WasInstalled := RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D3F2A61-5B7C-4E2A-9C1D-6F0B3E7A4C25}_is1', 'UninstallString');
+  Result := True;
+end;
+
+function SilentUpdate(): Boolean;
+begin
+  Result := WizardSilent and WasInstalled;
+end;
+
+function SilentFirst(): Boolean;
+begin
+  Result := WizardSilent and not WasInstalled;
+end;
