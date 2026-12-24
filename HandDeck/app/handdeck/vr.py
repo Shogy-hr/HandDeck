@@ -1315,9 +1315,12 @@ class VR:
             return None
         st = [self._straight(b, f) for f in (6, 11, 16, 21)]
         f = self._fist.setdefault(side, False)
-        # closed: three of the four fingers well bent and none straight (tracking often loses the little finger)
-        if not f and sorted(st)[2] < 0.7 and max(st) < 0.85:
+        # closed: the index finger bent (a pointing finger is never a fist), three of the four fingers well bent and
+        # none straight (tracking often loses the little finger)
+        if not f and st[0] < 0.6 and sorted(st)[2] < 0.7 and max(st) < 0.85:
             f = True
+        elif f and st[0] > 0.8:
+            f = False                       # the index finger straightened: not a fist any more
         elif f and sum(1 for s in st if s > 0.85) >= 2:
             f = False
         self._fist[side] = f

@@ -581,13 +581,14 @@ class Mover:
                 self._closed_at[side] = now
             # a hand that closed in the last half second grabs as soon as it is on the panel (closing a little
             # before the hand gets there, or pushing it a bit through the panel, still counts)
-            if fs and fs[0] and now - self._closed_at.get(side, 0) < 0.5:
+            # closed for at least 0.12 s (a flicker of the tracking is not a fist), and not more than 0.6 s ago
+            if fs and fs[0] and 0.12 < now - self._closed_at.get(side, 0) < 0.6:
                 u, v, z, inside = vr.to_panel(fs[1])
                 if -0.12 < z < 0.12 and -80 < u < vr.tex_w + 80 and -80 < v < vr.tex_h + 80:
                     self._closed_at[side] = 0
                     self.start(side, "fist", fs[1], vr)
                     return True
-                if now - self._closed_at.get(side, 0) > 0.45 and now - self._why_t > 3 and abs(z) < 0.4:
+                if now - self._closed_at.get(side, 0) > 0.55 and now - self._why_t > 3 and abs(z) < 0.4:
                     self._why_t = now           # for the log: a fist near the panel that did not grab, and why
                     log("%s fist near the panel, not grabbed: %.0f cm %s it, %s" % (
                         side, abs(z) * 100, "in front of" if z > 0 else "behind",
