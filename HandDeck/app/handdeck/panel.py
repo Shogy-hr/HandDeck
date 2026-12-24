@@ -223,6 +223,36 @@ def _center(d, box, text, f, fill):
 
 def render(ui, frame, allowed, status):
     """ui: dict(page, hover, pressed, hold, toast, toast_until). Returns an RGBA Image."""
+    img = _render(ui, frame, allowed, status)
+    if ui.get("moving"):
+        _moving_overlay(img, ui)
+    return img
+
+
+def _moving_overlay(img, ui):
+    """While the panel is being moved: its whole edge glows like a lit key, and a band says how to pin it,
+    with a bar that fills while you hold still."""
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    g = ImageDraw.Draw(glow)
+    for k, a in ((18, 40), (12, 70), (7, 120), (3, 230)):
+        g.rounded_rectangle((k // 2, k // 2, W - 1 - k // 2, H - 1 - k // 2), radius=22, outline=GOLD[:3] + (a,), width=k)
+    img.alpha_composite(glow)
+    msg, frac = ui.get("move_msg") or "MOVING", float(ui.get("move_frac") or 0.0)
+    d = ImageDraw.Draw(img)
+    bh = 92
+    y0 = H // 2 - bh // 2
+    band = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(band).rounded_rectangle((60, y0, W - 60, y0 + bh), radius=18, fill=(6, 16, 16, 215), outline=GOLD, width=3)
+    img.alpha_composite(band)
+    f = font(34 if len(msg) < 34 else 26)
+    _center(d, (60, y0 + 6, W - 60, y0 + bh - 22), msg, f, GOLD)
+    if frac > 0:
+        x0, x1 = 100, W - 100
+        d.rounded_rectangle((x0, y0 + bh - 18, x1, y0 + bh - 10), radius=4, fill=ACCENT_DARK)
+        d.rounded_rectangle((x0, y0 + bh - 18, x0 + (x1 - x0) * max(0.0, min(1.0, frac)), y0 + bh - 10), radius=4, fill=GOLD)
+
+
+def _render(ui, frame, allowed, status):
     _SHIP_FRAME[0] = frame
     LAYOUT.page = ui["page"]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))

@@ -541,7 +541,10 @@ class Deck:
             blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"))
         return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
-                self.ui["locked"], self.ui["moving"])
+                self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1))
+
+
+PIN_S = 2.5          # hold the moving panel still this long and it is pinned where it is
 
 
 class Mover:
@@ -556,6 +559,7 @@ class Mover:
         self.snap = None              # fist next to the watch? (then opening it puts the panel back on the arm)
         self.toast = None
         self.detached = lambda: False
+        self.msg = None               # (text, 0..1 pinning) shown across the panel while it moves
         self.on_snap = None
         self._closed = {}
 
@@ -585,6 +589,7 @@ class Mover:
             self.on_start()
         self.on = {"side": side, "mode": mode, "offset": vr.panel_m[:, 3] - pt, "anchor": pt, "still_since": now,
                    "lost": None, "dev": dev, "t0": now, "seen_down": False}
+        self.msg = ("MOVING: HOLD STILL TO PIN IT", 0.0)
         log("moving the panel (%s)" % ("laser, device %s" % dev if mode == "laser" else
                                        "%s, %s hand" % ({"pinch": "pinch", "fist": "fist"}.get(mode, "held handle"), side)))
 
@@ -626,23 +631,22 @@ class Mover:
                 return self.drop(vr)
             return True
         m["lost"] = None
+        # every way of moving: hold still PIN_S seconds and the panel is pinned there (a countdown shows it)
+        if np.linalg.norm(pt - m["anchor"]) > 0.03:
+            m["anchor"], m["still_since"] = pt, now
+        still = now - m["still_since"]
+        if still > PIN_S:
+            return self.drop(vr, "held still")
+        how = {"fist": "OPEN YOUR HAND", "laser": "LET GO", "poke": "LIFT YOUR FINGER"}.get(m["mode"], "")
+        if still > 0.35:
+            self.msg = ("PINNING IT HERE  %d" % (int(PIN_S - still) + 1), (still - 0.35) / (PIN_S - 0.35))
+        else:
+            self.msg = ("MOVING: HOLD STILL TO PIN IT" + (" (OR %s)" % how if how else ""), 0.0)
         if m["mode"] == "poke":
-            # dragging with a fingertip: the panel slides along with the finger (it keeps its distance), and
-            # lifting the finger off towards you, or holding it still a moment, puts it down
+            # dragging with a fingertip: the panel slides along with the finger (it keeps its distance); lifting
+            # the finger off towards you puts it down at once
             if vr.panel_m is not None and vr.to_panel(pt)[2] > 0.035:
                 return self.drop(vr, "lifted")
-            if np.linalg.norm(pt - m["anchor"]) > 0.025:
-                m["anchor"], m["still_since"] = pt, now
-                m["shown"] = 0
-            else:
-                still = now - m["still_since"]
-                if still > 1.0:
-                    return self.drop(vr, "held still")
-                dots = int(still / 0.34) + 1
-                if still > 0.25 and dots != m.get("shown"):
-                    m["shown"] = dots
-                    if self.toast:
-                        self.toast("HOLD STILL, PINNING IT HERE " + "\u25cf" * dots + "\u25cb" * (3 - dots), 1.2)
             target = pt + m["offset"]
             if vr.panel_m is not None:
                 c, n = vr.panel_m[:, 3], vr.panel_m[:, 2]
@@ -655,6 +659,7 @@ class Mover:
 
     def drop(self, vr, why=None):
         self.on = None
+        self.msg = None
         if why:
             log("panel put down (%s)" % why)
         off = vr.panel_offsets()
@@ -942,6 +947,21 @@ def main():
         log("panel back on the %s arm (put down at the watch)" % cfg["anchor"])
     mover.snap, mover.on_snap = _snap_test, _snapped
     mover.toast = deck.toast
+    # a private add-on of your own, if the HandDeck folder has local/addon.py (not part of HandDeck, never shipped)
+    addon = None
+    try:
+        ldir = os.path.join(os.path.dirname(cfg["cfg_path"]), "local")
+        if os.path.isfile(os.path.join(ldir, "addon.py")):
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("handdeck_local_addon", os.path.join(ldir, "addon.py"))
+            addon = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(addon)
+            addon.start(vr, cfg, log, ldir)
+            log("local add-on loaded (local/addon.py)")
+    except Exception as e:
+        log("local add-on not loaded: %r" % e)
+        addon = None
+    addon_box = [addon]
     mover.detached = lambda: bool(state.get("detached"))
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
@@ -1180,6 +1200,7 @@ def main():
         if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
             visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
         vr.show_panel(visible)
+        state["panel_shown"] = visible
         # the watch on the arm that carries the panel, with the beam up to the panel while it sits there
         if base_vis and cfg["anchor"] != "world" and not vr.dash_mode:
             beam_to = None
@@ -1212,6 +1233,12 @@ def main():
             log("connection established")
         state["tele_was"] = tele.status
         tips = vr.fingertips()
+        if addon_box[0] is not None:
+            try:
+                addon_box[0].frame(tips, bool(state.get("panel_shown")) and not vr.dash_mode)
+            except Exception as e:
+                log("local add-on stopped: %r" % e)
+                addon_box[0] = None
         if cfg["anchor"] != "world" and not vr.dash_mode:
             other = "right" if cfg["anchor"] == "left" else "left"
             if wwatch.tapped(tips.get(other)):
@@ -1233,6 +1260,8 @@ def main():
         if not vr.dash_mode and (mover.on or mover.try_pinch(vr)):
             deck.reset_hands()
             deck.ui["moving"] = mover.update(vr, tips)
+            mm = mover.msg if deck.ui["moving"] else None
+            deck.ui["move_msg"], deck.ui["move_frac"] = (mm[0], mm[1]) if mm else (None, 0.0)
             deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
             if not deck.ui["moving"]:
                 deck.toast("BACK ON YOUR ARM" if state.pop("snapped", False) else "PINNED HERE")
