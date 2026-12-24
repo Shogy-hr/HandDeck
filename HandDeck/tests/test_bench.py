@@ -1,0 +1,355 @@
+"""HandDeck test bench: a pretend SteamVR and pretend hands, so the hand and panel logic can be checked in a
+second, without a headset. Each test plays one situation (a fist closing on the panel, a pointing finger, a
+tracking drop ...) frame by frame at 90 Hz and checks what HandDeck does.
+
+    python tests/test_bench.py          (from the HandDeck folder that holds app/)
+
+What it can't check: how well the real Frame tracks real hands. That stays a short check in VR.
+"""
+import math
+import os
+import sys
+import tempfile
+import types
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "app"))
+from handdeck import main as M, settings  # noqa: E402
+from handdeck.vr import VR  # noqa: E402
+
+LOG = []
+M.log = LOG.append
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def time(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+CLOCK = Clock()
+M.time = types.SimpleNamespace(time=CLOCK.time, sleep=CLOCK.sleep)
+
+
+# --- pretend hands ------------------------------------------------------------------------------------------
+def hand_bones(curl, thumb_up=False):
+    """31 OpenVR hand bones in the hand's own space. curl: 4 values for index, middle, ring, little
+    (0 = straight, 1 = fully bent). Fingers point along -z (forward), the back of the hand is +y."""
+    b = np.zeros((31, 3))
+    b[1] = (0, 0, 0.0)                                   # wrist
+    for k, f0 in enumerate((6, 11, 16, 21)):
+        x = 0.03 - k * 0.02
+        p = np.array([x, 0.0, -0.09])                   # knuckle
+        b[f0] = p
+        b[f0 + 1] = p
+        ang = 0.0
+        for seg, ln in enumerate((0.045, 0.028, 0.02)):
+            ang += curl[k] * math.radians(80)          # each joint bends further down (-y)
+            d = np.array([0.0, -math.sin(ang), -math.cos(ang)])
+            p = p + d * ln
+            b[f0 + 2 + seg] = p
+    b[2:6] = [(0.04, -0.01, -0.03), (0.05, -0.01, -0.05), (0.055, 0.01 if thumb_up else -0.01, -0.07),
+              (0.06, 0.02 if thumb_up else -0.012, -0.085)]
+    return b
+
+
+FIST = (1, 1, 1, 1)
+OPEN = (0, 0, 0, 0)
+POINT = (0, 1, 1, 1)                                     # index straight, the rest bent
+
+
+class FakeVR:
+    """The parts of VR that the hand and panel logic use, without SteamVR."""
+    fist = VR.fist
+    _straight = staticmethod(VR._straight)
+    watch_frame = VR.watch_frame
+    to_panel = VR.to_panel
+
+    def __init__(self):
+        self.cfg = {"anchor": "world", "watch_flip": 0}
+        self.hand_bones = {}
+        self._fist = {}
+        self.dev_pose = {}
+        self.trig = {}
+        self.tex_w, self.tex_h = 768, 720
+        self.dash_mode = False
+        self.panel_m = np.hstack([np.eye(3), np.array([[0.0], [1.2], [-0.45]])])
+        self.moves = 0
+
+    def width_m(self):
+        return 0.34
+
+    def device_m(self, dev):
+        p = self.dev_pose.get(dev)
+        return None if p is None else np.hstack([np.eye(3), np.asarray(p, float).reshape(3, 1)])
+
+    def set_hand(self, side, pos, curl, t=None, thumb_up=False):
+        dev = 1 if side == "left" else 2
+        self.dev_pose[dev] = pos
+        self.hand_bones[side] = (dev, hand_bones(curl, thumb_up), CLOCK.t if t is None else t)
+
+    def trigger_down(self, dev):
+        return self.trig.get(dev, False)
+
+    def move_panel(self, p):
+        self.panel_m = self.panel_m.copy()
+        self.panel_m[:, 3] = p
+        self.moves += 1
+
+    def restore_panel(self, m):
+        self.panel_m = m.copy()
+
+    def panel_offsets(self):
+        return (0.45, 0.0, 0.3)
+
+
+def new_mover(anchor="world", detached=True):
+    ini = os.path.join(tempfile.mkdtemp(), "config.ini")
+    open(ini, "w").write("[panel]\n")
+    cfg = {"locked": False, "anchor": anchor, "cfg_path": ini}
+    mv = M.Mover(cfg)
+    mv.detached = lambda: detached
+    vr = FakeVR()
+    vr.cfg["anchor"] = anchor
+    return mv, vr, cfg
+
+
+def run(mv, vr, secs, each=None):
+    """Plays secs of frames at 90 Hz; each(t) may change the hands first. Returns True if a move started."""
+    started = False
+    for _ in range(int(secs * 90)):
+        CLOCK.t += 1 / 90
+        if each:
+            each(CLOCK.t)
+        if mv.on:
+            mv.update(vr, {})
+        elif mv.try_pinch(vr):
+            started = True
+    return started
+
+
+ON_PANEL = (0.0, 1.2, -0.43)           # 2 cm in front of the panel's middle (world)
+
+
+def hand_at(p):
+    """Hand pose so that the palm (knuckle middle) lands on world point p."""
+    palm = np.mean(hand_bones(FIST)[[7, 12, 17, 22]], axis=0)
+    return np.asarray(p) - palm
+
+
+# --- the tests ----------------------------------------------------------------------------------------------
+RESULTS = []
+
+
+def test(item, name):
+    def wrap(fn):
+        LOG.clear()
+        try:
+            ok, note = fn()
+        except Exception as e:                      # a crash is a failure too
+            ok, note = False, "crashed: %r" % e
+        RESULTS.append((item, name, ok, note))
+        return fn
+    return wrap
+
+
+@test(16, "a fist closed on the panel grabs it at once")
+def _():
+    mv, vr, _ = new_mover()
+    vr.set_hand("right", hand_at(ON_PANEL), OPEN)
+    run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
+    t0 = CLOCK.t
+    got = run(mv, vr, 0.5, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    dt = mv.on["t0"] - t0 if mv.on else -1
+    return got and mv.on["mode"] == "fist" and dt < 0.25, "grabbed %.2f s after closing" % dt
+
+
+@test(16, "a fist closed a moment before reaching the panel still grabs")
+def _():
+    mv, vr, _ = new_mover()
+    far = (0.0, 1.2, -0.10)
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(far), FIST))       # closed 35 cm in front
+    got = run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    return bool(got), "closed 0.2 s before arriving"
+
+
+@test(17, "a fist that stays closed and arrives late does not grab")
+def _():
+    mv, vr, _ = new_mover()
+    far = (0.0, 1.2, -0.10)
+    run(mv, vr, 1.0, lambda t: vr.set_hand("right", hand_at(far), FIST))       # closed a full second away
+    got = run(mv, vr, 0.5, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    return not got, "not grabbed" if not got else "grabbed by mistake"
+
+
+@test(17, "a fist 20 cm in front of the panel does not grab")
+def _():
+    mv, vr, _ = new_mover()
+    p = (0.0, 1.2, -0.25)
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(p), OPEN))
+    got = run(mv, vr, 1.0, lambda t: vr.set_hand("right", hand_at(p), FIST))
+    why = [l for l in LOG if "not grabbed" in l]
+    return not got and bool(why), why[0] if why else "no log line"
+
+
+@test(17, "a 0.1 s flicker of 'fist' in the tracking does not grab")
+def _():
+    mv, vr, _ = new_mover()
+    seq = lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST if (t % 1.0) < 0.1 else OPEN)
+    got = run(mv, vr, 3.0, seq)
+    return not got, "3 flickers, no grab" if not got else "grabbed by mistake"
+
+
+@test(11, "the hand that carries the panel never grabs it")
+def _():
+    mv, vr, _ = new_mover(anchor="left", detached=False)
+    run(mv, vr, 0.2, lambda t: vr.set_hand("left", hand_at(ON_PANEL), OPEN))
+    got = run(mv, vr, 1.0, lambda t: vr.set_hand("left", hand_at(ON_PANEL), FIST))
+    return not got, "left hand (carrying) made a fist on the panel: no grab" if not got else "grabbed by mistake"
+
+
+@test(20, "a pointing hand (index straight) is never a fist")
+def _():
+    mv, vr, _ = new_mover()
+    got = run(mv, vr, 1.5, lambda t: vr.set_hand("right", hand_at(ON_PANEL), POINT))
+    half = (0.65, 1, 1, 1)                          # index only half bent (straightness about 0.76)
+    got2 = run(mv, vr, 1.0, lambda t: vr.set_hand("right", hand_at(ON_PANEL), half))
+    return not got and not got2, "pointing and half-pointing: no grab" if not (got or got2) else "grabbed"
+
+
+@test(3, "pressing keys (pointing) all over the SET page grabs nothing")
+def _():
+    mv, vr, _ = new_mover()
+    def wander(t):
+        x = 0.15 * math.sin(t * 2.0)
+        y = 1.2 + 0.12 * math.cos(t * 1.3)
+        vr.set_hand("right", hand_at((x, y, -0.44)), POINT)
+    got = run(mv, vr, 5.0, wander)
+    return not got, "5 s of pressing: no grab" if not got else "grabbed"
+
+
+@test(23, "close and open at once: the panel stays exactly where it was")
+def _():
+    mv, vr, _ = new_mover()
+    start = vr.panel_m.copy()
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
+    p = [0.0]
+    def grab_and_yank(t):
+        p[0] += 0.004                                  # the hand moves 36 cm/s while the fist is closed
+        vr.set_hand("right", hand_at((p[0], 1.2, -0.43)), FIST)
+    run(mv, vr, 0.25, grab_and_yank)
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at((p[0], 1.2, -0.43)), OPEN))
+    same = np.allclose(vr.panel_m, start)
+    return same and mv.on is None and any("opened at once" in l for l in LOG), \
+        "panel back at its place" if same else "panel moved %.0f cm" % (100 * np.linalg.norm(vr.panel_m[:, 3] - start[:, 3]))
+
+
+@test(16, "a real grab moves the panel and opening the hand puts it down")
+def _():
+    mv, vr, cfg = new_mover()
+    start = vr.panel_m[:, 3].copy()
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
+    p = [0.0]
+    def move(t):
+        p[0] = min(p[0] + 0.003, 0.25)
+        vr.set_hand("right", hand_at((p[0], 1.2, -0.43)), FIST)
+    run(mv, vr, 1.2, move)
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at((p[0], 1.2, -0.43)), OPEN))
+    moved = float(np.linalg.norm(vr.panel_m[:, 3] - start))
+    saved = "forward_m" in open(cfg["cfg_path"]).read()
+    return mv.on is None and moved > 0.2 and saved, "moved %.0f cm, put down, position saved" % (moved * 100)
+
+
+@test(18, "holding still 2.5 s pins the panel, DISTANCE/HEIGHT take the new place")
+def _():
+    mv, vr, cfg = new_mover()
+    run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
+    run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    run(mv, vr, 3.0, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    held = any("held still" in l for l in LOG)
+    return mv.on is None and held and cfg.get("forward_m") == 0.45 and cfg.get("down_m") == 0.3, \
+        "pinned after holding still; forward 0.45 m, down 0.30 m saved"
+
+
+@test(19, "laser: push the controller forward and the panel goes far; shoot again to pin")
+def _():
+    mv, vr, _ = new_mover()
+    vr.dev_pose[3] = (0.0, 1.2, 0.3)                    # controller 75 cm behind the panel's middle
+    mv.start(None, "ray", np.array([0.0, 1.2, -0.45]), vr, dev=3)
+    vr.trig[3] = False
+    def push(t):
+        z = vr.dev_pose[3][2] - 0.003
+        vr.dev_pose[3] = (0.0, 1.2, max(z, 0.0))       # 30 cm forward
+    run(mv, vr, 1.2, push)
+    dist = float(np.linalg.norm(vr.panel_m[:, 3] - np.array(vr.dev_pose[3])))
+    vr.trig[3] = True
+    run(mv, vr, 0.05)
+    return mv.on is None and dist > 1.4, "panel %.1f m away after a 30 cm push, pinned by the second shot" % dist
+
+
+@test(22, "the watch stays on the wrist through a 0.6 s tracking drop, goes after 1 s")
+def _():
+    vr = FakeVR()
+    vr.set_hand("left", (0.0, 1.0, -0.3), OPEN, t=CLOCK.t)
+    a = vr.watch_frame("left", CLOCK.t + 0.6)
+    b = vr.watch_frame("left", CLOCK.t + 1.2)
+    return a is not None and b is None, "kept at 0.6 s, gone at 1.2 s" if a is not None and b is None else "wrong"
+
+
+@test(13, "START WITH STEAMVR and WINDOW need at least 1 s, even with HOLD TIME 0.3")
+def _():
+    d = types.SimpleNamespace(cfg={"hold_s": 0.3}, ui={"page": "SET", "set_page": 0})
+    from handdeck import panel
+    # find the SET page and key that holds START WITH STEAMVR
+    for pg in range(len(settings.SET_LIST) // 3 + 1):
+        for b in range(12):
+            a = panel.set_action(("btn", b)[1], pg)
+            if a and a[0] in ("inc", "dec") and a[1] == "autostart":
+                d.ui["set_page"] = pg
+                s = M.Deck.hold_for(d, ("btn", b))
+                other = None
+                for b2 in range(12):
+                    a2 = panel.set_action(b2, pg)
+                    if a2 and a2[0] in ("inc", "dec") and a2[1] not in settings.HOLD_KEYS:
+                        other = M.Deck.hold_for(d, ("btn", b2))
+                        break
+                return s >= 1.0 and (other is None or other == 0.3), \
+                    "START WITH STEAMVR %.1f s, other keys %s s" % (s, other)
+    return False, "START WITH STEAMVR not found on the SET pages"
+
+
+@test(12, "FINGER DOT is off unless turned on")
+def _():
+    s = open(os.path.join(os.path.dirname(M.__file__), "main.py"), encoding="utf-8").read()
+    i = s.find("finger_dot = ")
+    return s[i:i + 14].strip().endswith("0"), s[i:i + 14].strip()
+
+
+@test(39, "Stop HandDeck reaches a HandDeck that still waits for SteamVR")
+def _():
+    d = tempfile.mkdtemp()
+    M.TAKEOVER = os.path.join(d, "take_over.flag")
+    started = 100.0
+    open(M.TAKEOVER, "w").write("stop 1234")
+    os.utime(M.TAKEOVER, (200, 200))
+    yes = M.stop_requested(started)
+    open(M.TAKEOVER, "w").write("5678")                # another copy taking over is not a stop
+    os.utime(M.TAKEOVER, (300, 300))
+    no = M.stop_requested(started)
+    return yes and not no, "stop seen; a take-over is not taken for a stop"
+
+
+if __name__ == "__main__":
+    bad = 0
+    for item, name, ok, note in RESULTS:
+        bad += not ok
+        print("%s  #%-3s %s  (%s)" % ("PASS" if ok else "FAIL", item, name, note))
+    print("\n%d of %d passed" % (len(RESULTS) - bad, len(RESULTS)))
+    sys.exit(1 if bad else 0)

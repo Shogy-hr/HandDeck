@@ -30,6 +30,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Test bench (pretend SteamVR and hands; the build stops if a test fails)
+        shell: pwsh
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r installer/requirements-win.txt
+          python HandDeck/tests/test_bench.py
+
       - name: Stage files (Python and packages checked by SHA-256)
         shell: pwsh
         env:
