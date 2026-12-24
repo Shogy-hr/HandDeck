@@ -10,6 +10,10 @@ on:
         description: "Version (empty = the one in main.py)"
         required: false
         default: ""
+      publish:
+        description: "Also publish it as a GitHub pre-release (test build)"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -59,6 +63,25 @@ jobs:
         with:
           name: HandDeck-Setup-${{ env.HD_VERSION }}
           path: dist/*
+
+      - name: Pre-release (manual run with publish ticked)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $h = (Get-Content "dist\HandDeck-Setup-$env:HD_VERSION.exe.sha256").Split(" ")[0]
+          $notes = @"
+          **Test build** of HandDeck $env:HD_VERSION - an unofficial, free Star Citizen fan tool (not made or endorsed by Cloud Imperium Games).
+
+          - ``HandDeck-Setup-$env:HD_VERSION.exe`` installs HandDeck for your Windows user (no administrator rights needed).
+          - SHA-256: ``$h``
+          - Built by GitHub Actions from this repository's source at this tag. Not code-signed yet, so Windows may show "Windows protected your PC": More info > Run anyway.
+          - Installed HandDeck finds new versions by itself (SET > CHECK FOR UPDATES in VR, or the tray icon next to the clock).
+
+          More: https://shogy-hr.com/handdeck - bugs and ideas: https://shogy-hr.com/handdeck/feedback
+          "@
+          gh release create "v$env:HD_VERSION" dist/* --prerelease --target "$env:GITHUB_SHA" --title "HandDeck $env:HD_VERSION (test build)" --notes $notes
 
       - name: Draft release (tags only)
         if: github.ref_type == 'tag'
