@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="48 83 1144 1144" width="1254" height="1254">
+<title>HandDeck logo</title>
+<circle cx="620" cy="655" r="566" fill="#06191A"/>
+<circle cx="620" cy="655" r="556" fill="#FCC34D"/>
+<circle cx="620" cy="655" r="520" fill="#06191A"/>
+<circle cx="620" cy="655" r="512" fill="#031718"/>
+<path d="M380,349 H860 Q878,349 892,361 L958,420 Q971,432 971,450 V720 Q971,738 958,750 L908,812 Q896,825 878,825 H778 C724,825 708,769 620,769 C532,769 516,825 462,825 H362 Q344,825 332,812 L282,750 Q269,738 269,720 V450 Q269,432 282,420 L348,361 Q362,349 380,349 Z" fill="none" stroke="#58EDD4" stroke-width="44" stroke-linejoin="round"/>
+<path d="M233,500 V706 H210 A38,38 0 0 1 172,668 V538 A38,38 0 0 1 210,500 Z" fill="#58EDD4"/>
+<path d="M1007,500 V706 H1030 A38,38 0 0 0 1068,668 V538 A38,38 0 0 0 1030,500 Z" fill="#58EDD4"/>
+<rect x="386" y="426" width="134" height="132" rx="24" fill="#58EDD4"/>
+<rect x="554" y="426" width="134" height="132" rx="24" fill="#58EDD4"/>
+<rect x="722" y="426" width="134" height="132" rx="24" fill="#58EDD4"/>
+<rect x="386" y="590" width="134" height="132" rx="24" fill="#58EDD4"/>
+<rect x="554" y="590" width="134" height="132" rx="24" fill="#58EDD4"/>
+<rect x="722" y="590" width="134" height="132" rx="24" fill="#FCC34D"/>
+</svg>

@@ -32,6 +32,7 @@ SetupIconFile=..\HandDeck\handdeck.ico
 UninstallDisplayIcon={app}\handdeck.ico
 UninstallDisplayName=HandDeck
 WizardStyle=modern
+WizardSmallImageFile=wizard-small-55.bmp,wizard-small-64.bmp,wizard-small-83.bmp,wizard-small-110.bmp,wizard-small-138.bmp
 Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible

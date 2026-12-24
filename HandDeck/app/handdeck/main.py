@@ -214,13 +214,14 @@ def no_quick_edit():
 
 
 def make_icon_png(path):
-    """The dashboard tab icon, made once from handdeck.ico."""
-    if os.path.exists(path):
+    """The dashboard tab icon, made from handdeck.ico (again whenever the .ico is newer)."""
+    ico_path = os.path.join(HOME, "handdeck.ico")
+    if os.path.exists(path) and (not os.path.exists(ico_path) or os.path.getmtime(path) >= os.path.getmtime(ico_path)):
         return
     try:
         from PIL import Image
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        ico = Image.open(os.path.join(HOME, "handdeck.ico"))
+        ico = Image.open(ico_path)
         ico.size = max(ico.ico.sizes())
         ico.convert("RGBA").resize((256, 256)).save(path)
     except Exception as e:
