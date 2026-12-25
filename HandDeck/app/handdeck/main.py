@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.10"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.11"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -124,12 +124,16 @@ click_sound = 1
 [alerts]
 ; small warnings on the watch (or band), from what the game reports (nothing is sent to the game):
 ; off, light (the watch shows it) or sound (the watch shows it and you hear it)
-; PULL UP (gear up, the ground in under 5 s) and ALTITUDE (gear up, under 100 m and going down)
+; PULL UP (gear up, the ground in under 5 s) and ALTITUDE (gear up, under 100 m and going down): sound = the voice
+; says "PULL UP, PULL UP" (again and again while it lasts) and "ALTITUDE, ALTITUDE" (every 3 s)
 pull_up = sound
 altitude = sound
 ; gear down or coming down (landing): no PULL UP or ALTITUDE, but beeps from 30 m, faster down to the ground: 1 = on
 landing_beeps = 1
-gear_up = sound
+; the voice says "GEAR GOING DOWN" / "GEAR GOING UP" when the gear starts to move: 1 = on
+gear_callouts = 1
+; a new blueprint arrived (from the game's log): NEW BP on the watch and a band on the panel
+new_blueprint = sound
 ; incoming missile (the ship's missile warning light)
 missile = sound
 decoupled = light
@@ -296,10 +300,11 @@ def load_cfg():
         "auto_place": g("panel", "auto_place") not in ("0", "no", "false"),
         "edge_glow": g("alerts", "edge_glow") in ("1", "yes", "true"),
         "al_beeps": g("alerts", "landing_beeps") not in ("0", "no", "false"),
+        "al_callouts": g("alerts", "gear_callouts") not in ("0", "no", "false"),
         "gaze_fade": g("panel", "gaze_fade").lower() if g("panel", "gaze_fade").lower() in ("off", "light", "strong") else "light",
         **{key: (g("alerts", ini).lower() if g("alerts", ini).lower() in alerts.MODES else alerts.DEFAULTS[key])
            for key, ini in (("al_pullup", "pull_up"), ("al_altitude", "altitude"), ("al_missile", "missile"),
-                            ("al_gear", "gear_up"), ("al_decoupled", "decoupled"),
+                            ("al_blueprint", "new_blueprint"), ("al_decoupled", "decoupled"),
                             ("al_doors", "door_open"), ("al_landed", "landed"), ("al_health", "health"))},
         "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
                        ("ask", "always", "off") else "ask",
@@ -363,11 +368,55 @@ def make_click(path):
 
 
 GAZE_LEVEL = {"off": 1.0, "light": 0.5, "strong": 0.12}    # FADE WHEN NOT LOOKING: how far the panel fades
+# which sound wins when two come at once (Windows plays one at a time): a more important one cuts in, a less
+# important one waits for the next time
+PRIO = {"pull_up": 100, "missile": 95, "health": 90, "hull": 90, "altitude": 80, "doors": 60, "decoupled": 60,
+        "gear_down": 55, "gear_up": 55, "beep": 40, "landed": 35, "blueprint": 30}
+
+
+class Sounds:
+    """HandDeck's sounds (Windows plays one at a time): the more important one wins."""
+
+    def __init__(self):
+        self.files, self.dur = {}, {}
+        self.busy_until, self.prio = 0.0, 0
+
+    @property
+    def have(self):
+        return set(self.files)
+
+    def add(self, files):
+        from handdeck import voices
+        for k, p in files.items():
+            if p:
+                self.files[k], self.dur[k] = p, voices.duration(p) or 0.3
+
+    def busy(self, now=None):
+        return (time.time() if now is None else now) < self.busy_until
+
+    def play(self, name, prio):
+        p = self.files.get(name)
+        if not p:
+            return False
+        now = time.time()
+        if now < self.busy_until and prio < self.prio:
+            return False
+        _play(p)
+        self.busy_until, self.prio = now + self.dur.get(name, 0.3), prio
+        return True
+
+
+SOUNDS = Sounds()
 
 
 def play(path, on):
-    if not on:
+    """The click: never over a voice or an alert sound."""
+    if not on or SOUNDS.busy():
         return
+    _play(path)
+
+
+def _play(path):
     try:
         import winsound
         winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
@@ -395,7 +444,7 @@ class Deck:
         c = model.context_page(self.tele.frame)
         if c and c != self.ctx:
             self.ctx = c
-            if c != self.ui["page"] and self.ui["page"] != "SET":
+            if c != self.ui["page"] and self.ui["page"] not in ("SET", "BPLIST"):
                 log("context: %s page" % c)
                 self.ui["page"] = c
                 self.last[model.tab_of(c)] = c
@@ -411,6 +460,19 @@ class Deck:
             panel.LAYOUT.offer_until = 0.0
             if val == "start" and self.on_setting:
                 self.on_setting("calibrate", 1)
+            return "done"
+        if kind == "bpnew":                        # NEW BLUEPRINT band: SEE LIST or OK
+            log("press: new blueprint band: %s" % val)
+            panel.LAYOUT.bpnew_until = 0.0
+            if val == "list":
+                self.open_bplist()
+            return "done"
+        if kind == "update":                       # the UPDATE badge in the header: SET > UPDATES
+            log("press: UPDATE badge")
+            self.ui["page"] = "SET"
+            n = [i for i, it in enumerate(settings.SET_LIST) if it and it[0] == "update"]
+            if n:
+                self.ui["set_page"] = n[0] // panel.SET_ROWS
             return "done"
         log("press: %s%s" % (val if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
         if kind == "move":
@@ -434,6 +496,24 @@ class Deck:
             elif self.on_setting:
                 self.on_setting(act[1], 1 if act[0] == "inc" else -1)
             return "done"
+        if self.ui["page"] == "BPLIST" and kind == "btn":
+            act = panel.bp_action(val)
+            if act is None:
+                return "done"
+            if act[0] == "back":
+                back = self.ui.get("bp_back", "INFO")
+                self.ui["page"] = back if back in model.PAGES else model.first_page()
+            elif act[0] == "page":
+                m = model.strip_data(self.tele.frame).get("msn") if self.tele.frame is not None else None
+                busy = panel.BP is not None and panel.BP.state in ("starting", "scanning")
+                self.ui["bp_page"] = (self.ui.get("bp_page", 0) + act[1]) % panel.bp_pages(m, busy)
+            elif act[0] == "reset":
+                if not held:
+                    return "hold"
+                if panel.BP is not None:
+                    panel.BP.reset()
+                self.toast("BLUEPRINT LIST RESET: READING YOUR LOGS AGAIN", 3)
+            return "done"
         if kind == "tab":
             if val == "RECENTER":
                 return "recenter" if held else "hold"
@@ -452,6 +532,10 @@ class Deck:
         if btn is not None and btn["kind"] == "panel":       # a dial panel: tap for its next view (display only)
             data = model.strip_data(self.tele.frame)
             cur = panel.view_of(self.ui, self.ui["page"], val, btn, data)
+            if btn["panel"] == "mission" and cur == "BP":      # BLUEPRINTS: the BP view opens the list
+                self.ui.setdefault("views", {})[(self.ui["page"], val)] = "MSN"   # back here: MSN, then OBJ, BP
+                self.open_bplist()
+                return "done"
             views = model.PANELS[btn["panel"]]
             nxt = views[(views.index(cur) + 1) % len(views)] if cur in views else views[0]
             self.ui.setdefault("views", {})[(self.ui["page"], val)] = nxt
@@ -569,6 +653,12 @@ class Deck:
         self.ui["hover"], self.ui["pressed"], self.ui["hold"] = hover, pressed, hold
         return result, nearest
 
+    def open_bplist(self):
+        """The BLUEPRINTS list; BACK returns to the page it was opened from."""
+        if self.ui["page"] != "BPLIST":
+            self.ui["bp_back"] = self.ui["page"] if self.ui["page"] in model.PAGES else "INFO"
+        self.ui["page"], self.ui["bp_page"] = "BPLIST", 0
+
     def hold_for(self, target):
         """Seconds to hold a key: the handle half a second (a laser shot grabs at once), others HOLD TIME."""
         if target and target[0] == "move":
@@ -577,12 +667,17 @@ class Deck:
             a = panel.set_action(target[1], self.ui["set_page"])
             if a and a[0] in ("inc", "dec") and a[1] in settings.HOLD_KEYS:
                 return max(self.cfg["hold_s"], 1.0)    # WINDOW / START WITH STEAMVR never flip by a brush
+        if target and target[0] == "btn" and self.ui["page"] == "BPLIST" and panel.bp_action(target[1]) == ("reset",):
+            return 2.0                     # RESET LIST: two seconds
         return self.cfg["hold_s"]
 
     def _label(self, i):
         if self.ui["page"] == "SET":
             a = panel.set_action(i, self.ui["set_page"])
             return " ".join(str(x) for x in a) if a else "SET"
+        if self.ui["page"] == "BPLIST":
+            a = panel.bp_action(i)
+            return "blueprints " + " ".join(str(x) for x in a) if a else "BLUEPRINTS"
         page = model.PAGES[self.ui["page"]]
         return page[i]["label"] if i < len(page) and page[i] else "empty slot"
 
@@ -609,19 +704,27 @@ class Deck:
         flashing = bool(info) and any(x and str(x[1]).endswith("blink") for x in info[2])
         blink = int(time.time() * 3) % 2 if flashing else 0
         st = self.tele.status
-        if st not in ("streaming", "demo") and self.ui["page"] != "SET":
+        if st not in ("streaming", "demo") and self.ui["page"] not in ("SET", "BPLIST"):
             blink = int(time.time() * 8)                       # the stand-by animation
         elif time.time() - self.ui.get("linked_at", 0) < 2.6:
             blink = ("linked", int(time.time() - self.ui["linked_at"] > 2.5))
         cal = self.ui.get("calib")
         if cal:
-            blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"))
+            blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"), cal.get("stage"), len(cal.get("dips") or []))
+        b = panel.BP
+        bp = (b.state, b.progress, len(b.owned), len(b.session), b.log_contract) if b is not None else None
+        left = panel.LAYOUT.bpnew_until - time.time()
+        band = (int(left), panel.LAYOUT.bpnew_name) if left > 0 else None
         return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
-                self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1))
+                self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
+                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band)
 
 
-PIN_S = 2.5          # hold the moving panel still this long and it is pinned where it is
+PIN_S = 2.0          # hold the moving panel still this long and it is pinned where it is
+PIN_MOVE_M = 0.04    # ... "still": the hand (averaged over PIN_AVG_S) stays within this of where it stopped
+PIN_AVG_S = 0.3
+PIN_TWITCH_S = 0.25  # a twitch or a tracking jump shorter than this doesn't start the count again
 
 
 class Mover:
@@ -774,9 +877,21 @@ class Mover:
                 return self.drop(vr)
             return True
         m["lost"] = None
-        # every way of moving by hand: hold still PIN_S seconds and the panel is pinned there (a countdown shows it)
-        if np.linalg.norm(pt - m["anchor"]) > 0.03:
-            m["anchor"], m["still_since"] = pt, now
+        # every way of moving by hand: hold still PIN_S seconds and the panel is pinned there (a countdown shows it).
+        # "Still" goes by where the hand is on average over the last PIN_AVG_S, and only a move that lasts longer
+        # than PIN_TWITCH_S starts the count again: a shaky hand or a tracking jump doesn't
+        hist = m.setdefault("hist", [])
+        hist.append((now, pt))
+        while hist and now - hist[0][0] > PIN_AVG_S:
+            hist.pop(0)
+        avg = np.mean([h[1] for h in hist], axis=0)
+        if np.linalg.norm(avg - m["anchor"]) > PIN_MOVE_M:
+            if m.get("away") is None:
+                m["away"] = now
+            elif now - m["away"] >= PIN_TWITCH_S:
+                m["anchor"], m["still_since"], m["away"] = avg, now, None
+        else:
+            m["away"] = None
         still = now - m["still_since"]
         if still > PIN_S:
             return self.drop(vr, "held still")
@@ -951,7 +1066,7 @@ def main():
     def apply_layout():
         model.set_style(cfg["layout"])
         panel.relayout(deck.ui["page"])
-        if deck.ui["page"] != "SET" and deck.ui["page"] not in model.PAGES:
+        if deck.ui["page"] not in ("SET", "BPLIST") and deck.ui["page"] not in model.PAGES:
             deck.ui["page"] = model.first_page()
         deck.ctx = None
         deck.ui["views"] = {}
@@ -1177,6 +1292,8 @@ def main():
             if not val and vr.ume is not None:
                 vr.ume.stop()
                 vr.ume = None
+            if not val:
+                deck.toast("FINGER DATA OFF: HANDS FROM THE HAND POSE ONLY", 4)
         if key == "update_check":
             upd.on = bool(val)
             if val:
@@ -1240,10 +1357,22 @@ def main():
     wwatch = watchmod.Watch(vr, cfg, log)
     alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch, and their sounds (display only)
     try:
-        alert_wav = alerts.make_sounds(os.path.join(ROOT, "input"))
+        SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
     except OSError as e:
         log("alert sounds: %r" % e)
-        alert_wav = {"red": "", "amber": "", "green": "", "pip": "", "steady": ""}
+    from handdeck import voices
+
+    def _voices_ready(have):
+        SOUNDS.add(have)
+        if "v_pullup" in have:                     # PULL UP is said again as soon as it has been said
+            alerter.repeat["pull_up"] = voices.duration(have["v_pullup"]) + 0.1
+    voices.make(os.path.join(ROOT, "input"), log, _voices_ready)
+    # BLUEPRINTS: your list from the game's logs, and what the tracked mission can give (display only)
+    from handdeck import bpstore
+    bp = bpstore.Blueprints(HOME, lambda: game_roots(cfg["game_dirs"]), log, VERSION)
+    panel.BP = bp
+    bp.start()
+    deck.ui["version"] = VERSION
 
     def _snap_test(pt):
         near = (cfg["anchor"] == "world" or state.get("detached")) and wwatch.near(pt)
@@ -1526,6 +1655,9 @@ def main():
         side = c["side"]
         tip = tips.get(side)
         vr.show_dot(tip)
+        if c.get("stage") == "press":
+            press_test(c, tip, now)
+            return
         u, v = panel.calib_points()[c["step"]]
         target = vr.panel_point(u, v) if vr.panel_m is not None else None
         if tip is None or target is None:
@@ -1559,8 +1691,62 @@ def main():
                                                  if cap["tip"] is not None else "no finger data, hand pose only"))
         if c["step"] >= 3:
             ok = vr.calib_set(side, c["deltas"])
+            if ok:            # then PRESS TEST: how deep you press (or SKIP)
+                c.update(stage="press", dips=[], dip=None, t_press=now, msg="")
+                log("finger calibration: press test (press the gold key 3 times, or SKIP)")
+            else:
+                deck.ui.pop("calib", None)
+                deck.toast("CALIBRATION FAILED: TRY AGAIN", 3)
+
+    def press_test(c, tip, now):
+        """PRESS TEST (after the three dots): press the gold key three times as you always press keys. HandDeck
+        sees how deep your finger goes and sets when a press counts (TOUCH: press / release), or SKIP."""
+        if now - c["t_press"] > 30:
             deck.ui.pop("calib", None)
-            deck.toast("FINGER CALIBRATED" if ok else "CALIBRATION FAILED: TRY AGAIN", 3)
+            deck.toast("PRESS TEST SKIPPED", 2)
+            log("finger calibration: press test skipped (no presses in 30 s)")
+            return
+        if tip is None or vr.panel_m is None:
+            c["msg"] = "HandDeck can't see your finger"
+            return
+        u, v, z, _inside = vr.to_panel(tip)
+        key, skip = panel.press_boxes()
+        dip = c.get("dip")
+        if dip is None:
+            if z < 0.030 and -40 < u < panel.W + 40 and -40 < v < panel.H + 40:
+                c["dip"] = {"z": z, "u": u, "v": v}
+        else:
+            if z < dip["z"]:
+                dip.update(z=z, u=u, v=v)
+            if z > 0.045:                      # the finger came back: one press
+                c["dip"] = None
+                inb = lambda b: b[0] - 20 <= dip["u"] <= b[2] + 20 and b[1] - 20 <= dip["v"] <= b[3] + 20  # noqa: E731
+                if inb(skip):
+                    deck.ui.pop("calib", None)
+                    deck.toast("PRESS TEST SKIPPED", 2)
+                    log("finger calibration: press test skipped")
+                    return
+                if inb(key):
+                    c["dips"].append(dip["z"])
+                    play(deck.click, cfg["click"])
+                    log("finger calibration: press %d, the fingertip got to %.0f mm %s the panel" % (
+                        len(c["dips"]), abs(dip["z"]) * 1000, "in front of" if dip["z"] > 0 else "behind"))
+                    c["msg"] = ""
+                else:
+                    c["msg"] = "press the gold key"
+        if len(c["dips"]) >= 3:
+            ds = sorted(c["dips"])
+            deep = ds[1]                        # the middle one of the three
+            press = min(0.025, max(0.006, deep + 0.008))      # a press counts 8 mm before your usual deepest point
+            release = press + 0.014
+            deck.ui.pop("calib", None)
+            for key_, val_ in (("press_m", press), ("release_m", release)):
+                cfg[key_] = val_
+            settings.save(cfg["cfg_path"], "touch", "press_mm", "%d" % round(press * 1000))
+            settings.save(cfg["cfg_path"], "touch", "release_mm", "%d" % round(release * 1000))
+            deck.toast("FINGER CALIBRATED  -  PRESS AT %d mm" % round(press * 1000), 3)
+            log("finger calibration: press test done: presses at %.0f mm, releases at %.0f mm (middle press %.0f mm)" % (
+                press * 1000, release * 1000, deep * 1000))
 
     def draw():
         sig = deck.signature()
@@ -1671,11 +1857,19 @@ def main():
         seat_or_foot()
         offer_calibration()
         fr_now = tele.frame if tele.status in ("streaming", "connected") else None
+        for name in bp.take_events():            # a blueprint arrived: the NEW BLUEPRINT band and the watch
+            panel.LAYOUT.bpnew_name = name
+            panel.LAYOUT.bpnew_until = now + 20
+            alerter.push("blueprint", 6.0, now)
         for kind in alerter.update(fr_now)[:1]:
-            play(alert_wav[alerts.sound_for(kind)], True)
+            SOUNDS.play(alerts.sound_for(kind, SOUNDS.have), PRIO.get(kind, 50))
+        co = alerter.callout(fr_now)             # GEAR CALLOUTS: "gear going down" / "gear going up"
+        if co:
+            SOUNDS.play("v_" + co, PRIO[co])
         pip = alerter.beep(fr_now)               # LANDING BEEPS (gear down): faster and faster down to the ground
         if pip:
-            play(alert_wav.get(pip, ""), True)
+            SOUNDS.play(pip, PRIO["beep"])
+        deck.ui["update_to"] = upd.info["version"] if upd.state == "available" and upd.info else None
         if cfg.get("edge_glow") and not vr.dash_mode:
             vr.edge_glow(*alerter.edge())
         else:
@@ -1774,12 +1968,28 @@ def main():
         return True
 
     errors = 0
+    if sys.platform == "win32":
+        try:     # a little above normal: the watch and the panel keep up while the game loads (not "high")
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00008000)
+            log("process priority: above normal")
+        except Exception as e:
+            log("process priority not changed (%r)" % e)
+    pace = {"t": time.time(), "n": 0, "said": 0.0}
     try:
         while True:
             try:
                 if not frame():
                     break
                 errors = 0
+                pace["n"] += 1
+                tn = time.time()
+                if tn - pace["t"] >= 5:
+                    rate = pace["n"] / (tn - pace["t"])
+                    if rate < 30 and tn - pace["said"] > 60:
+                        pace["said"] = tn
+                        log("HandDeck slowed down: %.0f passes a second for 5 s (the PC or the game is very busy)" % rate)
+                    pace["t"], pace["n"] = tn, 0
             except Exception as e:
                 # one bad frame (SteamVR busy, headset asleep, a bug) must not close HandDeck
                 if not isinstance(e, openvr.OpenVRError) and errors in (0, 9):
@@ -1795,6 +2005,7 @@ def main():
         pass
     finally:
         tele.stop()
+        bp.close()
         try:
             vr.shutdown()
         except Exception:

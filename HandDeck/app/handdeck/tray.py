@@ -94,8 +94,9 @@ class Tray:
     def _update_text(self):
         u = self.upd
         if u.state == "available":
-            return ("Install HandDeck %s" % u.info["version"]) if u.can_install() else \
-                   ("HandDeck %s is out (shogy-hr.com/handdeck)" % u.info["version"])
+            if not u.can_install():
+                return "HandDeck %s is out (shogy-hr.com/handdeck)" % u.info["version"]
+            return ("Install HandDeck %s" % u.info["version"]) + ("" if u.installed() else " (setup)")
         if u.state == "checking":
             return "Checking for updates ..."
         if u.state in ("downloading", "starting"):

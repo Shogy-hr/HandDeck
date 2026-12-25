@@ -6,6 +6,7 @@ tracking drop ...) frame by frame at 90 Hz and checks what HandDeck does.
 
 What it can't check: how well the real Frame tracks real hands. That stays a short check in VR.
 """
+import json
 import math
 import os
 import sys
@@ -268,15 +269,21 @@ def _():
     return mv.on is None and moved > 0.2 and saved, "moved %.0f cm, put down, position saved" % (moved * 100)
 
 
-@test(18, "holding still 2.5 s pins the panel, DISTANCE/HEIGHT take the new place")
+@test(18, "holding still 2 s pins the panel (a twitch doesn't start the count again), DISTANCE/HEIGHT take the new place")
 def _():
     mv, vr, cfg = new_mover()
     run(mv, vr, 0.2, lambda t: vr.set_hand("right", hand_at(ON_PANEL), OPEN))
     run(mv, vr, 0.3, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
-    run(mv, vr, 3.0, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
-    held = any("held still" in l for l in LOG)
+    LOG.clear()
+    t_start = CLOCK.t
+    run(mv, vr, 1.0, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    # a 0.1 s twitch of 6 cm (a shaky hand or a tracking jump), then still again
+    run(mv, vr, 0.1, lambda t: vr.set_hand("right", hand_at(ON_PANEL + np.array([0.06, 0.0, 0.0])), FIST))
+    run(mv, vr, 1.5, lambda t: vr.set_hand("right", hand_at(ON_PANEL), FIST))
+    held = [l for l in LOG if "held still" in l]
+    took = CLOCK.t - t_start
     return mv.on is None and held and cfg.get("forward_m") == 0.45 and cfg.get("down_m") == 0.3, \
-        "pinned after holding still; forward 0.45 m, down 0.30 m saved"
+        "pinned after holding still (with a twitch) within %.1f s; forward 0.45 m, down 0.30 m saved" % took
 
 
 @test(19, "laser: push the controller forward and the panel goes far; shoot again to pin")
@@ -493,14 +500,14 @@ def _alert_frame(seated=True, gear=1, radar=500.0, vsi=0.0, landed=False, couple
     return f
 
 
-@test("45", "ALERTS: PULL UP (and its beeps), no false alarm when landing with the gear down, GEAR UP, LANDED, DECOUPLED, HEALTH, OFF")
+@test("45", "ALERTS: PULL UP (and its beeps), no false alarm when landing with the gear down, LANDED, DECOUPLED, HEALTH, OFF")
 def _():
     from handdeck import alerts as AL
     raw = AL.raw
     res = {
         "pull": raw(_alert_frame(radar=60, vsi=-20)).get("pull_up", False),
         "landing ok": not raw(_alert_frame(gear=3, radar=10, vsi=-3)),
-        "gear": raw(_alert_frame(radar=10, vsi=-2)).get("gear", False),
+        "no GEAR UP any more": "gear" not in raw(_alert_frame(radar=10, vsi=-2)),
         "landed": raw(_alert_frame(landed=True)).get("landed", False),
         "decoupled": raw(_alert_frame(coupled=False)).get("decoupled", False),
         "doors": raw(_alert_frame(doors=True, radar=200)).get("doors", False),
@@ -647,6 +654,218 @@ def _():
         and st.alpha == 0.0
     return ok, "fade-in %.2f, full %.2f, looking away %.2f, hand on it %.2f, arm panel %.2f, hidden %s" % (
         mid, full, dim, busy, arm, gone is False)
+
+def _bp_world():
+    """A pretend Star Citizen folder: an old log in logbackups and the current Game.log."""
+    base = tempfile.mkdtemp()
+    live = os.path.join(base, "StarCitizen", "LIVE")
+    os.makedirs(os.path.join(live, "logbackups"))
+    home = os.path.join(base, "home")
+    os.makedirs(home)
+    line = '<%s> [Notice] <SHUDEvent_OnNotification> Added notification "Received Blueprint: %s: " [43] to queue.\n'
+    with open(os.path.join(live, "logbackups", "Game Build(1) 24 Dec.log"), "w") as f:
+        f.write("<2026-12-24T10:00:00.000Z> Log started\n" + "x" * 100 + "\n")
+        f.write(line % ("2026-12-24T10:05:00.000Z", "Arbor MH1 Mining Laser"))
+        f.write('<2026-12-24T10:05:01.000Z>    "Received Blueprint: Arbor MH1 Mining Laser: " [43]\n')   # the echo line
+    with open(os.path.join(live, "Game.log"), "w") as f:
+        f.write("<2026-12-25T05:00:00.000Z> Log started\n")
+        f.write("<2026-12-25T05:01:00.000Z> [Notice] <CLocalMissionPhaseMarker::CreateMarker> contract [Battaglia_BoardShip_VeryEasy], "
+                "contractDefinitionId[48c283cc-ab8f-45a8-ba52-20913315b90c], objectiveId []\n")
+        f.write(line % ("2026-12-25T05:45:50.918Z", "R97 Shotgun"))
+    contracts = {"v": "test", "names": ["Lawson Mining Laser", "Marlin", "RN-7s", "S00 Hofstede"],
+                 "c": {"48c283cc-ab8f-45a8-ba52-20913315b90c": ["Battaglia_BoardShip_VeryEasy", [0, 1, 2, 3]]}}
+    json.dump(contracts, open(os.path.join(home, "contracts_cache.json"), "w"))
+    return live, home, line
+
+
+def _bp_wait(b, state="ready", secs=10):
+    t0 = time.time()
+    while time.time() - t0 < secs and b.state != state:
+        time.sleep(0.05)
+    return b.state == state
+
+
+@test("49", "BLUEPRINTS: old logs read once (then only new ones), Game.log followed live, NEW, mission lookup, "
+            "own list file, a new Game.log, RESET LIST")
+def _():
+    import json as _json
+    from handdeck import bpstore
+    bpstore.CONTRACTS_URL = "http://127.0.0.1:9/none.json"          # offline: the saved table is used
+    live, home, line = _bp_world()
+    logs = []
+    b = bpstore.Blueprints(home, lambda: [live], logs.append, "test")
+    b.start()
+    ok_ready = _bp_wait(b)
+    res = {"ready": ok_ready, "branch LIVE": b.branch == "LIVE",
+           "old + current, no echo duplicates": sorted(e["n"] for e in b.owned.values()) == ["Arbor MH1 Mining Laser", "R97 Shotgun"],
+           "nothing NEW at start": b.recent(5)[0][2] is False and not b.take_events(),
+           "contract from Game.log": b.log_contract == "48c283cc-ab8f-45a8-ba52-20913315b90c"}
+    m = b.mission(b.log_contract)
+    res["mission: 4, none owned"] = m is not None and len(m) == 4 and not any(o for _n, o in m)
+    with open(os.path.join(live, "Game.log"), "a") as f:
+        f.write(line % ("2026-12-25T22:10:00.000Z", "Marlin"))
+    time.sleep(1.6)
+    ev = b.take_events()
+    m = b.mission("48c283cc-ab8f-45a8-ba52-20913315b90c")
+    res["live: Marlin NEW"] = ev == ["Marlin"] and b.recent(1)[0][:1] == ("Marlin",) and b.recent(1)[0][2] is True
+    res["mission: Marlin owned, listed last"] = m[-1] == ("Marlin", True)
+    res["unknown contract: None"] = b.mission("00000000-0000-0000-0000-000000000000") is None
+    d = _json.load(open(os.path.join(home, "blueprints_LIVE.json")))
+    res["list file"] = d.get("handdeck_blueprints") == 1 and len(d["owned"]) == 3 and len(d["scanned"]) == 1
+    # the game starts again: a shorter Game.log; the old one is now in logbackups
+    with open(os.path.join(live, "Game.log"), "w") as f:
+        f.write(line % ("2026-12-25T06:00:00.000Z", "RN-7s"))
+    time.sleep(1.6)
+    res["new Game.log followed"] = b.take_events() == ["RN-7s"]
+    b.close()
+    # next start: old logs already read (nothing to read), the list is loaded
+    b2 = bpstore.Blueprints(home, lambda: [live], logs.append, "test")
+    b2.start()
+    _bp_wait(b2)
+    res["second start: no old logs to read"] = b2.progress == (0, 0) and len(b2.owned) == 4
+    b2.reset()
+    _bp_wait(b2, "ready")
+    empty = len(b2.owned) == 0
+    with open(os.path.join(live, "Game.log"), "a") as f:
+        f.write(line % ("2099-01-01T10:00:00.000Z", "S00 Hofstede"))
+    time.sleep(1.6)
+    res["RESET LIST: empty, then only new ones count"] = empty and sorted(b2.owned) == ["s00 hofstede"]
+    b2.close()
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("50", "BLUEPRINTS on the panel: the MISSION panel's BP view, its tap opens the list, BACK, RESET LIST held, "
+            "NEW BLUEPRINT band, PLEASE STAND BY while reading")
+def _():
+    from handdeck import panel, model, bpstore, mock_game as MG
+    bpstore.CONTRACTS_URL = "http://127.0.0.1:9/none.json"
+    live, home, _line = _bp_world()
+    b = bpstore.Blueprints(home, lambda: [live], LOG.append, "test")
+    panel.BP = b
+    b.state, b.progress = "scanning", (412, 1060)
+    model.set_style("handdeck")
+    panel.relayout("INFO")
+    f = MG.api_pb2.TelemetryStreamResponse()
+    f.actor.state.player_name = "x"
+    f.actor.state.tracked_contract.revision = 1
+    dt = f.actor.state.tracked_contract.details
+    dt.title, dt.giver_name, dt.contract_id = "Ship In Distress", "Battaglia", "48c283cc-ab8f-45a8-ba52-20913315b90c"
+    tele = types.SimpleNamespace(frame=f, allowed=set(), status="streaming")
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
+    deck.ui["page"] = "INFO"
+    mi = [i for i, k in enumerate(model.PAGES["INFO"]) if k and k.get("panel") == "mission"][0]
+    stand = panel.render(deck.ui, f, set(), "streaming")
+    deck.ui["page"] = "BPLIST"
+    stand_list = panel.render(deck.ui, f, set(), "streaming")
+    deck.ui["page"] = "INFO"
+    b.start()
+    _bp_wait(b)
+    views = []
+    for _ in range(3):
+        deck.press(("btn", mi), False)
+        views.append(deck.ui["page"] if deck.ui["page"] == "BPLIST" else deck.ui["views"].get(("INFO", mi)))
+    img_list = panel.render(deck.ui, f, set(), "streaming")
+    held = deck.press(("btn", 14), False)
+    hold_s = deck.hold_for(("btn", 14))
+    deck.press(("btn", 12), False)
+    back = deck.ui["page"]
+    L = panel.LAYOUT
+    L.bpnew_name, L.bpnew_until = "Marlin", time.time() + 20
+    sl, ok = L.bpnew_box()
+    hit = L.hit((sl[0] + sl[2]) / 2, (sl[1] + sl[3]) / 2)
+    img_band = panel.render(deck.ui, f, set(), "streaming")
+    deck.press(hit, False)
+    opened = deck.ui["page"]
+    L.bpnew_until = 0.0
+    b.close()
+    panel.BP = None
+    for name, im in (("bp-stand-by", stand), ("bp-stand-by-list", stand_list), ("bp-list", img_list), ("bp-band", img_band)):
+        im.save(os.path.join(tempfile.gettempdir(), "hd-test-%s.png" % name))
+    ok_ = views == ["OBJ", "BP", "BPLIST"] and held == "hold" and hold_s == 2.0 and back == "INFO" and hit == ("bpnew", "list") \
+        and opened == "BPLIST" and deck.ui["views"].get(("INFO", mi)) == "MSN"
+    return ok_, "taps %s, reset %s (%.0f s), back %s, band %s -> %s" % (views, held, hold_s, back, hit, opened)
+
+
+@test("51", "voices: radio sound; one sound at a time (PULL UP cuts in, a click never over a voice); PULL UP and "
+            "ALTITUDE said again while they last; GEAR GOING DOWN / UP only on a change")
+def _():
+    from handdeck import alerts as AL, voices
+    t = np.arange(0, 1.0, 1 / 16000.0)
+    a = (0.4 * np.sin(2 * np.pi * 220 * t) * (t > 0.2) * (t < 0.8)).astype(np.float32)
+    out = voices.radio(a, 16000)
+    trimmed = 0.55 < len(out) / 22050.0 < 0.75 and int(np.max(np.abs(out))) > 20000
+    played = []
+    M._play = played.append
+    snd = M.Sounds()
+    snd.files.update({"v_altitude": "alt.wav", "v_pullup": "pu.wav", "pip": "pip.wav"})
+    snd.dur.update({"v_altitude": 1.0, "v_pullup": 0.9, "pip": 0.05})
+    a1 = snd.play("v_altitude", M.PRIO["altitude"])
+    a2 = snd.play("pip", M.PRIO["beep"])                 # less important: waits
+    a3 = snd.play("v_pullup", M.PRIO["pull_up"])         # more important: cuts in
+    M.SOUNDS.busy_until = time.time() + 1
+    M.play("click.wav", True)                            # never over a voice
+    M.SOUNDS.busy_until = 0
+    prio = a1 and not a2 and a3 and played == ["alt.wav", "pu.wav"]
+    cfg = dict(AL.DEFAULTS)
+    al = AL.Alerts(cfg)
+    al.repeat["pull_up"] = 1.0
+    fr = _alert_frame(radar=80, vsi=-2)                  # ALTITUDE
+    s0 = [al.update(fr, x) for x in (0.0, 0.6, 2.0, 3.7)]
+    rep_alt = s0[1] == ["altitude"] and s0[2] == [] and s0[3] == ["altitude"]
+    fr2 = _alert_frame(radar=60, vsi=-20)                # PULL UP (ALTITUDE quiet meanwhile)
+    s1 = [al.update(fr2, x) for x in (10.0, 10.3, 11.0, 11.4)]
+    rep_pu = s1[1] == ["pull_up"] and s1[2] == [] and s1[3] == ["pull_up"]
+    names = (AL.sound_for("pull_up", {"v_pullup"}), AL.sound_for("pull_up", set()))
+    co = AL.Alerts(dict(AL.DEFAULTS))
+    seq = [co.callout(_alert_frame(gear=g)) for g in (3, 3, 4, 1, 1, 2, 3)]   # 3 deployed, 4 retracting, 1 retracted, 2 deploying
+    callouts = seq == [None, None, "gear_up", None, None, "gear_down", None]
+    ok = trimmed and prio and rep_alt and rep_pu and names == ("v_pullup", "red") and callouts
+    return ok, "radio %s, priority %s, ALTITUDE again %s, PULL UP again %s, voice/tone %s, callouts %s" % (
+        trimmed, prio, rep_alt, rep_pu, names, seq)
+
+
+@test("52", "header: current version under the status; UPDATE badge while a new one is out, a tap opens SET > UPDATES")
+def _():
+    from handdeck import panel, model
+    model.set_style("handdeck")
+    panel.relayout("PILOT")
+    tele = types.SimpleNamespace(frame=None, allowed=set(), status="streaming")
+    deck = M.Deck({"locked": False, "hold_s": 0.5}, tele)
+    deck.ui.update(version="0.9.11", update_to=None)
+    panel.render(deck.ui, None, set(), "demo")
+    none_box = panel.LAYOUT.update_box
+    deck.ui["update_to"] = "0.9.12"
+    img = panel.render(deck.ui, None, set(), "demo")
+    ub = panel.LAYOUT.update_box
+    hit = panel.LAYOUT.hit((ub[0] + ub[2]) / 2, (ub[1] + ub[3]) / 2) if ub else None
+    hit_l = panel.LAYOUT.hit_laser((ub[0] + ub[2]) / 2, (ub[1] + ub[3]) / 2) if ub else None
+    deck.press(hit, False)
+    n = [i for i, it in enumerate(settings.SET_LIST) if it and it[0] == "update"][0]
+    img.save(os.path.join(tempfile.gettempdir(), "hd-test-header.png"))
+    ok = none_box is None and ub is not None and hit == ("update", None) and hit_l == ("update", None) \
+        and deck.ui["page"] == "SET" and deck.ui["set_page"] == n // panel.SET_ROWS
+    return ok, "badge %s, hit %s, laser %s, SET page %d" % (ub, hit, hit_l, deck.ui["set_page"] + 1)
+
+
+@test("53", "PRESS TEST: three presses set when a press counts (never under 6 mm, 8 mm before your usual deepest "
+            "point); SKIP; the zip copy installs with the setup's pages")
+def _():
+    from handdeck import panel, updater
+    panel.relayout("PILOT")
+    key, skip = panel.press_boxes()
+    # the press-depth rule, as main.press_test uses it
+    rule = lambda deep: min(0.025, max(0.006, deep + 0.008))      # noqa: E731
+    r = [round(rule(d) * 1000) for d in (-0.030, 0.0, 0.010, 0.040)]
+    u = updater.Updater.__new__(updater.Updater)
+    u.home, u.on, u.state, u.version = tempfile.mkdtemp(), True, "available", "0.9.11"
+    u.info = {"version": "0.9.12", "url": "https://example.org/s.exe", "sha256": "ab"}
+    zip_txt = (u.can_install(), u.installed(), u.text())
+    open(os.path.join(u.home, "unins000.exe"), "w").close()
+    inst_txt = u.text()
+    ok = r == [6, 8, 18, 25] and key[2] - key[0] > 100 and skip[0] > key[2] and zip_txt == (True, False, "INSTALL 0.9.12 (SETUP)") \
+        and inst_txt == "INSTALL 0.9.12"
+    return ok, "press at %s mm for deepest -30/0/10/40 mm; zip copy %s; installed %s" % (r, zip_txt, inst_txt)
 
 
 if __name__ == "__main__":

@@ -222,6 +222,7 @@ class Watch:
         style = self.cfg.get("wrist_look", "watch")
         now = time.time()
         bright = snapping or now - self.flash_t < 0.4
+        self.vr.attach_dev = self.vr.watch_device(side)     # strap and face ride on the hand (see vr._place)
         try:
             self._textures(style, bright)
             # the strap: pieces round the wrist, only the ones turned towards your eyes (the arm hides the rest)
@@ -253,9 +254,12 @@ class Watch:
             else:
                 self.vr._hide(self.face)
             self.frame = (fp, z)
+            self.vr.attach_dev = None                       # the beam joins the panel: placed in the room
             self._beam(fp, beam_to, eye)
         except openvr.OpenVRError:
             pass
+        finally:
+            self.vr.attach_dev = None
 
     def _beam(self, fp, beam_to, eye):
         level = float(self.cfg.get("beam", 0.5))

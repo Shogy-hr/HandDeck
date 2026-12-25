@@ -28,8 +28,10 @@ Donors get nothing extra: no early access, no priority support.
 DATA AND PRIVACY
 Telemetry stays on your PC. The only thing HandDeck does on the internet is the update check: at start and every
 6 hours it downloads one small file, shogy-hr.com/handdeck/version.json (the site sees your IP address and the
-HandDeck version, nothing else is sent). SET > UPDATES = OFF turns it off. It writes a log, HandDeck_log.txt, in
-this folder. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
+HandDeck version, nothing else is sent). SET > UPDATES = OFF turns it off. For BLUEPRINTS it also downloads the
+mission table once (shogy-hr.com/handdeck/contracts.json) and reads the game's own log files on your PC (Game.log
+and logbackups): only the "Received Blueprint" lines and the id of the mission you take. Nothing from them leaves
+your PC. It writes a log, HandDeck_log.txt, in this folder. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
 
 HAND TRACKING (bare hands)
 Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
@@ -53,14 +55,19 @@ waiting for it). Its icon sits next to the clock: hover for what it is doing; ri
 Stop HandDeck, Open HandDeck folder, Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
-closes after the start; HandDeck then runs without a window too, with the icon next to the clock.
+closes after the start; HandDeck then runs without a window too, with the icon next to the clock. Its desktop
+shortcut is called "SC HandDeck (zip)", so it never takes the place of the setup's "SC HandDeck".
 
-UPDATES (SET page 13)
+UPDATES (SET page 14)
+The panel's header shows the version you run ("current version 0.9.11" under LINKED). When a new one is out, an
+orange NEW x.y.z / UPDATE badge sits left of LINKED: tap it and SET opens on CHECK FOR UPDATES.
 CHECK FOR UPDATES: tap to check now. It shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message
 on the panel and at the tray icon tells you once).
 Tap it twice: HandDeck downloads the new setup, checks it (SHA-256), installs it and starts again by itself.
-SteamVR and the game keep running. Nothing is ever installed without your taps. A HandDeck from the zip only says
-that a new version is out (get it at shogy-hr.com/handdeck). UPDATES = OFF: no checking at all.
+SteamVR and the game keep running. Nothing is ever installed without your taps. A HandDeck from the zip offers
+INSTALL x.y.z (SETUP): it downloads and checks the setup the same way and opens it with its pages, so you move
+from the zip to the installed HandDeck (the tray menu has "Install HandDeck x (setup)" too). UPDATES = OFF: no
+checking at all.
 
 ONE WINDOW
 The HandDeck panel is the only window: press its buttons with your finger, or with the controller laser (or
@@ -159,7 +166,8 @@ While a game has the focus, SteamVR gives HandDeck almost no finger data, so the
 finger. With this on (the default) HandDeck takes the finger data straight from UmeFrame's driver on this PC: it sets
 debug_skeleton = 1 in %LOCALAPPDATA%\FrameHandTracking\driver.txt (UmeFrame reads it live, no SteamVR restart) and
 listens on 127.0.0.1:27873. Turning it off sets it back to 0, if HandDeck was the one that turned it on.
-Calibrate the finger again after turning it on.
+Calibrate the finger again after turning it on. Its < > keys must be held (like EXIT SEAT), so a stray tap can't
+switch it; turning it off shows FINGER DATA OFF on the panel.
 
 HANDS FOR OBS (SET)
 Only for streaming or recording from the PC with OBS (OpenVR Capture or SteamVR's VR View). OBS only sees what the
@@ -171,18 +179,23 @@ recording already shows the Frame's own hands, so leave it off.
 ALERTS (SET pages 9 to 12)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
 what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, hull, the missile
-warning light); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it) or LIGHT + SOUND:
-  Near the ground, gear UP (flying):
-  ALTITUDE (amber): under 100 m over the ground and going down. Default: LIGHT + SOUND.
-  PULL UP (red, blinks, beeps while it lasts): the ground is less than 5 s away at your sink rate (sinking faster
-    than 4 m/s). Default: LIGHT + SOUND.
-  GEAR UP (amber): under 20 m, sinking, gear still up. Default: LIGHT + SOUND.
+warning light); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it) or LIGHT + SOUND
+(LIGHT + VOICE for the two ground warnings):
+  Near the ground, gear UP (flying), called out like in a fighter jet:
+  ALTITUDE (amber): under 100 m over the ground and going down. A voice says "ALTITUDE, ALTITUDE", again every
+    3 s while it lasts. Default: LIGHT + VOICE.
+  PULL UP (red, blinks): the ground is less than 5 s away at your sink rate (sinking faster than 4 m/s). "PULL UP,
+    PULL UP" without a pause while it lasts; it goes before ALTITUDE. Default: LIGHT + VOICE.
+  The voice is Windows' own female voice, made once on your PC at the first start and given a radio sound
+  (app\input, next to the alert tones). On a Windows without that voice the warnings beep instead.
+  GEAR CALLOUTS (ON / OFF, default ON): "GEAR GOING DOWN" / "GEAR GOING UP" when the gear starts to move.
   Gear DOWN or coming down (landing): no ALTITUDE and no PULL UP. Instead:
   LANDING BEEPS (ON / OFF, default ON): beeps from 30 m over the ground, faster the lower you get, a steady tone in
     the last metre; they stop when you touch down (LANDED). Only while you go down: quiet while you hover.
   MISSILE (red, blinks, beeps while it lasts): the ship's incoming missile warning is on. Default: LIGHT + SOUND.
   DECOUPLED (amber), DOOR OPEN (amber, only in the air), LANDED (green: the ship is really on the ground).
   HEALTH / HULL (red): your health under 40 %, or the ship's hull under 35 %.
+  NEW BLUEPRINT (green, a chime): you just received a blueprint (see BLUEPRINTS).
   The ground alerts are for ships (not ground vehicles) and the pilot's seat.
 EDGE GLOW (default OFF): a soft red glow round the edge of your view while a red alert is on.
 
@@ -199,6 +212,9 @@ each dot (where you see your fingertip) and hold it still until the ring is full
 the tracked fingertip is from where you really touch, and corrects it from then on (finger_calibration.json in this
 folder; calibrate again any time). It also fixes where the dot sits when the game holds back finger data and
 HandDeck only knows the hand's position. Calibrate again after changing hand-tracking models.
+PRESS TEST (step 4, can be skipped): after the three dots, press a gold key three times the way you normally press.
+HandDeck sees how deep your finger goes and sets when a press counts and when it lets go (press_mm and release_mm
+in config.ini [touch]): FINGER CALIBRATED - PRESS AT N mm. Tap SKIP to keep the old values.
 CALIBRATE AT START: ASK (the default) offers CALIBRATE FINGER? with START and LATER for 12 seconds the first time
 the panel shows after the game links; ALWAYS starts the calibration then; OFF never asks.
 
@@ -228,11 +244,25 @@ Close your hand into a fist on the panel (anywhere on it) and move your hand; op
 Or hold a fingertip on the dotted handle at the top of the panel for half a second: it grabs and follows your finger
 every way, also further away or closer.
 While the panel moves its whole edge glows and it says MOVING: HOLD STILL TO PIN IT. Hold your hand (or the
-controller) still and it counts down PINNING IT HERE 3, 2, 1 and stays there - whichever way you moved it. With a laser (a controller or the finger gun) shoot the top bar of the panel: the panel
+controller) still for 2 seconds and it pins there - whichever way you moved it. A shaky hand or a short tracking
+jump doesn't start the count again; only a real move (more than 4 cm for a quarter of a second) does. With a laser (a controller or the finger gun) shoot the top bar of the panel: the panel
 hangs on the beam and swings with it; push your hand forward to send it further away (even far), pull it back to
 bring it closer, and click (or shoot) again to pin it there. The new place is saved: RECENTER brings the panel back to that place in front of you, RESET POSITION to
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands, from where it is now, in 2 cm steps;
 while you move the panel by hand they show its distance and height as it goes.
+
+BLUEPRINTS (INFO page, MISSION panel)
+Tap the MISSION panel to switch it MSN > OBJ > BP. The BP view shows how many blueprints the mission you track can
+give, how many you already have (OWNED) and which are NOT YET yours. Tap it again for the BLUEPRINTS list: the
+mission's blueprints (NOT YET / OWNED) and the ones you received lately, with < BACK, PAGE and NEXT.
+When the game says "Received Blueprint", HandDeck shows NEW BLUEPRINT with its name for 20 s (SEE LIST / OK) and
+plays a chime (ALERT: NEW BLUEPRINT in SET), even after the game's own message is gone.
+HandDeck keeps its own list: at the first start it reads all your old game logs once (UPDATING BLUEPRINT
+RECORDS - PLEASE STAND BY, with a bar), then only the new ones, and follows Game.log live. The list is saved per
+game branch in this folder (blueprints_LIVE.json, blueprints_PTU.json); the Fabrication Kiosk on shogy-hr.com
+can import it. RESET LIST (hold 2 s, after a wipe) empties it: from then on only blueprints you receive count.
+Which mission gives which blueprints comes from the game's files, in a table on shogy-hr.com that HandDeck
+downloads and keeps for offline use. Blueprints received before your oldest saved log are not known.
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is

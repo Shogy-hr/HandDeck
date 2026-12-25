@@ -138,7 +138,7 @@ def special(label, what):
 # gauges and lamps read StarDeck's fields (fields.py); "qt" is HandDeck's own quantum travel tile
 GAUGE_LOOKS = ("number", "fill", "ring", "arc", "bar")
 # the Stream Deck + dials (here: panels you tap for the next view) and their views
-PANELS = {"pilot": ("PILOT", "LAW", "SEAT"), "nav": ("LOC", "QT"), "mission": ("MSN", "OBJ"),
+PANELS = {"pilot": ("PILOT", "LAW", "SEAT"), "nav": ("LOC", "QT"), "mission": ("MSN", "OBJ", "BP"),
           "flight": ("ALL", "HDG", "SPD", "ALT", "ATM", "G"), "game": ("STATE", "PERF", "LOAD", "NET"),
           "ship": ("ALL", "DEF", "FUEL")}
 PANEL_LABEL = {"pilot": "PILOT", "nav": "NAVIGATION", "mission": "MISSION", "flight": "FLIGHT", "game": "GAME", "ship": "SHIP"}
@@ -527,6 +527,7 @@ def strip_data(frame):
     c = _get(frame, "actor.state.tracked_contract.details") if frame is not None else None
     if c is not None:
         d["msn"] = {"giver": c.giver_name, "title": c.title, "done": c.objectives_completed, "total": c.objectives_total,
+                    "id": c.contract_id,
                     "obj": c.current_objective.text if c.HasField("current_objective") else "",
                     "ends": c.ends_at_unix_ms / 1000.0 if c.HasField("ends_at_unix_ms") else None}
     else:

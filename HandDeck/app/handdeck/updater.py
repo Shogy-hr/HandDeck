@@ -53,7 +53,7 @@ class Updater:
     def can_install(self):
         """This copy can install the new version itself: made by the setup, and the version file names a setup."""
         i = self.info or {}
-        return self.installed() and bool(i.get("url")) and bool(i.get("sha256"))
+        return bool(i.get("url")) and bool(i.get("sha256"))    # a zip copy runs the setup with its pages (below)
 
     def text(self):
         """What SET > CHECK FOR UPDATES shows."""
@@ -66,7 +66,9 @@ class Updater:
             return "UP TO DATE %s" % self.version
         if s == "available":
             v = self.info["version"]
-            return ("INSTALL %s" % v) if self.can_install() else ("NEW: %s ON THE SITE" % v)
+            if not self.can_install():
+                return "NEW: %s ON THE SITE" % v
+            return ("INSTALL %s" % v) if self.installed() else ("INSTALL %s (SETUP)" % v)
         if s == "downloading":
             return "DOWNLOADING %d %%" % round(self.frac * 100)
         if s == "starting":
@@ -152,9 +154,15 @@ class Updater:
                 raise ValueError("the download does not match the version file (SHA-256): not installed")
             self.log("updates: setup %s downloaded and checked (SHA-256 ok); installing" % info["version"])
             flags = 0x00000008 | 0x00000200          # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: it outlives us
-            subprocess.Popen([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
-                              "/LOG=" + os.path.join(self.home, "HandDeck_update_log.txt")],
-                             creationflags=flags if sys.platform == "win32" else 0, close_fds=True)
+            log = "/LOG=" + os.path.join(self.home, "HandDeck_update_log.txt")
+            if self.installed():
+                args = [path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", log]
+            else:
+                # a HandDeck from the zip: the setup with its pages installs HandDeck for this Windows user (it then
+                # updates itself from VR); this copy closes, your settings in its folder stay where they are
+                args = [path, log]
+                self.log("updates: this HandDeck is from the zip: starting the setup with its pages")
+            subprocess.Popen(args, creationflags=flags if sys.platform == "win32" else 0, close_fds=True)
             self.state = "starting"
             on_started()
         except Exception as e:

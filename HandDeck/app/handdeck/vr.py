@@ -445,6 +445,14 @@ class VR:
         b = hb[1][[1, 5, 7, 10, 12, 15, 17, 20, 22, 25]]
         return b @ dm[:, :3].T + dm[:, 3]
 
+    def watch_device(self, side, now=None):
+        """The SteamVR device of the hand the watch is on (the one its finger bones come from), or None."""
+        now = now or time.time()
+        hb = self.hand_bones.get(side)
+        if not hb or now - hb[2] > 1.0:
+            return None
+        return hb[0]
+
     def watch_frame(self, side, now=None):
         """Where a watch sits on that hand: (centre of the wrist a little towards the elbow, direction to the
         fingers, back of the hand, thumb side), all in the room, from the finger tracking bones; None without them."""
@@ -1684,7 +1692,18 @@ class VR:
         if abs(width - slot["w"]) > 0.0005:
             self.ov.setOverlayWidthInMeters(o, width)
             slot["w"] = width
-        self.ov.setOverlayTransformAbsolute(o, openvr.TrackingUniverseStanding, np_to_m34(m))
+        dev = getattr(self, "attach_dev", None)
+        dm = self.device_m(dev) if dev is not None else None
+        if dm is not None:
+            # held by the hand in SteamVR: it moves with the hand every frame even when HandDeck is late (the game
+            # loading, a busy PC); HandDeck only says where on the hand it sits
+            R, t = dm[:, :3], dm[:, 3]
+            rel = np.zeros((3, 4))
+            rel[:, :3] = R.T @ m[:, :3]
+            rel[:, 3] = R.T @ (m[:, 3] - t)
+            self.ov.setOverlayTransformTrackedDeviceRelative(o, dev, np_to_m34(rel))
+        else:
+            self.ov.setOverlayTransformAbsolute(o, openvr.TrackingUniverseStanding, np_to_m34(m))
         if not slot["shown"]:
             self.ov.showOverlay(o)
             slot["shown"] = True

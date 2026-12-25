@@ -3,8 +3,10 @@
 Display only: everything here comes from what the game reports, and nothing is ever sent back to the game.
 
 Each alert has a mode in SET: OFF, LIGHT (the watch shows it) or SOUND (the watch shows it and you hear it).
-Near the ground: with the gear up, ALTITUDE (low and going down) and PULL UP (the ground in under 5 s); with the
-gear down or coming down you are landing, so those stay quiet and LANDING BEEPS count you down to the ground.
+Near the ground, as in a fighter jet: with the gear up the voice says "ALTITUDE, ALTITUDE" (low and going down, again
+every 3 s) and "PULL UP, PULL UP" (the ground in under 5 s, without a pause until you climb); with the gear down or
+coming down you are landing, so those stay quiet and LANDING BEEPS count you down to the ground. GEAR CALLOUTS say
+"GEAR GOING DOWN" / "GEAR GOING UP" when the gear starts to move. NEW BP: a blueprint just arrived (bpstore.py).
 """
 import io
 import math
@@ -22,16 +24,20 @@ KINDS = (
     ("missile", "MISSILE", RED, True, "al_missile"),
     ("health", "HEALTH LOW", RED, True, "al_health"),
     ("hull", "HULL LOW", RED, True, "al_health"),
-    ("gear", "GEAR UP", AMBER, True, "al_gear"),
     ("altitude", "ALTITUDE", AMBER, False, "al_altitude"),
     ("decoupled", "DECOUPLED", AMBER, False, "al_decoupled"),
     ("doors", "DOOR OPEN", AMBER, False, "al_doors"),
     ("landed", "LANDED", GREEN, False, "al_landed"),
+    ("blueprint", "NEW BP", GREEN, True, "al_blueprint"),
 )
 BY_KIND = {k[0]: k for k in KINDS}
 MODES = ("off", "light", "sound")
-DEFAULTS = {"al_pullup": "sound", "al_missile": "sound", "al_health": "light", "al_gear": "sound",
-            "al_altitude": "sound", "al_decoupled": "light", "al_doors": "light", "al_landed": "light"}
+DEFAULTS = {"al_pullup": "sound", "al_missile": "sound", "al_health": "light", "al_altitude": "sound",
+            "al_decoupled": "light", "al_doors": "light", "al_landed": "light", "al_blueprint": "sound"}
+# spoken (voices.py makes them with the PC's own Windows voice; the colour tone when there is no voice)
+VOICE = {"pull_up": "v_pullup", "altitude": "v_altitude"}
+# while it lasts it is said again: PULL UP without a pause (the voice's own length), ALTITUDE every 3 s
+REPEAT = {"pull_up": None, "altitude": 3.0, "missile": 1.2}
 RED_KINDS = ("pull_up", "missile", "health", "hull")
 
 PULL_UP_TTI_S = 5.0          # PULL UP: the ground is less than this many seconds away at the present sink rate
@@ -39,11 +45,10 @@ PULL_UP_MAX_M = 300.0        # ... and closer than this (radar altitude)
 SINK_M_S = 4.0               # ... sinking faster than this (m/s)
 ALTITUDE_M = 100.0           # ALTITUDE: this low over the ground and sinking (SINK_ALT_M_S), gear up
 SINK_ALT_M_S = 1.0
-GEAR_UP_M = 20.0             # GEAR UP: this low over the ground, sinking, gear retracted
 BEEP_FROM_M = 30.0           # LANDING BEEPS (gear down): from this high, faster and faster down to the ground
 BEEP_STEADY_M = 1.0          # ... and a steady tone below this
 BEEP_SINK_M_S = 0.3          # only while you go down (quiet while you hover)
-# with the gear down or coming down you are landing: no PULL UP / ALTITUDE / GEAR UP, the beeps instead
+# with the gear down or coming down you are landing: no PULL UP / ALTITUDE, the beeps instead
 LANDING_GEAR = (model.ON, model.DEPLOYING)
 NOT_FLYING = ("GROUND", "GRAVLEV", "BOAT")      # vehicle types the ground alerts are not for
 MISSILE_ON = (3, 4, 5, 6)    # the missile annunciator: minor or major, flashing or steady
@@ -91,8 +96,6 @@ def raw(frame):
                     out["pull_up"] = True
                 elif vsi < -SINK_ALT_M_S and radar < ALTITUDE_M:
                     out["altitude"] = True
-                if gear == model.OFF and radar < GEAR_UP_M and vsi < -0.5:
-                    out["gear"] = True
         if model.read_state(frame, model.F["doors"]) == model.ON:
             out["doors"] = True
     if model.read_state(frame, model.F["decouple"]) == model.ON:     # decouple is ifcs_coupled turned round
@@ -134,7 +137,7 @@ def beep_gap(frame):
 class Alerts:
     """Steadies the raw alerts (an alert shows after ON_S, goes after OFF_S), picks the one for the watch and says
     when to sound."""
-    ON_S = {"pull_up": 0.25, "landed": 0.6}
+    ON_S = {"pull_up": 0.25, "landed": 0.6, "blueprint": 0.0}
     OFF_S = 1.0
 
     def __init__(self, cfg, log=None):
@@ -145,14 +148,43 @@ class Alerts:
         self.last_true = {}
         self.beeped = {}      # kind -> last time it sounded
         self.beep_t = -1e9    # last landing beep
+        self.ext = {}         # kind -> until: alerts from outside the telemetry (NEW BP)
+        self.gear_was = None  # the gear state in the last frame (for GEAR CALLOUTS)
+        self.repeat = dict(REPEAT)    # HandDeck sets PULL UP's to the length of its voice
 
     def mode(self, kind):
         return self.cfg.get(BY_KIND[kind][4], DEFAULTS[BY_KIND[kind][4]])
+
+    def push(self, kind, secs=6.0, now=None):
+        """An alert that doesn't come from the telemetry (a new blueprint): shows (and sounds) for secs."""
+        now = time.time() if now is None else now
+        self.ext[kind] = now + secs
+
+    def callout(self, frame):
+        """GEAR CALLOUTS: "gear_down" when the gear starts to come down, "gear_up" when it starts to go up, else
+        None. Only on a change seen between two frames (not when HandDeck links to a ship whose gear is moving)."""
+        if frame is None or model.enum_text(frame, "actor.state.locomotion") != "SEATED" or not frame.HasField("vehicle"):
+            self.gear_was = None
+            return None
+        g = model.read_state(frame, model.F["gear"])
+        was, self.gear_was = self.gear_was, g
+        if not self.cfg.get("al_callouts", True) or was is None or was == model.UNKNOWN or g == was:
+            return None
+        if g == model.DEPLOYING or (g == model.ON and was == model.OFF):
+            return "gear_down"
+        if g == model.RETRACTING or (g == model.OFF and was == model.ON):
+            return "gear_up"
+        return None
 
     def update(self, frame, now=None):
         """Returns a list of sounds to play now: [kind, ...]."""
         now = time.time() if now is None else now
         r = raw(frame)
+        for k, until in list(self.ext.items()):
+            if now < until:
+                r[k] = True
+            else:
+                self.ext.pop(k)
         sounds = []
         for kind, _lab, _col, _blink, _key in KINDS:
             if self.mode(kind) == "off":
@@ -173,9 +205,12 @@ class Alerts:
                 if kind in self.active and now - self.last_true.get(kind, 0) > self.OFF_S:
                     self.active.pop(kind)
                     self.log("alert over: %s" % BY_KIND[kind][1])
-        # PULL UP and MISSILE keep sounding while they last
-        for kind in ("pull_up", "missile"):
-            if kind in self.active and self.mode(kind) == "sound" and now - self.beeped.get(kind, 0) > 1.2:
+        # PULL UP, ALTITUDE and MISSILE are said (or sound) again while they last; PULL UP takes over from ALTITUDE
+        for kind, every in self.repeat.items():
+            if kind == "altitude" and "pull_up" in self.active:
+                continue
+            if kind in self.active and self.mode(kind) == "sound" and kind not in sounds \
+                    and now - self.beeped.get(kind, 0) >= (every if every else 1.2):
                 sounds.append(kind)
                 self.beeped[kind] = now
         return sounds
@@ -260,6 +295,9 @@ def make_sounds(folder):
     return files
 
 
-def sound_for(kind):
+def sound_for(kind, have=()):
+    """The sound file for an alert: its voice when HandDeck has it, else the tone of its colour."""
+    if kind in VOICE and VOICE[kind] in have:
+        return VOICE[kind]
     col = BY_KIND[kind][2]
     return "red" if col == RED else ("amber" if col == AMBER else "green")

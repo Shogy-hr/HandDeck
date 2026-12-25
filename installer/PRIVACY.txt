@@ -6,12 +6,18 @@ It collects nothing about you and has no accounts, ads or tracking.
 On your own PC only:
 - Star Citizen's game telemetry interface (127.0.0.1), to show ship status and send the buttons you press.
 - SteamVR, and OBS if you use it (127.0.0.1), and the hand tracking driver if installed (127.0.0.1).
+- BLUEPRINTS: Star Citizen's own log files (Game.log and logbackups). HandDeck reads only the "Received
+  Blueprint" lines and the id of the mission you take, and keeps its list in the HandDeck folder
+  (blueprints_LIVE.json / blueprints_PTU.json). Nothing from the logs is sent anywhere.
 
-Over the internet, one thing:
+Over the internet, two things:
 - Update check: at start and every 6 hours HandDeck downloads one small file,
   https://shogy-hr.com/handdeck/version.json, to see whether a newer HandDeck exists. Like any download,
   the site sees your IP address and "HandDeck/<version>" as the program name. Nothing else is sent.
   Turn it off in VR: SET > UPDATES = OFF (or update_check = 0 in config.ini).
+- Mission table for BLUEPRINTS: at start HandDeck downloads https://shogy-hr.com/handdeck/contracts.json (which
+  mission gives which blueprints, from the game's files) and keeps a copy for offline use. The site sees your IP
+  address and the program name, as above. Nothing else is sent.
 - A new version is only downloaded and installed when you choose it (SET > CHECK FOR UPDATES in VR, tap twice, or
   the tray icon > Install). It comes from
   the address in that file (GitHub, github.com/Shogy-hr/HandDeck/releases) and is checked by its SHA-256
@@ -20,5 +26,5 @@ Over the internet, one thing:
 Bug reports are never sent by HandDeck itself: you send them yourself on shogy-hr.com/handdeck/feedback
 or on GitHub, and choose what to attach.
 
-Uninstall: Windows Settings > Apps > HandDeck. Your settings (config.ini) and logs stay in the HandDeck folder
+Uninstall: Windows Settings > Apps > HandDeck. Your blueprint list and logs stay in the HandDeck folder
 unless you delete it.

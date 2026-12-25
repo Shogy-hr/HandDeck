@@ -85,7 +85,7 @@ Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --
 
 [UninstallDelete]
 ; everything HandDeck made is removed; only HandDeck_log.txt stays (for a bug report, see the note added to it),
-; and files the player put here (layout.json, deck.json from the editor)
+; and files the player put here (layout.json, deck.json from the editor) and the blueprint lists (blueprints_*.json)
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\py"
 Type: files; Name: "{app}\config.ini"
@@ -93,6 +93,7 @@ Type: files; Name: "{app}\hand_offsets.json"
 Type: files; Name: "{app}\finger_calibration.json"
 Type: files; Name: "{app}\HandDeck_update_log.txt"
 Type: files; Name: "{app}\update_url.txt"
+Type: files; Name: "{app}\contracts_cache.json"
 Type: filesandordirs; Name: "{localappdata}\ShoGy-HandDeck"
 
 [Code]

@@ -43,9 +43,10 @@ if (-not (Test-Path $py)) {
   Write-Host "Python ready." -ForegroundColor Green
 }
 
-# desktop shortcut "SC HandDeck" with the HandDeck icon (made or refreshed on every start)
+# desktop shortcut "SC HandDeck (zip)" with the HandDeck icon (made or refreshed on every start; the setup's
+# own shortcut is "SC HandDeck", and this one must never replace it)
 try {
-  $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) "SC HandDeck.lnk"
+  $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) "SC HandDeck (zip).lnk"
   $ws = New-Object -ComObject WScript.Shell; $sc = $ws.CreateShortcut($lnk)
   $sc.TargetPath = $env:SC3D_SELF; $sc.WorkingDirectory = $here; $sc.Description = "HandDeck - Star Citizen finger panel (SteamVR)"
   $ico = Join-Path $hd "handdeck.ico"; if (Test-Path $ico) { $sc.IconLocation = "$ico,0" }

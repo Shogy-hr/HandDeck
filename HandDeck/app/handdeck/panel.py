@@ -36,6 +36,7 @@ MID = (14, 36, 36, 255)
 EMPTY = (20, 44, 42, 255)
 HANDLE = (70, 110, 105, 255)
 OK = (121, 224, 180, 255)
+UPDATE_COL = (255, 160, 60, 255)
 WARN = (240, 150, 90, 255)
 
 
@@ -175,6 +176,16 @@ class Layout:
         return self.deck if (self.sd and model.is_sd(self.page)) else self.grid4
 
     offer_until = 0.0          # CALIBRATE FINGER? band: its two halves are keys while it shows
+    update_box = None          # the UPDATE badge in the header (only while a new version is out)
+    bpnew_until = 0.0          # NEW BLUEPRINT band: SEE LIST and OK are keys while it shows
+    bpnew_name = ""
+
+    def bpnew_box(self):
+        """The NEW BLUEPRINT band: (see list half, ok half), or None when it isn't showing."""
+        if time.time() > self.bpnew_until or self.offer_box():
+            return None
+        y0 = self.H - 176
+        return (60, y0, self.W // 2 - 6, y0 + 140), (self.W // 2 + 6, y0, self.W - 60, y0 + 140)
 
     def offer_box(self):
         """The CALIBRATE FINGER? band: (start half, later half), or None when it isn't showing."""
@@ -189,6 +200,15 @@ class Layout:
             for name, (x0, y0, x1, y1) in zip(("start", "later"), ob):
                 if x0 <= u <= x1 and y0 <= v <= y1:
                     return ("offer", name)
+        bb = self.bpnew_box()
+        if bb:
+            for name, (x0, y0, x1, y1) in zip(("list", "ok"), bb):
+                if x0 <= u <= x1 and y0 <= v <= y1:
+                    return ("bpnew", name)
+        if self.update_box:
+            x0, y0, x1, y1 = self.update_box
+            if x0 <= u <= x1 and y0 <= v <= y1:
+                return ("update", None)
         x0, y0, x1, y1 = self.handle
         if x0 <= u <= x1 and y0 <= v <= y1:
             return ("move", None)
@@ -202,6 +222,10 @@ class Layout:
 
     def hit_laser(self, u, v):
         """As hit, but for a laser the whole header strip is the handle (the small handle was hard to hit)."""
+        if self.update_box:
+            x0, y0, x1, y1 = self.update_box
+            if x0 <= u <= x1 and y0 <= v <= y1:
+                return ("update", None)
         if PAD - 4 <= v <= PAD + HEAD_H - 4 and 0 <= u <= self.W:
             return ("move", None)
         return self.hit(u, v)
@@ -213,6 +237,11 @@ class Layout:
         if kind == "offer":
             ob = self.offer_box()
             return (ob[0] if val == "start" else ob[1]) if ob else None
+        if kind == "bpnew":
+            bb = self.bpnew_box()
+            return (bb[0] if val == "list" else bb[1]) if bb else None
+        if kind == "update":
+            return self.update_box
         if kind == "tab":
             return self.tabs.get(val)
         c = self.cells
@@ -234,6 +263,8 @@ def relayout(page=None):
     LAYOUT.page = page
     return LAYOUT
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
+BP = None         # the BLUEPRINTS store (bpstore.Blueprints), set by HandDeck
+BP_LINES = 9      # lines per BLUEPRINTS page
 
 
 def set_pages():
@@ -253,6 +284,8 @@ def render(ui, frame, allowed, status):
         _moving_overlay(img, ui)
     elif LAYOUT.offer_box() and not ui.get("calib"):
         _offer_overlay(img, ui)
+    elif LAYOUT.bpnew_box() and not ui.get("calib"):
+        _bpnew_overlay(img, ui)
     return img
 
 
@@ -272,6 +305,26 @@ def _offer_overlay(img, ui):
         d.rounded_rectangle(box, radius=14, fill=PRESS if prs else (MID if key == "start" else TAB),
                             outline=GOLD if (hov or key == "start") else EDGE, width=4 if hov else 2)
         _center(d, box, txt, font(34), PRESS_INK if prs else (GOLD if key == "start" else INK))
+
+
+def _bpnew_overlay(img, ui):
+    """NEW BLUEPRINT: its name, with SEE LIST and OK (it goes away by itself after 20 s)."""
+    sl, ok = LAYOUT.bpnew_box()
+    band = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    b = ImageDraw.Draw(band)
+    b.rounded_rectangle((40, sl[1] - 92, W - 40, sl[3] + 16), radius=20, fill=(6, 16, 16, 235), outline=GOLD, width=3)
+    img.alpha_composite(band)
+    d = ImageDraw.Draw(img)
+    left = max(0, int(LAYOUT.bpnew_until - time.time()))
+    _center(d, (40, sl[1] - 88, W - 40, sl[1] - 54), "NEW BLUEPRINT  (%d)" % left, font(26), GOLD)
+    name = (LAYOUT.bpnew_name or "").upper()
+    _center(d, (40, sl[1] - 54, W - 40, sl[1] - 10), name, font(_fit_size(d, name, W - 120, 34, 18)), INK)
+    for box, txt, key in ((sl, "SEE LIST", "list"), (ok, "OK", "ok")):
+        hov = ui.get("hover") == ("bpnew", key)
+        prs = ui.get("pressed") == ("bpnew", key)
+        d.rounded_rectangle(box, radius=14, fill=PRESS if prs else (MID if key == "list" else TAB),
+                            outline=GOLD if (hov or key == "list") else EDGE, width=4 if hov else 2)
+        _center(d, box, txt, font(34), PRESS_INK if prs else (GOLD if key == "list" else INK))
 
 
 def _moving_overlay(img, ui):
@@ -319,6 +372,23 @@ def _render(ui, frame, allowed, status):
     d.rounded_rectangle(bx, radius=16, outline=st_col, width=2)
     d.ellipse((bx[0] + 10, bx[1] + 11, bx[0] + 22, bx[1] + 23), fill=st_col)
     d.text((bx[0] + 28, bx[1] + 6), st_txt, font=f, fill=st_col)
+    # the version under the status, and an UPDATE badge left of it while a new version is out (a tap opens
+    # SET > UPDATES)
+    if ui.get("version"):
+        vt = "current version  %s" % ui["version"]
+        d.text((W - PAD - 4 - d.textlength(vt, font=font(14, False)), PAD + 45), vt, font=font(14, False), fill=DIM)
+    LAYOUT.update_box = None
+    if ui.get("update_to"):
+        ux0, ux1 = LAYOUT.handle[2] + 4, bx[0] - 8
+        if ux1 - ux0 >= 80:
+            ub = (ux0, PAD + 4, ux1, PAD + 46)
+            hov_u = ui.get("hover") == ("update", None)
+            d.rounded_rectangle(ub, radius=10, fill=(60, 36, 12, 255) if hov_u else None, outline=UPDATE_COL, width=3 if hov_u else 2)
+            a = "NEW %s" % ui["update_to"]
+            d.text(((ub[0] + ub[2] - d.textlength(a, font=font(12))) / 2, PAD + 6), a, font=font(12), fill=UPDATE_COL)
+            b = "UPDATE"
+            d.text(((ub[0] + ub[2] - d.textlength(b, font=font(21))) / 2, PAD + 20), b, font=font(21), fill=UPDATE_COL)
+            LAYOUT.update_box = ub
     # grab handle (middle of the header)
     hx0, hy0, hx1, hy1 = LAYOUT.handle
     moving = ui.get("moving")
@@ -341,7 +411,7 @@ def _render(ui, frame, allowed, status):
 
     # tabs
     for name, box in LAYOUT.tabs.items():
-        on = name == model.tab_of(ui["page"])
+        on = name == model.tab_of(ui.get("bp_back", "INFO") if ui["page"] == "BPLIST" else ui["page"])
         hov = ui.get("hover") == ("tab", name)
         prs = ui.get("pressed") == ("tab", name)
         fill = GOLD if prs else ACCENT_DARK if on else TAB
@@ -369,6 +439,9 @@ def _render(ui, frame, allowed, status):
         return img
     if ui["page"] == "SET":
         _render_set(d, img, ui)
+        return img
+    if ui["page"] == "BPLIST":
+        _render_bplist(d, img, ui, frame)
         return img
     if status not in ("streaming", "demo"):
         _render_connecting(d, img, status)
@@ -737,6 +810,8 @@ def _draw_panel(d, img, box, btn, data, view, hot):
                 d.line((L + 8, ly, R - 10, ly), fill=INK, width=2)
                 d.polygon([(L, ly - 6), (L + 14, ly), (L, ly + 6)], fill=GOLD)
                 d.ellipse((R - 14, ly - 6, R - 2, ly + 6), outline=INK, width=2)
+    elif p == "mission" and view == "BP":
+        _draw_bp_view(d, (L, y, R, y1), data.get("msn"), compact)
     elif p == "mission":
         m = data.get("msn")
         if not m:
@@ -860,6 +935,175 @@ def _draw_panel(d, img, box, btn, data, view, hot):
 _SHIP_FRAME = [None]       # the frame the ship panel reads (set by render)
 
 
+def bp_contract(m):
+    """The contract the BLUEPRINTS views are for: the tracked one (its id from the game, else from Game.log)."""
+    if not m:
+        return None
+    return m.get("id") or (BP.log_contract if BP is not None else None)
+
+
+def _bp_bar(d, x0, x1, y, frac, h=10):
+    d.rounded_rectangle((x0, y, x1, y + h), radius=4, fill=ACCENT_DARK)
+    if frac > 0:
+        d.rounded_rectangle((x0, y, x0 + (x1 - x0) * max(0.0, min(1.0, frac)), y + h), radius=4, fill=GOLD)
+
+
+def _draw_bp_view(d, box, m, compact):
+    """MISSION panel, BP view: what this mission can give, how many you have, NEW, and a tap opens the list."""
+    L, y, R, y1 = box
+    if BP is None:
+        _center(d, (L, y, R, y1 - 10), "NO DATA", font(20), DIM)
+        return
+    sm = BP.summary(bp_contract(m))
+    if sm["state"] in ("starting", "scanning"):
+        done, total = sm["progress"]
+        frac = done / total if total else 0.0
+        d.text((L, y + 2), "PLEASE STAND BY", font=font(15), fill=GOLD)
+        d.text((L, y + 24), "UPDATING", font=font(19), fill=INK)
+        d.text((L, y + 48), "BLUEPRINTS %d%%" % round(100 * frac), font=font(16), fill=INK)
+        _bp_bar(d, L, R, y1 - 24, frac)
+        return
+    if sm["state"] == "no game":
+        d.text((L, y + 2), "BLUEPRINTS", font=font(15), fill=GOLD)
+        d.text((L, y + 26), "NO GAME LOG", font=font(19), fill=DIM)
+        return
+    ms = sm["mission"]
+    if m and ms:
+        n, have = ms
+        d.text((L, y + 2), "THIS MISSION CAN GIVE", font=font(12), fill=GOLD)
+        t = "%d BLUEPRINT%s" % (n, "" if n == 1 else "S")
+        d.text((L, y + 20), t, font=font(_fit_size(d, t, R - L, 20, 14)), fill=INK)
+        a = "%d NOT YET" % (n - have)
+        d.text((L, y + 45), a, font=font(14), fill=GOLD)
+        d.text((L + d.textlength(a, font=font(14)) + 8, y + 45), "%d OWNED" % have, font=font(14), fill=LEVEL_COL["ok"])
+    else:
+        d.text((L, y + 2), "BLUEPRINTS", font=font(12), fill=GOLD)
+        d.text((L, y + 20), "NO CONTRACT" if not m else "NONE FROM THIS", font=font(18), fill=INK)
+        d.text((L, y + 45), "%d OWNED" % sm["known"], font=font(14), fill=LEVEL_COL["ok"])
+    by = y1 - 30
+    if sm["new"]:
+        t = "%d NEW" % sm["new"]
+        w = d.textlength(t, font=font(14)) + 18
+        d.rounded_rectangle((L, by, L + w, by + 20), radius=6, fill=GOLD)
+        _center(d, (L, by, L + w, by + 20), t, font(14), PRESS_INK)
+        d.text((L + w + 10, by + 2), "TAP: LIST", font=font(13), fill=DIM)
+    else:
+        d.text((L, by + 2), "TAP: LIST", font=font(13), fill=DIM)
+
+
+def bp_entries(m):
+    """The BLUEPRINTS list: [("head", text) | ("bp", name, owned) | ("recent", name, time, new)]."""
+    out = []
+    if BP is None:
+        return out
+    if m:
+        ms = BP.mission(bp_contract(m))
+        if ms:
+            out.append(("head", "THIS MISSION CAN GIVE"))
+            out += [("bp", n, o) for n, o in ms]
+        elif BP.contracts is None and BP.state in ("starting", "scanning"):
+            out.append(("head", "LOADING THE MISSION TABLE ..."))
+        elif BP.contracts is None:
+            out.append(("head", "NO MISSION TABLE YET (IT COMES FROM SHOGY-HR.COM ONCE)"))
+        else:
+            out.append(("head", "THIS MISSION GIVES NO BLUEPRINTS WE KNOW OF"))
+    else:
+        out.append(("head", "NO CONTRACT TRACKED"))
+    rec = BP.recent(30)
+    out.append(("head", "RECENTLY RECEIVED" if rec else "NO BLUEPRINTS RECEIVED YET"))
+    out += [("recent", n, t, new) for n, t, new in rec]
+    return out
+
+
+def bp_pages(m, scanning=False):
+    per = BP_LINES - (3 if scanning else 0)
+    return max(1, (len(bp_entries(m)) + per - 1) // per)
+
+
+def bp_action(i):
+    """What a cell on the BLUEPRINTS page does (bottom row only): back, page, reset (held), or None."""
+    return {12: ("back",), 13: ("page", 1), 14: ("reset",), 15: ("page", 1)}.get(i)
+
+
+def _when(t):
+    """2026-12-25T05:45:50.918Z -> 05:45 today, else 24 DEC (shown in your PC's time zone)."""
+    try:
+        tt = time.strptime(t[:19], "%Y-%m-%dT%H:%M:%S")
+        import calendar
+        lt = time.localtime(calendar.timegm(tt))
+        now = time.localtime()
+        if lt.tm_year == now.tm_year and lt.tm_yday == now.tm_yday:
+            return time.strftime("%H:%M", lt)
+        if lt.tm_year == now.tm_year and now.tm_yday - lt.tm_yday == 1:
+            return "YESTERDAY"
+        return time.strftime("%d %b", lt).upper()
+    except (ValueError, TypeError, OverflowError):
+        return ""
+
+
+def _render_bplist(d, img, ui, frame):
+    m = model.strip_data(frame).get("msn") if frame is not None else None
+    c = LAYOUT.grid4
+    x0, y0, x1 = c[0][0], c[0][1], c[3][2]
+    yb = c[11][3]
+    d.rounded_rectangle((x0, y0, x1, yb), radius=16, fill=_c(*[int(v * 0.7) for v in BG[:3]]), outline=EDGE, width=2)
+    d.text((x0 + 18, y0 + 10), "BLUEPRINTS", font=font(26), fill=GOLD)
+    if m:
+        sub = ("%s  \u00b7  %s" % ((m.get("title") or "").upper(), (m.get("giver") or "").upper())).strip(" \u00b7")
+        sub = _fit_text(d, sub, x1 - x0 - 230, 14, 11)
+        d.text((x1 - 18 - d.textlength(sub, font=font(14)), y0 + 20), sub, font=font(14), fill=DIM)
+    y = y0 + 48
+    scanning = BP is not None and BP.state in ("starting", "scanning")
+    if scanning:
+        done, total = BP.progress
+        frac = done / total if total else 0.0
+        d.rounded_rectangle((x0 + 12, y, x1 - 12, y + 92), radius=12, fill=(6, 16, 16, 255), outline=GOLD, width=2)
+        _center(d, (x0 + 12, y + 6, x1 - 12, y + 34), "UPDATING BLUEPRINT RECORDS  -  PLEASE STAND BY", font(19), GOLD)
+        _center(d, (x0 + 12, y + 38, x1 - 12, y + 62), "READING YOUR GAME LOGS: %d OF %d (FIRST TIME ONLY)" % (done, total), font(15), INK)
+        _bp_bar(d, x0 + 44, x1 - 44, y + 70, frac, 12)
+        y += 106
+    ents = bp_entries(m)
+    per = BP_LINES - (3 if scanning else 0)
+    pages = max(1, (len(ents) + per - 1) // per)
+    pg = ui.get("bp_page", 0) % pages
+    for e in ents[pg * per:(pg + 1) * per]:
+        if e[0] == "head":
+            d.text((x0 + 18, y + 6), e[1], font=font(15), fill=DIM)
+            y += 30
+            continue
+        row = (x0 + 12, y, x1 - 12, y + 34)
+        new = e[0] == "recent" and e[3]
+        d.rounded_rectangle(row, radius=8, fill=MID, outline=GOLD if new else EDGE, width=2 if new else 1)
+        tx = x0 + 26
+        if new:
+            d.rounded_rectangle((tx, y + 7, tx + 50, y + 27), radius=5, fill=GOLD)
+            _center(d, (tx, y + 7, tx + 50, y + 27), "NEW", font(14), PRESS_INK)
+            tx += 60
+        if e[0] == "bp":
+            tag, col = ("\u2713 OWNED", LEVEL_COL["ok"]) if e[2] else (("CHECKING..." if scanning else "NOT YET"), DIM if scanning else GOLD)
+        else:
+            tag, col = _when(e[2]), DIM
+        tw = d.textlength(tag, font=font(16))
+        nm = _fit_text(d, e[1].upper(), x1 - 40 - tw - tx, 19, 13)
+        d.text((tx, y + 6), nm, font=font(_fit_size(d, nm, x1 - 40 - tw - tx, 19, 13)), fill=INK)
+        d.text((x1 - 26 - tw, y + 9), tag, font=font(16), fill=col)
+        y += 40
+    # the bottom row: BACK, page, RESET LIST (hold), NEXT
+    labels = {12: "< BACK", 13: "PAGE %d / %d" % (pg + 1, pages), 14: "RESET LIST", 15: "NEXT >"}
+    for i in (12, 13, 14, 15):
+        b = c[i]
+        hov = ui.get("hover") == ("btn", i)
+        prs = ui.get("pressed") == ("btn", i)
+        red = i == 14
+        d.rounded_rectangle(b, radius=14, fill=PRESS if prs else (TAB if i != 13 else EMPTY),
+                            outline=GOLD if hov else (HOLD_RED if red else EDGE), width=4 if hov else 2)
+        _center(d, b, labels[i], font(20 if i != 13 else 18), PRESS_INK if prs else (DIM if i == 13 else INK))
+        hold = ui.get("hold")
+        if red and hold and hold[0] == ("btn", i):
+            frac = max(0.0, min(1.0, hold[1]))
+            d.rounded_rectangle((b[0] + 4, b[3] - 14, b[0] + 4 + (b[2] - b[0] - 8) * frac, b[3] - 6), radius=4, fill=HOLD_RED)
+
+
 def calib_points():
     """The three dots you touch to calibrate the finger: middle, upper left, lower right (texture pixels)."""
     c = LAYOUT.grid4
@@ -868,9 +1112,38 @@ def calib_points():
             (x0 + (x1 - x0) * 0.84, y0 + (y1 - y0) * 0.86)]
 
 
+def press_boxes():
+    """PRESS TEST: the gold key and the SKIP key (texture pixels)."""
+    x0, y0, x1, y1 = _grid_box()
+    cx, cy = (x0 + x1) / 2, y0 + (y1 - y0) * 0.45
+    key = (cx - 110, cy - 70, cx + 110, cy + 70)
+    skip = (x1 - 190, y1 - 90, x1 - 20, y1 - 20)
+    return key, skip
+
+
+def _render_press(d, c):
+    x0, y0, x1, y1 = _grid_box()
+    key, skip = press_boxes()
+    n = len(c.get("dips", []))
+    _center(d, (x0, y0 + 24, x1, y0 + 60), "PRESS TEST  %d / 3" % min(n + 1, 3), font(28), GOLD)
+    _center(d, (x0, y0 + 64, x1, y0 + 90), "Press the gold key 3 times, the way you always press keys", font(19), INK)
+    _center(d, (x0, y0 + 92, x1, y0 + 116), c.get("msg") or "HandDeck sets how deep a press has to go for you", font(17, False), DIM)
+    d.rounded_rectangle(key, radius=18, fill=ACCENT_DARK, outline=GOLD, width=4)
+    _center(d, key, "PRESS", font(40), GOLD)
+    for k in range(3):
+        cx = (x0 + x1) / 2 - 40 + k * 40
+        cy = key[3] + 40
+        d.ellipse((cx - 10, cy - 10, cx + 10, cy + 10), fill=OK if k < n else None, outline=OK if k < n else DIM, width=2)
+    d.rounded_rectangle(skip, radius=14, fill=TAB, outline=EDGE, width=2)
+    _center(d, skip, "SKIP", font(26), INK)
+
+
 def _render_calib(d, c):
     x0, y0, x1, y1 = _grid_box()
     d.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=_c(*[int(v * 0.7) for v in BG[:3]]), outline=GOLD, width=3)
+    if c.get("stage") == "press":
+        _render_press(d, c)
+        return
     step = c.get("step", 0)
     pts = calib_points()
     for k, (u, v) in enumerate(pts):

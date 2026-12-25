@@ -46,12 +46,13 @@ ITEMS = [
     ("al_pullup", "alerts", "pull_up", "ALERT: PULL UP", "choice", ("off", "light", "sound")),
     ("al_altitude", "alerts", "altitude", "ALERT: ALTITUDE", "choice", ("off", "light", "sound")),
     ("al_beeps", "alerts", "landing_beeps", "LANDING BEEPS", "bool", None),
-    ("al_gear", "alerts", "gear_up", "ALERT: GEAR UP", "choice", ("off", "light", "sound")),
+    ("al_callouts", "alerts", "gear_callouts", "GEAR CALLOUTS", "bool", None),
     ("al_missile", "alerts", "missile", "ALERT: MISSILE", "choice", ("off", "light", "sound")),
     ("al_decoupled", "alerts", "decoupled", "ALERT: DECOUPLED", "choice", ("off", "light", "sound")),
     ("al_doors", "alerts", "door_open", "ALERT: DOOR OPEN", "choice", ("off", "light", "sound")),
     ("al_landed", "alerts", "landed", "ALERT: LANDED", "choice", ("off", "light", "sound")),
     ("al_health", "alerts", "health", "ALERT: HEALTH / HULL", "choice", ("off", "light", "sound")),
+    ("al_blueprint", "alerts", "new_blueprint", "ALERT: NEW BLUEPRINT", "choice", ("off", "light", "sound")),
     ("edge_glow", "alerts", "edge_glow", "EDGE GLOW", "bool", None),
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
@@ -91,7 +92,7 @@ DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 
 # settings whose < > keys must be held (like EXIT SEAT), so a stray tap or laser click can't change them
-HOLD_KEYS = {"window", "autostart"}
+HOLD_KEYS = {"window", "autostart", "umeframe_fingers"}   # UMEFRAME FINGERS off = no finger data at all
 # settings chosen with one key per value on the SET page (left key, the two middle cells, right key)
 DIRECT = {"anchor": ("left", None, None, "right")}   # the middle only shows where the panel is
 
@@ -118,8 +119,12 @@ def show(key, value):
         return value or "TAP TO CHECK"
     if key == "al_beeps":
         return "ON (GEAR DOWN)" if value else "OFF"
+    if key == "al_callouts":
+        return "ON (VOICE)" if value else "OFF"
     if key == "gaze_fade":
         return {"off": "OFF", "light": "LIGHT", "strong": "STRONG"}.get(value, str(value).upper())
+    if key in ("al_pullup", "al_altitude"):
+        return {"off": "OFF", "light": "LIGHT", "sound": "LIGHT + VOICE"}.get(value, str(value).upper())
     if key.startswith("al_"):
         return {"off": "OFF", "light": "LIGHT", "sound": "LIGHT + SOUND"}.get(value, str(value).upper())
     if key == "edge_glow":

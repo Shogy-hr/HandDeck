@@ -24,6 +24,11 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   (34 emotes). They switch by themselves with your seat and job.
 - In front of you, or on your **forearm** (raise the arm, press with the other hand).
 - **INFO page**: health, oxygen, shields, hull, fuel, HIT / PROX / MISL lights, quantum ETA, location and mission.
+- **Blueprints**: the MISSION panel shows which blueprints your tracked mission can give (NOT YET / OWNED), a
+  NEW BLUEPRINT message with a chime when you receive one, and HandDeck's own list (read from your game logs,
+  per branch) that the Fabrication Kiosk on shogy-hr.com can import.
+- **Alerts on the watch**: ALTITUDE and PULL UP called out by a cockpit-radio voice (gear up), landing beeps
+  (gear down), GEAR GOING DOWN / UP callouts, MISSILE, DECOUPLED, DOOR OPEN, LANDED, HEALTH / HULL.
 - **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) is a virtual HandDeck in the browser
   (PC or phone): drag cards with any of the game's 190+ telemetry actions onto the keys, swap and move keys between
   pages, share your layout as a link or suggest it in an issue, and download `layout.json` for the HandDeck folder
@@ -76,9 +81,11 @@ neither collect nor endorse them. Donors get nothing extra: no early access, no 
 
 ## Data and privacy
 
-Telemetry stays on your PC. The only internet use is the update check: at start and every 6 hours HandDeck
-downloads `https://shogy-hr.com/handdeck/version.json`; nothing is sent (the site sees the IP address and the
-HandDeck version). SET › UPDATES = OFF turns it off. Details: [installer/PRIVACY.txt](installer/PRIVACY.txt).
+Telemetry stays on your PC. Internet use: the update check (at start and every 6 hours HandDeck downloads
+`https://shogy-hr.com/handdeck/version.json`; SET › UPDATES = OFF turns it off) and, for blueprints, the mission
+table `https://shogy-hr.com/handdeck/contracts.json`. Nothing is sent (the site sees the IP address and the
+HandDeck version). For blueprints HandDeck reads only the "Received Blueprint" lines and mission ids from the
+game's own logs on your PC. Details: [installer/PRIVACY.txt](installer/PRIVACY.txt).
 HandDeck keeps a log, `HandDeck_log.txt`, in its folder.
 
 ## Hand tracking

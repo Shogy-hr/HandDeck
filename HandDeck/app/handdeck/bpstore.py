@@ -1,0 +1,291 @@
+"""BLUEPRINTS: which blueprints you have, which ones you just got, and which ones the mission you are doing can give.
+
+Display only. Everything comes from two places, and nothing is ever sent anywhere:
+- the game's own log (Game.log, and the older ones in logbackups): Star Citizen writes a line "Received Blueprint: X"
+  for every blueprint you get, and the contract id (contractDefinitionId) of the missions you do. Only those lines
+  are read; the rest of the log (your handle and everything else) is not kept.
+- a small table from shogy-hr.com/handdeck/contracts.json (made from the game's files): for each contract id, the
+  blueprints it can reward. HandDeck keeps the last copy, so it also works offline.
+
+HandDeck keeps its own list per game version folder (blueprints_LIVE.json, blueprints_PTU.json ...) in its folder.
+The first start reads all your old logs (PLEASE STAND BY); after that only new ones, in a second. The list is also
+the file the Fabrication Kiosk (shogy-hr.com/blueprints) can import.
+"""
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+
+CONTRACTS_URL = "https://shogy-hr.com/handdeck/contracts.json"
+RECEIVED = re.compile(rb'^<([^>]+)>[^\n]*?Added notification "Received Blueprint: (.+?): "', re.M)
+CONTRACT = re.compile(rb'contractDefinitionId\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]')
+NEEDLE = b"Received Blueprint"
+CHUNK = 8 << 20
+
+
+def _norm(name):
+    return " ".join(name.split()).lower()
+
+
+def scan_bytes(data):
+    """[(time, name)] of the blueprints received in this piece of log, in order."""
+    out = []
+    for m in RECEIVED.finditer(data):
+        out.append((m.group(1).decode("utf-8", "replace"), m.group(2).decode("utf-8", "replace").strip()))
+    return out
+
+
+def scan_file(path, stop=None):
+    """[(time, name)] from a whole log file, reading it in pieces (a log can be hundreds of MB)."""
+    found, carry = [], b""
+    with open(path, "rb") as f:
+        while True:
+            if stop is not None and stop.is_set():
+                break
+            block = f.read(CHUNK)
+            if not block:
+                if carry and NEEDLE in carry:
+                    found += scan_bytes(carry)
+                break
+            data = carry + block
+            cut = data.rfind(b"\n") + 1
+            part, carry = data[:cut], data[cut:]
+            if NEEDLE in part:
+                found += scan_bytes(part)
+    return found
+
+
+class Blueprints:
+    def __init__(self, home, roots, log, version="0"):
+        self.home = home
+        self.roots = roots            # function -> the game's install folders (LIVE, PTU ...)
+        self.log = log
+        self.version = version
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.state = "starting"       # starting, scanning, ready, no game
+        self.progress = (0, 0)        # (log files read, log files to read) while scanning
+        self.branch = None            # LIVE, PTU ... (the folder of the newest Game.log)
+        self.root = None
+        self.owned = {}               # normalised name -> {"n": name, "t": time}
+        self.scanned = {}             # log file name -> size already read
+        self.since = ""               # after RESET LIST: only blueprints received from then on count
+        self.session = []             # names received since HandDeck started, newest last
+        self.events = []              # names received and not yet shown (the NEW BLUEPRINT band)
+        self.log_contract = None      # the newest contractDefinitionId in Game.log
+        self.contracts = None         # {"names": [...], "c": {id: [debug name, [name index]]}, "v": game version}
+        self._offset = 0
+        self._thread = None
+
+    # --- files -----------------------------------------------------------------------------------
+    def list_path(self):
+        return os.path.join(self.home, "blueprints_%s.json" % (self.branch or "LIVE"))
+
+    def _load_list(self):
+        try:
+            with open(self.list_path(), encoding="utf-8") as f:
+                d = json.load(f)
+            self.owned = {_norm(e["n"]): {"n": e["n"], "t": e.get("t", "")} for e in d.get("owned", []) if e.get("n")}
+            self.scanned = {k: int(v) for k, v in (d.get("scanned") or {}).items()}
+            self.since = str(d.get("since") or "")
+        except (OSError, ValueError, KeyError, TypeError):
+            self.owned, self.scanned, self.since = {}, {}, ""
+
+    def save(self):
+        with self.lock:
+            items = sorted(self.owned.values(), key=lambda e: e.get("t", ""))
+            data = {"handdeck_blueprints": 1, "branch": self.branch or "LIVE", "made_by": "HandDeck %s" % self.version,
+                    "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "since": self.since, "owned": items, "scanned": dict(self.scanned)}
+        tmp = self.list_path() + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=1, ensure_ascii=False)
+            os.replace(tmp, self.list_path())
+        except OSError as e:
+            self.log("blueprints: could not save the list (%r)" % e)
+
+    def _load_contracts(self):
+        cache = os.path.join(self.home, "contracts_cache.json")
+        try:
+            with open(cache, encoding="utf-8") as f:
+                self.contracts = json.load(f)
+        except (OSError, ValueError):
+            self.contracts = None
+        try:
+            req = urllib.request.Request(CONTRACTS_URL + "?t=%d" % int(time.time()),
+                                         headers={"User-Agent": "HandDeck/%s" % self.version, "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.loads(r.read(4 << 20).decode("utf-8"))
+            if isinstance(data.get("c"), dict) and isinstance(data.get("names"), list):
+                self.contracts = data
+                with open(cache, "w", encoding="utf-8") as f:
+                    json.dump(data, f, separators=(",", ":"))
+                self.log("blueprints: mission table for game %s (%d missions)" % (data.get("v", "?"), len(data["c"])))
+        except Exception as e:     # offline: the last copy (if any) keeps working
+            self.log("blueprints: mission table not downloaded (%r); %s" % (e, "using the saved copy" if self.contracts else "none saved yet"))
+
+    # --- the game folder -------------------------------------------------------------------------
+    def _pick_root(self):
+        best = None
+        for r in self.roots():
+            p = os.path.join(r, "Game.log")
+            try:
+                t = os.path.getmtime(p)
+            except OSError:
+                continue
+            if best is None or t > best[0]:
+                best = (t, r)
+        return best[1] if best else None
+
+    # --- the work --------------------------------------------------------------------------------
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name="blueprints", daemon=True)
+        self._thread.start()
+
+    def close(self):
+        self.stop.set()
+
+    def _add(self, when, name, live):
+        key = _norm(name)
+        if self.since and when[:19] < self.since[:19]:
+            return False                   # from before RESET LIST
+        with self.lock:
+            if key in self.owned:
+                return False
+            self.owned[key] = {"n": name, "t": when}
+            if live:
+                self.session.append(name)
+                self.events.append(name)
+        if live:
+            self.log("blueprint received: %s" % name)
+        return True
+
+    def _run(self):
+        stop = self.stop            # this run's own stop (RESET LIST starts a new run with a new one)
+        try:
+            self._load_contracts()
+            self.root = self._pick_root()
+            if not self.root:
+                self.state = "no game"
+                self.log("blueprints: no Star Citizen folder with a Game.log found")
+                return
+            self.branch = os.path.basename(self.root.rstrip("\\/")) or "LIVE"
+            self._load_list()
+            first = not self.scanned
+            self.state = "scanning"
+            backups = os.path.join(self.root, "logbackups")
+            todo = []
+            try:
+                for n in sorted(os.listdir(backups)):
+                    if not n.lower().endswith(".log"):
+                        continue
+                    p = os.path.join(backups, n)
+                    try:
+                        sz = os.path.getsize(p)
+                    except OSError:
+                        continue
+                    if self.scanned.get(n) != sz:
+                        todo.append((n, p, sz))
+            except OSError:
+                pass
+            self.progress = (0, len(todo))
+            t0, before = time.time(), len(self.owned)
+            for i, (n, p, sz) in enumerate(todo):
+                if stop.is_set():
+                    return
+                try:
+                    for when, name in scan_file(p, stop):
+                        self._add(when, name, False)
+                    self.scanned[n] = sz
+                except OSError:
+                    pass
+                self.progress = (i + 1, len(todo))
+            # the current Game.log, from its start: what you got in this game session so far
+            gl = os.path.join(self.root, "Game.log")
+            self._offset = 0
+            self._tail(gl, live=False)
+            self.state = "ready"
+            self.save()
+            self.log("blueprints (%s): %d known, %d new from %d log file(s) in %.0f s%s" % (
+                self.branch, len(self.owned), len(self.owned) - before, len(todo), time.time() - t0,
+                " (first time: all your old logs)" if first else ""))
+            while not stop.wait(1.0):
+                if self._tail(gl, live=True):
+                    self.save()
+        except Exception as e:
+            self.state = "ready" if self.state == "scanning" else self.state
+            self.log("blueprints: stopped (%r)" % e)
+
+    def _tail(self, path, live):
+        """Reads what Game.log got since last time. True when a blueprint was added."""
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return False
+        if size < self._offset:          # a new game session: the game started a new Game.log
+            self._offset = 0
+        if size == self._offset:
+            return False
+        added = False
+        try:
+            with open(path, "rb") as f:
+                f.seek(self._offset)
+                data = f.read(size - self._offset)
+        except OSError:
+            return False
+        cut = data.rfind(b"\n") + 1      # a line still being written waits for the next look
+        part = data[:cut]
+        self._offset += cut
+        if b"contractDefinitionId" in part:
+            ids = CONTRACT.findall(part)
+            if ids:
+                self.log_contract = ids[-1].decode()
+        if NEEDLE in part:
+            for when, name in scan_bytes(part):
+                added = self._add(when, name, live) or added
+        return added
+
+    # --- what the panel shows ------------------------------------------------------------------
+    def take_events(self):
+        with self.lock:
+            ev, self.events = self.events, []
+        return ev
+
+    def is_owned(self, name):
+        return _norm(name) in self.owned
+
+    def mission(self, contract_id):
+        """The blueprints the contract can give: [(name, owned)], or None when it isn't known (or gives none)."""
+        c = self.contracts or {}
+        e = (c.get("c") or {}).get(contract_id or "")
+        if not e:
+            return None
+        names = c.get("names") or []
+        out = [(names[i], self.is_owned(names[i])) for i in e[1] if 0 <= i < len(names)]
+        return sorted(out, key=lambda x: (x[1], x[0].lower()))     # the ones you don't have first
+
+    def recent(self, n=50):
+        """[(name, time, new)] newest first; new = received since HandDeck started."""
+        with self.lock:
+            items = sorted(self.owned.values(), key=lambda e: e.get("t", ""), reverse=True)[:n]
+            new = {_norm(x) for x in self.session}
+        return [(e["n"], e.get("t", ""), _norm(e["n"]) in new) for e in items]
+
+    def summary(self, contract_id):
+        """For the MISSION panel's BP view."""
+        m = self.mission(contract_id)
+        return {"state": self.state, "progress": self.progress,
+                "mission": None if m is None else (len(m), sum(1 for _n, o in m if o)),
+                "new": len(self.session), "known": len(self.owned)}
+
+    def reset(self):
+        """RESET LIST (after a wipe, say): the list starts empty, and only blueprints received from now on count
+        (the old logs still name the ones from before)."""
+        with self.lock:
+            self.owned, self.session, self.events = {}, [], []
+            self.since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self.save()
+        self.log("blueprints: list reset; from now on only new blueprints count (since %s UTC)" % self.since)
