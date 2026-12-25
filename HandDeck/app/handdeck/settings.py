@@ -21,6 +21,7 @@ ITEMS = [
     ("layout", "panel", "layout", "LAYOUT", "choice", ("handdeck", "streamdeck")),
     ("sd_source", "streamdeck", "source", "STREAM DECK", "choice", SD_SOURCES),
     ("anchor", "panel", "anchor", "PANEL ON", "choice", ("world", "left", "right")),
+    ("auto_place", "panel", "auto_place", "SEAT / ON FOOT", "bool", None),   # AUTO: seat = in front, on foot = arm
     ("arm_style", None, None, "ARM PANEL", "info", None),   # shows only: follows PANEL ON (no keys)
     ("wrist_look", "panel", "wrist", "ON THE WRIST", "choice", ("watch", "band")),
     ("beam", "panel", "beam", "BEAM", "num", (0.0, 1.0, 0.25)),
@@ -32,6 +33,7 @@ ITEMS = [
     ("reset_pos", None, None, "RESET POSITION", "action", None),
     ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),
+    ("calib_start", "hands", "calibrate_at_start", "CALIBRATE AT START", "choice", ("ask", "always", "off")),
     ("show_hands", "hands", "show_hands", "HANDS FOR OBS", "bool", None),
     ("finger_dot", "hands", "finger_dot", "FINGER DOT", "bool", None),
     ("umeframe_fingers", "hands", "umeframe_fingers", "UMEFRAME FINGERS", "bool", None),
@@ -102,6 +104,10 @@ def show(key, value):
         return "+%.1f cm" % (value * 100)
     if key == "update":
         return value or "TAP TO CHECK"
+    if key == "auto_place":
+        return "AUTO" if value else "MANUAL"
+    if key == "calib_start":
+        return {"ask": "ASK", "always": "ALWAYS", "off": "OFF"}.get(value, str(value).upper())
     if key == "update_check":
         return "CHECK FOR NEW" if value else "OFF"
     if kind == "action":

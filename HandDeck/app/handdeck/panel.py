@@ -174,7 +174,21 @@ class Layout:
     def cells(self):
         return self.deck if (self.sd and model.is_sd(self.page)) else self.grid4
 
+    offer_until = 0.0          # CALIBRATE FINGER? band: its two halves are keys while it shows
+
+    def offer_box(self):
+        """The CALIBRATE FINGER? band: (start half, later half), or None when it isn't showing."""
+        if time.time() > self.offer_until:
+            return None
+        y0 = self.H - 176
+        return (60, y0, self.W // 2 - 6, y0 + 140), (self.W // 2 + 6, y0, self.W - 60, y0 + 140)
+
     def hit(self, u, v):
+        ob = self.offer_box()
+        if ob:
+            for name, (x0, y0, x1, y1) in zip(("start", "later"), ob):
+                if x0 <= u <= x1 and y0 <= v <= y1:
+                    return ("offer", name)
         x0, y0, x1, y1 = self.handle
         if x0 <= u <= x1 and y0 <= v <= y1:
             return ("move", None)
@@ -196,6 +210,9 @@ class Layout:
         kind, val = target
         if kind == "move":
             return self.handle
+        if kind == "offer":
+            ob = self.offer_box()
+            return (ob[0] if val == "start" else ob[1]) if ob else None
         if kind == "tab":
             return self.tabs.get(val)
         c = self.cells
@@ -234,7 +251,27 @@ def render(ui, frame, allowed, status):
     img = _render(ui, frame, allowed, status)
     if ui.get("moving"):
         _moving_overlay(img, ui)
+    elif LAYOUT.offer_box() and not ui.get("calib"):
+        _offer_overlay(img, ui)
     return img
+
+
+def _offer_overlay(img, ui):
+    """After the game links: CALIBRATE FINGER? with START and LATER (it goes away by itself)."""
+    st, la = LAYOUT.offer_box()
+    band = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    b = ImageDraw.Draw(band)
+    b.rounded_rectangle((40, st[1] - 62, W - 40, st[3] + 16), radius=20, fill=(6, 16, 16, 230), outline=GOLD, width=3)
+    img.alpha_composite(band)
+    d = ImageDraw.Draw(img)
+    left = max(0, int(LAYOUT.offer_until - time.time()))
+    _center(d, (40, st[1] - 56, W - 40, st[1] - 8), "CALIBRATE FINGER?  (%d)" % left, font(30), GOLD)
+    for box, txt, key in ((st, "START", "start"), (la, "LATER", "later")):
+        hov = ui.get("hover") == ("offer", key)
+        prs = ui.get("pressed") == ("offer", key)
+        d.rounded_rectangle(box, radius=14, fill=PRESS if prs else (MID if key == "start" else TAB),
+                            outline=GOLD if (hov or key == "start") else EDGE, width=4 if hov else 2)
+        _center(d, box, txt, font(34), PRESS_INK if prs else (GOLD if key == "start" else INK))
 
 
 def _moving_overlay(img, ui):

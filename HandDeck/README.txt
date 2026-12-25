@@ -108,7 +108,10 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
 
 PANEL ON YOUR ARM
 SET > PANEL ON (page 2): the left key puts the panel on your LEFT ARM, the right key on your RIGHT ARM (the
-chosen one is lit); the middle shows where the panel is now: IN FRONT, LEFT ARM or RIGHT ARM. On an arm: raise that hand in front of you and turn it as if you look at a watch:
+chosen one is lit); the middle shows where the panel is now: IN FRONT, LEFT ARM or RIGHT ARM.
+SEAT / ON FOOT (page 2): AUTO (the default) puts the panel in front of you when you sit down in a seat and onto
+the arm with the watch when you get up (the game says which; only on a change, so what you choose in PANEL ON in
+between stays until the next one). MANUAL leaves it where PANEL ON puts it. On an arm: raise that hand in front of you and turn it as if you look at a watch:
 the panel shows centred over the watch on your wrist (its lower edge at least arm_gap_cm = 5 cm above it, higher
 if needed so the hand stays below it), as far from your eyes as the hand. Once it shows it stays while you look
 its way or work on it, and hides when you lower the arm or look away, so it doesn't pop up when you reach for a
@@ -171,6 +174,8 @@ each dot (where you see your fingertip) and hold it still until the ring is full
 the tracked fingertip is from where you really touch, and corrects it from then on (finger_calibration.json in this
 folder; calibrate again any time). It also fixes where the dot sits when the game holds back finger data and
 HandDeck only knows the hand's position. Calibrate again after changing hand-tracking models.
+CALIBRATE AT START: ASK (the default) offers CALIBRATE FINGER? with START and LATER for 12 seconds the first time
+the panel shows after the game links; ALWAYS starts the calibration then; OFF never asks.
 
 A controller lying on the desk is ignored while you use bare hands (it hasn't moved for 4 s), so the dot no longer
 jumps to it when hand tracking drops for a moment.

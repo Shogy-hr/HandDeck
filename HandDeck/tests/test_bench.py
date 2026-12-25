@@ -10,6 +10,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import types
 
 import numpy as np
@@ -426,6 +427,45 @@ def _():
     img = panel.render({"page": "SET", "set_page": 0, "values": {"anchor": "world"}}, None, set(), "demo")
     return order and wide and fits and head and img is not None, "RECENTER %d px, SET %d px, page tab %d px, header grab %s" % (
         rec[2] - rec[0], st[2] - st[0], tw, head)
+
+
+@test("43", "SEAT / ON FOOT: one placement per change, after a second, not while busy, not again on the same place")
+def _():
+    st = {}
+    f = M.seat_foot_change
+    out = []
+    out.append(f(st, "seat", 0.0, False))           # first seen
+    out.append(f(st, "seat", 0.5, False))           # not a second yet
+    out.append(f(st, "seat", 1.1, True))            # busy (moving the panel)
+    out.append(f(st, "seat", 1.2, False))           # -> seat
+    out.append(f(st, "seat", 5.0, False))           # nothing more
+    out.append(f(st, None, 6.0, False))             # unknown: ignored
+    out.append(f(st, "foot", 7.0, False))           # stood up: wait
+    out.append(f(st, "seat", 7.4, False))           # sat again before a second: flicker
+    out.append(f(st, "seat", 8.5, False))           # same place as already done: nothing
+    out.append(f(st, "foot", 9.0, False))
+    out.append(f(st, "foot", 10.1, False))          # -> foot
+    want = [None, None, None, "seat", None, None, None, None, None, None, "foot"]
+    return out == want, " ".join(str(x) for x in out)
+
+
+@test("44", "CALIBRATE FINGER? band: START and LATER are keys while it shows, gone after its time; update check is fresh")
+def _():
+    from handdeck import panel, updater
+    L = panel.relayout()
+    L.offer_until = time.time() + 5
+    st, la = L.offer_box()
+    a = L.hit((st[0] + st[2]) / 2, (st[1] + st[3]) / 2)
+    b = L.hit((la[0] + la[2]) / 2, (la[1] + la[3]) / 2)
+    img = panel.render({"page": "PILOT" if "PILOT" in panel.model.PAGES else panel.model.PAGE_ORDER[0], "values": {}},
+                       None, set(), "demo")
+    L.offer_until = 0.0
+    c = L.hit((st[0] + st[2]) / 2, (st[1] + st[3]) / 2)
+    u = updater.Updater.__new__(updater.Updater)
+    u.url = "https://example.org/v.json"
+    fresh = u.fresh_url().startswith("https://example.org/v.json?t=")
+    ok = a == ("offer", "start") and b == ("offer", "later") and (c is None or c[0] != "offer") and fresh and img is not None
+    return ok, "start %s, later %s, after %s, fresh url %s" % (a, b, c, fresh)
 
 
 if __name__ == "__main__":

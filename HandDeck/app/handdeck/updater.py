@@ -87,13 +87,21 @@ class Updater:
         self.state = "checking"
         threading.Thread(target=self._check, name="update check", daemon=True).start()
 
-    def _get(self, url, timeout=15):
-        req = urllib.request.Request(url, headers={"User-Agent": "HandDeck/%s" % self.version})
+    def _get(self, url, timeout=15, fresh=False):
+        headers = {"User-Agent": "HandDeck/%s" % self.version}
+        if fresh:
+            headers.update({"Cache-Control": "no-cache", "Pragma": "no-cache"})
+        req = urllib.request.Request(url, headers=headers)
         return urllib.request.urlopen(req, timeout=timeout)
+
+    def fresh_url(self):
+        """The version file's address with a changing ?t=: a web cache can't hand back an old copy (a new version
+        is seen at once, not up to 10 minutes after it is published)."""
+        return self.url + ("&" if "?" in self.url else "?") + "t=%d" % int(time.time())
 
     def _check(self):
         try:
-            with self._get(self.url) as r:
+            with self._get(self.fresh_url(), fresh=True) as r:
                 data = json.loads(r.read(65536).decode("utf-8"))
             info = data.get("stable", data)
             if not info or not info.get("version"):

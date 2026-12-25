@@ -49,7 +49,25 @@ def log(msg):
         pass
 
 
-VERSION = "0.9.6"      # testers quote it in bug reports; the setup and the update check use it too
+def seat_foot_change(st, where, now, busy):
+    """SEAT / ON FOOT: returns "seat" or "foot" once, when the game has reported a new place for a second (and you
+    aren't moving or calibrating the panel), else None. st keeps what was seen and what was done."""
+    if where is None:
+        return None
+    seen = st.get("loco_seen")
+    if not seen or seen[0] != where:
+        st["loco_seen"] = (where, now, False)
+        return None
+    if seen[2] or now - seen[1] < 1.0 or busy:
+        return None
+    st["loco_seen"] = (where, seen[1], True)
+    if st.get("loco_done") == where:
+        return None                                 # already placed for this (also right after a start)
+    st["loco_done"] = where
+    return where
+
+
+VERSION = "0.9.7"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -64,6 +82,9 @@ arm_gap_cm = 5
 ; on the wrist of the arm panel: watch = a digital watch (time, LINKED / DECK OUT; tap it to bring the panel back
 ; onto the arm); band = a slim glowing band instead
 wrist = watch
+; seat / on foot: 1 = AUTO (in a seat the panel is in front of you, on foot it goes onto the arm with the watch);
+; 0 = it stays where PANEL ON puts it
+auto_place = 1
 ; the beam of light from the watch up to the panel: 0 (off) to 1 (bright)
 beam = 0.5
 ; 1 = the watch shows on the palm side instead of the back of the hand (turn it on if it does)
@@ -100,6 +121,8 @@ click_sound = 1
 [hands]
 ; which hand presses when both are at the panel: right, left or both
 primary_hand = right
+; when the game links: ask = offer CALIBRATE FINGER for a few seconds; always = start it; off = never
+calibrate_at_start = ask
 ; keep a hand's last fingertip this long when tracking drops for a moment (milliseconds)
 grace_ms = 250
 ; steadies a shaky fingertip (lower = steadier, a little slower; 0 = off)
@@ -249,6 +272,9 @@ def load_cfg():
         "wrist_tilt_deg": float(g("panel", "wrist_tilt_deg") or 20),
         "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
         "wrist_look": "band" if g("panel", "wrist").lower() == "band" else "watch",
+        "auto_place": g("panel", "auto_place") not in ("0", "no", "false"),
+        "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
+                       ("ask", "always", "off") else "ask",
         "beam": min(1.0, max(0.0, float(g("panel", "beam") or 0.5))),
         "watch_flip": g("panel", "watch_flip") in ("1", "yes", "true"),
         "thumb_arm_m": float(g("hands", "thumb_up_cm") or 5) / 100.0,
@@ -349,6 +375,12 @@ class Deck:
     def press(self, target, held):
         """A deliberate finger press on target. held: True once a hold button has been held long enough."""
         kind, val = target
+        if kind == "offer":                        # CALIBRATE FINGER? after the game linked
+            log("press: calibrate offer: %s" % val)
+            panel.LAYOUT.offer_until = 0.0
+            if val == "start" and self.on_setting:
+                self.on_setting("calibrate", 1)
+            return "done"
         log("press: %s%s" % (val if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
         if kind == "move":
             if self.cfg["locked"]:
@@ -1202,6 +1234,47 @@ def main():
     def _dropped():
         state.pop("taken_from", None)             # put down for real: no undo back onto the arm any more
     mover.on_drop = _dropped
+
+    def seat_or_foot():
+        """SEAT / ON FOOT: AUTO: sitting down puts the panel in front of you, standing up puts it onto the arm with
+        the watch. Only on a change the game reports (held for a second), never while you move or calibrate it;
+        what you choose in PANEL ON in between stays until the next change. Display only: nothing goes to the game."""
+        if not cfg.get("auto_place") or tele.status not in ("streaming", "connected") or vr.dash_mode:
+            state.pop("loco_seen", None)
+            return
+        fr = tele.frame
+        loco = model.enum_text(fr, "actor.state.locomotion") if fr is not None and fr.HasField("actor") else None
+        where = "seat" if loco == "SEATED" else ("foot" if loco in ("ON_FOOT", "EVA") else None)
+        where = seat_foot_change(state, where, time.time(), mover.on is not None or bool(deck.ui.get("calib")))
+        if where == "seat" and cfg["anchor"] in ("left", "right"):
+            state["back_arm"] = cfg["anchor"]
+            set_anchor("world", "you sat down")
+            vr.place_panel()
+            deck.toast("SEATED: PANEL IN FRONT")
+        elif where == "foot" and cfg["anchor"] == "world":
+            arm = watch_side()
+            state.pop("back_arm", None)
+            state["detached"] = False
+            set_anchor(arm, "you are on foot")
+            deck.ui["attached"] = True
+            deck.toast("ON FOOT: PANEL ON YOUR ARM")
+
+    def offer_calibration():
+        """CALIBRATE AT START: the first time the panel shows after the game linked, ASK offers CALIBRATE FINGER
+        for 12 seconds (START / LATER), ALWAYS starts it."""
+        if tele.status not in ("streaming", "connected"):
+            state.pop("calib_offered", None)
+            return
+        if state.get("calib_offered") or not state.get("panel_shown") or vr.dash_mode or mover.on is not None:
+            return
+        state["calib_offered"] = True
+        mode = cfg.get("calib_start", "ask")
+        if mode == "always":
+            log("calibrate at start: starting")
+            on_setting("calibrate", 1)
+        elif mode == "ask":
+            log("calibrate at start: offered")
+            panel.LAYOUT.offer_until = time.time() + 12
     mover.toast = deck.toast
     # a private add-on of your own, if the HandDeck folder has local/addon.py (not part of HandDeck, never shipped)
     addon = None
@@ -1557,6 +1630,8 @@ def main():
             deck.ui["linked_at"] = time.time()
             log("connection established")
         state["tele_was"] = tele.status
+        seat_or_foot()
+        offer_calibration()
         tips = vr.fingertips()
         if addon_box[0] is not None:
             try:
