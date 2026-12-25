@@ -48,6 +48,7 @@ class Watch:
         self.face_sig = None
         self.cone_aspect = None
         self.status = "LINKED"
+        self.alert = None          # (label, rgb, lit) from ALERTS: shown on the face instead of the status
         self.frame = None          # (face centre, its normal) of the last drawn watch, for taps and the beam
         self.flash_t = 0.0
         self.tap_armed = True
@@ -88,7 +89,7 @@ class Watch:
         d.line((w // 2, 6, w // 2, h - 7), fill=tuple(int(c * 0.35) for c in col) + (255,), width=2)
         return img
 
-    def _face_img(self, col, status, bright):
+    def _face_img(self, col, status, bright, alert=None):
         n = 256
         img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
@@ -108,7 +109,11 @@ class Watch:
         tw = d.textlength(t, font=f)
         d.text((cx - tw / 2, cy - 44), t, font=f, fill=col + (255,))
         ok = (121, 224, 180) if status == "LINKED" else ((255, 255, 255) if status == "ATTACH" else (240, 150, 90))
-        f2 = panel.font(24, True)
+        if alert:                          # ALERTS: the warning in its colour, and the rim lit with it
+            status, ok = alert[0], (alert[1] if alert[2] else tuple(int(v * 0.35) for v in alert[1]))
+            if alert[2]:
+                d.ellipse((2, 2, n - 3, n - 3), outline=alert[1] + (255,), width=12)
+        f2 = panel.font(24 if len(status) <= 8 else 20, True)
         sw = d.textlength(status, font=f2)
         d.ellipse((cx - sw / 2 - 18, cy + 30, cx - sw / 2 - 6, cy + 42), fill=ok + (255,))
         d.text((cx - sw / 2, cy + 22), status, font=f2, fill=ok + (255,))
@@ -118,7 +123,7 @@ class Watch:
             d.ellipse((2, 2, n - 3, n - 3), outline=(255, 255, 255, 255), width=8)
         return img
 
-    def _node_img(self, col, status, bright):
+    def _node_img(self, col, status, bright, alert=None):
         n = 64
         yy, xx = np.mgrid[0:n, 0:n] + 0.5
         r = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
@@ -126,6 +131,8 @@ class Watch:
         core = np.clip(1.6 - r * 3.2, 0, 1)
         glow = np.clip(1 - r, 0, 1) ** 2
         k = 1.0 if status == "LINKED" or bright else 0.55
+        if alert:                          # ALERTS: the band's node glows in the warning colour
+            col, k = alert[1], (1.0 if alert[2] else 0.3)
         for c in range(3):
             a[..., c] = np.clip(col[c] * (1 - core) + 255 * core, 0, 255)
         a[..., 3] = np.clip((glow * 0.8 + core) * 255 * k, 0, 255).astype(np.uint8)
@@ -173,6 +180,8 @@ class Watch:
 
     def _textures(self, style, bright):
         col = self.colour()
+        if style == "band" and self.alert:      # ALERTS: the whole band glows in the warning colour
+            col = self.alert[1] if self.alert[2] else tuple(int(v * 0.35) for v in self.alert[1])
         sig = (style, col)
         if sig != self.style_sig:
             img = self._strap_img(style, col)
@@ -181,10 +190,10 @@ class Watch:
             self.style_sig = sig
             self.face_sig = None
             self.cone_aspect = None
-        fsig = (style, col, self.status, bright, time.strftime("%H:%M:%S") if style == "watch" else "")
+        fsig = (style, col, self.status, bright, time.strftime("%H:%M:%S") if style == "watch" else "", self.alert)
         if fsig != self.face_sig:
-            self._set_img(self.face["o"], self._face_img(col, self.status, bright) if style == "watch"
-                          else self._node_img(col, self.status, bright))
+            self._set_img(self.face["o"], self._face_img(col, self.status, bright, self.alert) if style == "watch"
+                          else self._node_img(col, self.status, bright, self.alert))
             self.face_sig = fsig
 
     def hide(self):
@@ -197,10 +206,12 @@ class Watch:
             pass
         self.frame = None
 
-    def draw(self, side, status, beam_to=None, snapping=False):
+    def draw(self, side, status, beam_to=None, snapping=False, alert=None):
         """Draws the watch on that hand's wrist. beam_to = (panel bottom middle, panel right axis, panel width) to
-        draw the beam to the panel. Hidden without finger data for that hand."""
+        draw the beam to the panel. alert = (label, rgb, lit) from ALERTS. Hidden without finger data for that
+        hand."""
         self.status = status
+        self.alert = alert
         fr = self.vr.watch_frame(side)
         h = self.vr.hmd_m()
         if fr is None or h is None or not self._make():

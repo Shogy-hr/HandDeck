@@ -1760,8 +1760,52 @@ class VR:
                 return True
         return False
 
+    def edge_glow(self, k, rgb=None):
+        """EDGE GLOW: a soft glow round the edge of your view (fixed to the headset), k 0..1; 0 hides it."""
+        e = getattr(self, "_edge", None)
+        if e is not None and e["o"] is None:
+            return                                   # couldn't make it once: don't try every frame
+        if k <= 0.01 or rgb is None:
+            if e and e["shown"]:
+                try:
+                    self.ov.hideOverlay(e["o"])
+                except openvr.OpenVRError:
+                    pass
+                e["shown"] = False
+            return
+        try:
+            if e is None:
+                o = self.ov.createOverlay("shogy.handdeck.edge", "HandDeck alert glow")
+                w, h = 512, 288
+                yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+                dx = np.minimum(xx, w - 1 - xx) / (w * 0.16)
+                dy = np.minimum(yy, h - 1 - yy) / (h * 0.20)
+                a = np.clip(1 - np.minimum(dx, dy), 0, 1) ** 2
+                img = np.zeros((h, w, 4), np.uint8)
+                img[..., :3] = 255
+                img[..., 3] = (a * 200).astype(np.uint8)
+                raw = img.tobytes()
+                self._edge_buf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+                self.ov.setOverlayRaw(o, self._edge_buf, w, h, 4)
+                self.ov.setOverlayWidthInMeters(o, 2.6)
+                self.ov.setOverlaySortOrder(o, 20)
+                m = np.eye(3, 4)
+                m[2, 3] = -1.0                       # a metre in front of your eyes, filling your view
+                self.ov.setOverlayTransformTrackedDeviceRelative(o, openvr.k_unTrackedDeviceIndex_Hmd, np_to_m34(m))
+                e = self._edge = {"o": o, "shown": False}
+            self.ov.setOverlayColor(e["o"], rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+            self.ov.setOverlayAlpha(e["o"], float(max(0.0, min(1.0, k))) * 0.8)
+            if not e["shown"]:
+                self.ov.showOverlay(e["o"])
+                e["shown"] = True
+        except openvr.OpenVRError as ex:
+            self.log("can't draw the edge glow (%r)" % ex)
+            self._edge = {"o": None, "shown": False} if e is None else e
+
     def shutdown(self):
         try:
+            if getattr(self, "_edge", None) and self._edge.get("o") is not None:
+                self.ov.destroyOverlay(self._edge["o"])
             for h in self._panels():
                 self.ov.destroyOverlay(h)
             self.ov.destroyOverlay(self.dot)

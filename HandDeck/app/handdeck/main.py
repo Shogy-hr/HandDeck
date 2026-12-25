@@ -21,7 +21,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from handdeck import model, panel, settings  # noqa: E402
+from handdeck import alerts, model, panel, settings  # noqa: E402
 from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa: E402
 
 HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.7"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.8"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -117,6 +117,18 @@ release_mm = 20
 ; seconds to hold the red-edged buttons (eject, exit seat) and RECENTER
 hold_s = 1.5
 click_sound = 1
+
+[alerts]
+; small warnings on the watch (or band), from what the game reports (nothing is sent to the game):
+; off, light (the watch shows it) or sound (the watch shows it and you hear it)
+pull_up = sound
+gear_up = sound
+decoupled = light
+door_open = light
+landed = light
+health = light
+; a soft red glow at the edge of your view while a red alert (PULL UP, HEALTH / HULL LOW) is on: 1 = on
+edge_glow = 0
 
 [hands]
 ; which hand presses when both are at the panel: right, left or both
@@ -273,6 +285,10 @@ def load_cfg():
         "arm_gap_m": float(g("panel", "arm_gap_cm") or 5) / 100.0,
         "wrist_look": "band" if g("panel", "wrist").lower() == "band" else "watch",
         "auto_place": g("panel", "auto_place") not in ("0", "no", "false"),
+        "edge_glow": g("alerts", "edge_glow") in ("1", "yes", "true"),
+        **{key: (g("alerts", ini).lower() if g("alerts", ini).lower() in alerts.MODES else alerts.DEFAULTS[key])
+           for key, ini in (("al_pullup", "pull_up"), ("al_gear", "gear_up"), ("al_decoupled", "decoupled"),
+                            ("al_doors", "door_open"), ("al_landed", "landed"), ("al_health", "health"))},
         "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
                        ("ask", "always", "off") else "ask",
         "beam": min(1.0, max(0.0, float(g("panel", "beam") or 0.5))),
@@ -1207,6 +1223,12 @@ def main():
     mover.on_start = _detach
     from handdeck import watch as watchmod
     wwatch = watchmod.Watch(vr, cfg, log)
+    alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch, and their sounds (display only)
+    try:
+        alert_wav = alerts.make_sounds(os.path.join(ROOT, "input"))
+    except OSError as e:
+        log("alert sounds: %r" % e)
+        alert_wav = {"red": "", "amber": "", "green": ""}
 
     def _snap_test(pt):
         near = (cfg["anchor"] == "world" or state.get("detached")) and wwatch.near(pt)
@@ -1606,7 +1628,7 @@ def main():
                 ph = pw * vr.tex_h / vr.tex_w
                 beam_to = (vr.panel_m[:, 3] - vr.panel_m[:, 1] * ph / 2, vr.panel_m[:, 0], pw)
             status = "ATTACH" if state.get("snap") else ("LINKED" if deck.ui["attached"] else "DECK OUT")
-            wwatch.draw(watch_side(), status, beam_to, bool(state.get("snap")))
+            wwatch.draw(watch_side(), status, beam_to, bool(state.get("snap")), alerter.top())
         else:
             wwatch.hide()
         vr.width_tick()
@@ -1632,6 +1654,12 @@ def main():
         state["tele_was"] = tele.status
         seat_or_foot()
         offer_calibration()
+        for kind in alerter.update(tele.frame if tele.status in ("streaming", "connected") else None)[:1]:
+            play(alert_wav[alerts.sound_for(kind)], True)
+        if cfg.get("edge_glow") and not vr.dash_mode:
+            vr.edge_glow(*alerter.edge())
+        else:
+            vr.edge_glow(0)
         tips = vr.fingertips()
         if addon_box[0] is not None:
             try:

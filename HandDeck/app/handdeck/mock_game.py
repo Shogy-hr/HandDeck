@@ -106,6 +106,7 @@ class MockGame(api_pb2_grpc.GameTelemetryServiceServicer):
             v.doors.open_state = T.VehicleDoorState.DoorOpenState.Value("DOOR_OPEN_STATE_OPENED" if s["doors_open"] else "DOOR_OPEN_STATE_CLOSED")
             v.doors.lock_state = T.VehicleDoorState.DoorLockState.Value("DOOR_LOCK_STATE_LOCKED" if s["doors_locked"] else "DOOR_LOCK_STATE_UNLOCKED")
             v.flight.state.gear = s["gear"]
+            v.flight.state.is_landed = True
             v.flight.state.vtol = s["vtol"]
             st = v.flight.settings
             st.ifcs_coupled.CopyFrom(av(s["coupled"]))

@@ -468,6 +468,67 @@ def _():
     return ok, "start %s, later %s, after %s, fresh url %s" % (a, b, c, fresh)
 
 
+def _alert_frame(seated=True, gear=1, radar=500.0, vsi=0.0, landed=False, coupled=True, doors=False, health=100.0,
+                 hull=1.0):
+    from handdeck import mock_game as MG
+    T = MG.T
+    f = MG.api_pb2.TelemetryStreamResponse()
+    f.actor.vitals.health.current, f.actor.vitals.health.max = health, 100.0
+    if not seated:
+        f.actor.state.locomotion = T.ActorLocomotionState.Value("ACTOR_LOCOMOTION_STATE_ON_FOOT")
+        return f
+    f.actor.state.locomotion = T.ActorLocomotionState.Value("ACTOR_LOCOMOTION_STATE_SEATED")
+    f.actor.state.crew_role = T.ActorCrewRole.Value("ACTOR_CREW_ROLE_PILOT")
+    v = f.vehicle.state
+    v.name = "Test"
+    v.health = hull
+    v.flight.state.gear = gear                    # 1 retracted, 3 deployed
+    v.flight.state.is_landed = landed
+    v.flight.settings.ifcs_coupled.CopyFrom(T.Availability(enabled=coupled, active=coupled))
+    v.flight.instruments.radar_altitude, v.flight.instruments.vertical_speed_indicator = radar, vsi
+    v.doors.open_state = T.VehicleDoorState.DoorOpenState.Value("DOOR_OPEN_STATE_OPENED" if doors else "DOOR_OPEN_STATE_CLOSED")
+    return f
+
+
+@test("45", "ALERTS: PULL UP (and its beeps), no false alarm when landing with the gear down, GEAR UP, LANDED, DECOUPLED, HEALTH, OFF")
+def _():
+    from handdeck import alerts as AL
+    raw = AL.raw
+    res = {
+        "pull": raw(_alert_frame(radar=60, vsi=-20)).get("pull_up", False),
+        "landing ok": not raw(_alert_frame(gear=3, radar=10, vsi=-3)),
+        "gear": raw(_alert_frame(radar=10, vsi=-2)).get("gear", False),
+        "landed": raw(_alert_frame(landed=True)).get("landed", False),
+        "decoupled": raw(_alert_frame(coupled=False)).get("decoupled", False),
+        "doors": raw(_alert_frame(doors=True, radar=200)).get("doors", False),
+        "no doors landed": "doors" not in raw(_alert_frame(doors=True, landed=True)),
+        "health": raw(_alert_frame(seated=False, health=30)).get("health", False),
+        "high and level": not raw(_alert_frame()),
+    }
+    cfg = dict(AL.DEFAULTS)
+    a = AL.Alerts(cfg)
+    fr = _alert_frame(radar=60, vsi=-20)
+    s0 = a.update(fr, 0.0)
+    s1 = a.update(fr, 0.3)                          # shows after 0.25 s, and sounds
+    top = a.top(0.31)
+    s2 = a.update(fr, 1.0)
+    s3 = a.update(fr, 1.6)                          # beeps again after 1.2 s
+    k, col = a.edge(1.0)
+    res["steady + beeps"] = s0 == [] and s1 == ["pull_up"] and s2 == [] and s3 == ["pull_up"]
+    res["watch"] = top is not None and top[0] == "PULL UP" and top[1] == AL.RED
+    res["edge"] = k > 0 and col == AL.RED
+    a.update(_alert_frame(), 2.0)
+    a.update(_alert_frame(), 3.1)                   # gone a second after it stopped
+    res["over"] = a.top(3.2) is None
+    cfg["al_landed"] = "off"
+    b = AL.Alerts(cfg)
+    b.update(_alert_frame(landed=True), 0.0)
+    b.update(_alert_frame(landed=True), 1.0)
+    res["off"] = b.top(1.0) is None
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

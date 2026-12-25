@@ -41,6 +41,14 @@ ITEMS = [
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.3, 3.0, 0.1)),
     ("primary_hand", "hands", "primary_hand", "MAIN HAND", "choice", ("right", "left", "both")),
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
+    # ALERTS on the watch (or band): OFF / LIGHT / LIGHT + SOUND each (display only)
+    ("al_pullup", "alerts", "pull_up", "ALERT: PULL UP", "choice", ("off", "light", "sound")),
+    ("al_gear", "alerts", "gear_up", "ALERT: GEAR UP", "choice", ("off", "light", "sound")),
+    ("al_decoupled", "alerts", "decoupled", "ALERT: DECOUPLED", "choice", ("off", "light", "sound")),
+    ("al_doors", "alerts", "door_open", "ALERT: DOOR OPEN", "choice", ("off", "light", "sound")),
+    ("al_landed", "alerts", "landed", "ALERT: LANDED", "choice", ("off", "light", "sound")),
+    ("al_health", "alerts", "health", "ALERT: HEALTH / HULL", "choice", ("off", "light", "sound")),
+    ("edge_glow", "alerts", "edge_glow", "EDGE GLOW", "bool", None),
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
     ("update_check", "app", "update_check", "UPDATES", "bool", None),
@@ -104,6 +112,10 @@ def show(key, value):
         return "+%.1f cm" % (value * 100)
     if key == "update":
         return value or "TAP TO CHECK"
+    if key.startswith("al_"):
+        return {"off": "OFF", "light": "LIGHT", "sound": "LIGHT + SOUND"}.get(value, str(value).upper())
+    if key == "edge_glow":
+        return "ON (RED ALERTS)" if value else "OFF"
     if key == "auto_place":
         return "AUTO" if value else "MANUAL"
     if key == "calib_start":

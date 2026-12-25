@@ -55,7 +55,7 @@ Windows may show "Windows protected your PC" for a new program from a small proj
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock.
 
-UPDATES (SET page 9)
+UPDATES (SET page 12)
 CHECK FOR UPDATES: tap to check now. It shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message
 on the panel and at the tray icon tells you once).
 Tap it twice: HandDeck downloads the new setup, checks it (SHA-256), installs it and starts again by itself.
@@ -167,6 +167,17 @@ PC draws: the game and HandDeck, not the hands your headset draws. With this on,
 hands as light finger bones (SteamVR overlays), so they show up in OBS. You see them in the headset too. Only while
 finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
 recording already shows the Frame's own hands, so leave it off.
+
+ALERTS (SET pages 9 to 11)
+Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
+what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, hull); nothing is sent
+to the game. Each one is OFF, LIGHT (the watch shows it) or LIGHT + SOUND:
+  PULL UP (red, blinks, beeps while it lasts): the ground is less than 5 s away at your sink rate (sinking faster
+    than 4 m/s, or 8 m/s with the gear down, so a normal landing doesn't set it off). Default: LIGHT + SOUND.
+  GEAR UP (amber): under 20 m, sinking, gear still up. Default: LIGHT + SOUND.
+  DECOUPLED (amber), DOOR OPEN (amber, only in the air), LANDED (green: the ship is really on the ground).
+  HEALTH / HULL (red): your health under 40 %, or the ship's hull under 35 %.
+EDGE GLOW (default OFF): a soft red glow round the edge of your view while a red alert is on.
 
 CALIBRATE FINGER (SET)
 Tap < or > on CALIBRATE FINGER: three gold dots come one after the other. Put your main hand's index fingertip on
