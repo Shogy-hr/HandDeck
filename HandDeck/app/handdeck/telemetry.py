@@ -83,8 +83,9 @@ class Telemetry:
         if tc.HasField("details"):
             if self._contract is None or self._contract[0] != tc.revision:
                 d = tc.details
-                self.log("contract: %s (%d/%d, revision %d)" % (d.title or "?", d.objectives_completed,
-                                                                d.objectives_total, tc.revision))
+                self.log("contract: %s (%d/%d, revision %d, id %s, giver %s)" % (
+                    d.title or "?", d.objectives_completed, d.objectives_total, tc.revision, d.contract_id or "-",
+                    d.giver_name or "-"))
             kept = type(tc.details)()
             kept.CopyFrom(tc.details)
             self._contract = (tc.revision, kept)

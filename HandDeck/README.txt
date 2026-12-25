@@ -55,7 +55,7 @@ Windows may show "Windows protected your PC" for a new program from a small proj
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock.
 
-UPDATES (SET page 12)
+UPDATES (SET page 13)
 CHECK FOR UPDATES: tap to check now. It shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message
 on the panel and at the tray icon tells you once).
 Tap it twice: HandDeck downloads the new setup, checks it (SHA-256), installs it and starts again by itself.
@@ -168,16 +168,30 @@ hands as light finger bones (SteamVR overlays), so they show up in OBS. You see 
 finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
 recording already shows the Frame's own hands, so leave it off.
 
-ALERTS (SET pages 9 to 11)
+ALERTS (SET pages 9 to 12)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
-what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, hull); nothing is sent
-to the game. Each one is OFF, LIGHT (the watch shows it) or LIGHT + SOUND:
+what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, hull, the missile
+warning light); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it) or LIGHT + SOUND:
+  Near the ground, gear UP (flying):
+  ALTITUDE (amber): under 100 m over the ground and going down. Default: LIGHT + SOUND.
   PULL UP (red, blinks, beeps while it lasts): the ground is less than 5 s away at your sink rate (sinking faster
-    than 4 m/s, or 8 m/s with the gear down, so a normal landing doesn't set it off). Default: LIGHT + SOUND.
+    than 4 m/s). Default: LIGHT + SOUND.
   GEAR UP (amber): under 20 m, sinking, gear still up. Default: LIGHT + SOUND.
+  Gear DOWN or coming down (landing): no ALTITUDE and no PULL UP. Instead:
+  LANDING BEEPS (ON / OFF, default ON): beeps from 30 m over the ground, faster the lower you get, a steady tone in
+    the last metre; they stop when you touch down (LANDED). Only while you go down: quiet while you hover.
+  MISSILE (red, blinks, beeps while it lasts): the ship's incoming missile warning is on. Default: LIGHT + SOUND.
   DECOUPLED (amber), DOOR OPEN (amber, only in the air), LANDED (green: the ship is really on the ground).
   HEALTH / HULL (red): your health under 40 %, or the ship's hull under 35 %.
+  The ground alerts are for ships (not ground vehicles) and the pilot's seat.
 EDGE GLOW (default OFF): a soft red glow round the edge of your view while a red alert is on.
+
+FADE WHEN NOT LOOKING (SET page 4)
+The panel comes and goes smoothly: on the arm it shows when you raise the arm towards your eyes and fades when you
+lower it. The panel in front of you fades while you look away from it (more than about 40 degrees) and comes back
+as soon as you look at it. It never fades while your finger or the laser is on it, and the watch with its alerts
+never fades. OFF, LIGHT (to half, the default) or STRONG (almost gone). It goes by where your head points, so it
+works on every headset.
 
 CALIBRATE FINGER (SET)
 Tap < or > on CALIBRATE FINGER: three gold dots come one after the other. Put your main hand's index fingertip on

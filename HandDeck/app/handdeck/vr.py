@@ -704,6 +704,37 @@ class VR:
             img, self._queued = self._queued, None
             self.upload_panel(img)
 
+    FADE_S = 0.25                  # the panel comes and goes this smoothly (raise or lower the arm)
+
+    def fade(self, want, world, now, busy, level):
+        """Smooth showing and hiding, and FADE WHEN NOT LOOKING: the panel in front of you (world) dims to `level`
+        (1.0 = never) while you look more than about 40 degrees away from it, unless a hand or the laser works on it
+        (busy). Uses where your head points, so it works on every headset. Returns whether to show the overlay."""
+        if self.dash_mode:
+            return want
+        f = self.__dict__.setdefault("_fade", {"k": 0.0, "t": now, "g": 1.0, "a": -1.0})
+        dt = min(0.1, max(0.0, now - f["t"]))
+        f["t"] = now
+        step = dt / self.FADE_S
+        f["k"] = min(1.0, f["k"] + step) if want else max(0.0, f["k"] - step)
+        g = 1.0
+        if world and want and level < 1.0 and not busy and self.panel_m is not None:
+            h = self.hmd_m()
+            if h is not None:
+                to = self.panel_m[:, 3] - h[:, 3]
+                to = to / max(float(np.linalg.norm(to)), 1e-6)
+                c = float(-h[:, 2] @ to)                 # 1 = looking straight at it
+                t = min(1.0, max(0.0, (c - 0.64) / (0.87 - 0.64)))   # full within ~30 deg, dim past ~50 deg
+                g = level + (1.0 - level) * t
+        rate = dt / (0.15 if g > f["g"] else 0.5)        # back quickly when you look, fades slowly
+        f["g"] += min(rate, max(-rate, g - f["g"]))
+        k = f["k"] * f["k"] * (3 - 2 * f["k"])            # smoothstep
+        a = float(self.cfg.get("opacity", 1.0)) * k * f["g"]
+        if abs(a - f["a"]) > 0.008 or (a == 0.0) != (f["a"] == 0.0):
+            f["a"] = a
+            self.set_alpha(a)
+        return f["k"] > 0.0
+
     def show_panel(self, on):
         if self.dash_mode or on == self.shown:
             return
@@ -1761,21 +1792,26 @@ class VR:
         return False
 
     def edge_glow(self, k, rgb=None):
-        """EDGE GLOW: a soft glow round the edge of your view (fixed to the headset), k 0..1; 0 hides it."""
+        """EDGE GLOW: a soft glow round the edge of your view, k 0..1; 0 hides it. Placed in front of the headset
+        every frame (like the panel), so it doesn't depend on device-relative overlays. If SteamVR refuses a step,
+        the step is logged and it tries again after 30 s."""
         e = getattr(self, "_edge", None)
-        if e is not None and e["o"] is None:
-            return                                   # couldn't make it once: don't try every frame
         if k <= 0.01 or rgb is None:
-            if e and e["shown"]:
+            if e and e.get("o") is not None and e["shown"]:
                 try:
                     self.ov.hideOverlay(e["o"])
                 except openvr.OpenVRError:
                     pass
                 e["shown"] = False
             return
+        if e is not None and e.get("o") is None and time.time() < e.get("retry", 0):
+            return
+        step = "create"
         try:
-            if e is None:
-                o = self.ov.createOverlay("shogy.handdeck.edge", "HandDeck alert glow")
+            if e is None or e.get("o") is None:
+                o = getattr(self, "_edge_o", None)
+                if o is None:
+                    o = self._edge_o = self.ov.createOverlay("shogy.handdeck.edge", "HandDeck alert glow")
                 w, h = 512, 288
                 yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
                 dx = np.minimum(xx, w - 1 - xx) / (w * 0.16)
@@ -1786,26 +1822,33 @@ class VR:
                 img[..., 3] = (a * 200).astype(np.uint8)
                 raw = img.tobytes()
                 self._edge_buf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+                step = "picture"
                 self.ov.setOverlayRaw(o, self._edge_buf, w, h, 4)
+                step = "size"
                 self.ov.setOverlayWidthInMeters(o, 2.6)
                 self.ov.setOverlaySortOrder(o, 20)
-                m = np.eye(3, 4)
-                m[2, 3] = -1.0                       # a metre in front of your eyes, filling your view
-                self.ov.setOverlayTransformTrackedDeviceRelative(o, openvr.k_unTrackedDeviceIndex_Hmd, np_to_m34(m))
                 e = self._edge = {"o": o, "shown": False}
+            hm = self.hmd_m()
+            if hm is not None:                   # a metre in front of your eyes, filling your view
+                step = "place"
+                m = hm.copy()
+                m[:, 3] = hm[:, 3] - hm[:, 2] * 1.0
+                self.ov.setOverlayTransformAbsolute(e["o"], openvr.TrackingUniverseStanding, np_to_m34(m))
+            step = "colour"
             self.ov.setOverlayColor(e["o"], rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
             self.ov.setOverlayAlpha(e["o"], float(max(0.0, min(1.0, k))) * 0.8)
             if not e["shown"]:
+                step = "show"
                 self.ov.showOverlay(e["o"])
                 e["shown"] = True
         except openvr.OpenVRError as ex:
-            self.log("can't draw the edge glow (%r)" % ex)
-            self._edge = {"o": None, "shown": False} if e is None else e
+            self.log("can't draw the edge glow at step '%s' (%r); trying again in 30 s" % (step, ex))
+            self._edge = {"o": None, "shown": False, "retry": time.time() + 30}
 
     def shutdown(self):
         try:
-            if getattr(self, "_edge", None) and self._edge.get("o") is not None:
-                self.ov.destroyOverlay(self._edge["o"])
+            if getattr(self, "_edge_o", None) is not None:
+                self.ov.destroyOverlay(self._edge_o)
             for h in self._panels():
                 self.ov.destroyOverlay(h)
             self.ov.destroyOverlay(self.dot)

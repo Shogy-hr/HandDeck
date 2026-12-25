@@ -26,6 +26,7 @@ ITEMS = [
     ("wrist_look", "panel", "wrist", "ON THE WRIST", "choice", ("watch", "band")),
     ("beam", "panel", "beam", "BEAM", "num", (0.0, 1.0, 0.25)),
     ("opacity", "panel", "opacity", "OPACITY", "num", (0.3, 1.0, 0.1)),
+    ("gaze_fade", "panel", "gaze_fade", "FADE WHEN NOT LOOKING", "choice", ("off", "light", "strong")),
     ("width_m", "panel", "width_m", "SIZE", "num", (0.24, 0.50, 0.02)),
     ("tilt_deg", "panel", "tilt_deg", "TILT", "num", (0, 80, 5)),
     ("down_m", "panel", "down_m", "HEIGHT", "num", (-0.50, 0.80, -0.02)),     # + raises the panel
@@ -43,7 +44,10 @@ ITEMS = [
     ("click", "touch", "click_sound", "CLICK SOUND", "bool", None),
     # ALERTS on the watch (or band): OFF / LIGHT / LIGHT + SOUND each (display only)
     ("al_pullup", "alerts", "pull_up", "ALERT: PULL UP", "choice", ("off", "light", "sound")),
+    ("al_altitude", "alerts", "altitude", "ALERT: ALTITUDE", "choice", ("off", "light", "sound")),
+    ("al_beeps", "alerts", "landing_beeps", "LANDING BEEPS", "bool", None),
     ("al_gear", "alerts", "gear_up", "ALERT: GEAR UP", "choice", ("off", "light", "sound")),
+    ("al_missile", "alerts", "missile", "ALERT: MISSILE", "choice", ("off", "light", "sound")),
     ("al_decoupled", "alerts", "decoupled", "ALERT: DECOUPLED", "choice", ("off", "light", "sound")),
     ("al_doors", "alerts", "door_open", "ALERT: DOOR OPEN", "choice", ("off", "light", "sound")),
     ("al_landed", "alerts", "landed", "ALERT: LANDED", "choice", ("off", "light", "sound")),
@@ -112,6 +116,10 @@ def show(key, value):
         return "+%.1f cm" % (value * 100)
     if key == "update":
         return value or "TAP TO CHECK"
+    if key == "al_beeps":
+        return "ON (GEAR DOWN)" if value else "OFF"
+    if key == "gaze_fade":
+        return {"off": "OFF", "light": "LIGHT", "strong": "STRONG"}.get(value, str(value).upper())
     if key.startswith("al_"):
         return {"off": "OFF", "light": "LIGHT", "sound": "LIGHT + SOUND"}.get(value, str(value).upper())
     if key == "edge_glow":

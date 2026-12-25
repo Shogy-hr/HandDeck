@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.9"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.10"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -99,6 +99,9 @@ width_m = 0.34
 upload = file
 ; 0.3 (see-through) to 1.0 (solid)
 opacity = 1.0
+; the panel in front of you fades while you look away, and comes back when you look at it (the watch never fades):
+; off, light (to half) or strong (almost gone)
+gaze_fade = light
 ; handdeck = HandDeck's own pages (4 x 4 keys); streamdeck = the pages and shape of a Stream Deck (see [streamdeck])
 layout = handdeck
 ; 1 = the panel can't be moved by grabbing its handle (RECENTER still works)
@@ -121,13 +124,19 @@ click_sound = 1
 [alerts]
 ; small warnings on the watch (or band), from what the game reports (nothing is sent to the game):
 ; off, light (the watch shows it) or sound (the watch shows it and you hear it)
+; PULL UP (gear up, the ground in under 5 s) and ALTITUDE (gear up, under 100 m and going down)
 pull_up = sound
+altitude = sound
+; gear down or coming down (landing): no PULL UP or ALTITUDE, but beeps from 30 m, faster down to the ground: 1 = on
+landing_beeps = 1
 gear_up = sound
+; incoming missile (the ship's missile warning light)
+missile = sound
 decoupled = light
 door_open = light
 landed = light
 health = light
-; a soft red glow at the edge of your view while a red alert (PULL UP, HEALTH / HULL LOW) is on: 1 = on
+; a soft red glow at the edge of your view while a red alert (PULL UP, MISSILE, HEALTH / HULL LOW) is on: 1 = on
 edge_glow = 0
 
 [hands]
@@ -286,8 +295,11 @@ def load_cfg():
         "wrist_look": "band" if g("panel", "wrist").lower() == "band" else "watch",
         "auto_place": g("panel", "auto_place") not in ("0", "no", "false"),
         "edge_glow": g("alerts", "edge_glow") in ("1", "yes", "true"),
+        "al_beeps": g("alerts", "landing_beeps") not in ("0", "no", "false"),
+        "gaze_fade": g("panel", "gaze_fade").lower() if g("panel", "gaze_fade").lower() in ("off", "light", "strong") else "light",
         **{key: (g("alerts", ini).lower() if g("alerts", ini).lower() in alerts.MODES else alerts.DEFAULTS[key])
-           for key, ini in (("al_pullup", "pull_up"), ("al_gear", "gear_up"), ("al_decoupled", "decoupled"),
+           for key, ini in (("al_pullup", "pull_up"), ("al_altitude", "altitude"), ("al_missile", "missile"),
+                            ("al_gear", "gear_up"), ("al_decoupled", "decoupled"),
                             ("al_doors", "door_open"), ("al_landed", "landed"), ("al_health", "health"))},
         "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
                        ("ask", "always", "off") else "ask",
@@ -348,6 +360,9 @@ def make_click(path):
         w.writeframes(b"".join(struct.pack("<h", int(9000 * math.exp(-i / 140) * math.sin(i * 2 * math.pi * 1900 / rate))) for i in range(n)))
     with open(path, "wb") as f:
         f.write(buf.getvalue())
+
+
+GAZE_LEVEL = {"off": 1.0, "light": 0.5, "strong": 0.12}    # FADE WHEN NOT LOOKING: how far the panel fades
 
 
 def play(path, on):
@@ -1228,7 +1243,7 @@ def main():
         alert_wav = alerts.make_sounds(os.path.join(ROOT, "input"))
     except OSError as e:
         log("alert sounds: %r" % e)
-        alert_wav = {"red": "", "amber": "", "green": ""}
+        alert_wav = {"red": "", "amber": "", "green": "", "pip": "", "steady": ""}
 
     def _snap_test(pt):
         near = (cfg["anchor"] == "world" or state.get("detached")) and wwatch.near(pt)
@@ -1618,7 +1633,8 @@ def main():
         base_vis = visible
         if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
             visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
-        vr.show_panel(visible)
+        busy = bool(mover.on or deck.ui.get("calib") or now - getattr(vr, "wrist_busy", 0.0) < 1.0)
+        vr.show_panel(vr.fade(visible, not deck.ui["attached"], now, busy, GAZE_LEVEL.get(cfg.get("gaze_fade"), 1.0)))
         state["panel_shown"] = visible
         # the watch on the arm that carries the panel, with the beam up to the panel while it sits there
         if base_vis and not vr.dash_mode:            # the watch is always there (DECK OUT while the panel is in front)
@@ -1654,8 +1670,12 @@ def main():
         state["tele_was"] = tele.status
         seat_or_foot()
         offer_calibration()
-        for kind in alerter.update(tele.frame if tele.status in ("streaming", "connected") else None)[:1]:
+        fr_now = tele.frame if tele.status in ("streaming", "connected") else None
+        for kind in alerter.update(fr_now)[:1]:
             play(alert_wav[alerts.sound_for(kind)], True)
+        pip = alerter.beep(fr_now)               # LANDING BEEPS (gear down): faster and faster down to the ground
+        if pip:
+            play(alert_wav.get(pip, ""), True)
         if cfg.get("edge_glow") and not vr.dash_mode:
             vr.edge_glow(*alerter.edge())
         else:

@@ -469,7 +469,7 @@ def _():
 
 
 def _alert_frame(seated=True, gear=1, radar=500.0, vsi=0.0, landed=False, coupled=True, doors=False, health=100.0,
-                 hull=1.0):
+                 hull=1.0, misl=1, vtype=None):
     from handdeck import mock_game as MG
     T = MG.T
     f = MG.api_pb2.TelemetryStreamResponse()
@@ -487,6 +487,9 @@ def _alert_frame(seated=True, gear=1, radar=500.0, vsi=0.0, landed=False, couple
     v.flight.settings.ifcs_coupled.CopyFrom(T.Availability(enabled=coupled, active=coupled))
     v.flight.instruments.radar_altitude, v.flight.instruments.vertical_speed_indicator = radar, vsi
     v.doors.open_state = T.VehicleDoorState.DoorOpenState.Value("DOOR_OPEN_STATE_OPENED" if doors else "DOOR_OPEN_STATE_CLOSED")
+    v.annunciators.misl = misl
+    if vtype:
+        v.type = T.VehicleType.Value("VEHICLE_TYPE_" + vtype)
     return f
 
 
@@ -551,6 +554,99 @@ def _():
     want = ["Ship In Distress", "Ship In Distress", "Ship In Distress", "Ship In Distress",
             "Ship In Distress (2)", "Ship In Distress (2)", "NO CONTRACT", "NO CONTRACT"]
     return seen == want, " | ".join(seen)
+
+
+@test("47", "near the ground: ALTITUDE / PULL UP only with the gear up; gear down (or coming down) = LANDING BEEPS, "
+            "faster lower, steady at the bottom, quiet hovering / landed / in a rover; MISSILE")
+def _():
+    from handdeck import alerts as AL
+    raw, gap = AL.raw, AL.beep_gap
+    deploying = 2
+    res = {
+        "altitude": raw(_alert_frame(radar=80, vsi=-2)).get("altitude", False),
+        "no altitude level": "altitude" not in raw(_alert_frame(radar=80, vsi=0)),
+        "pull up, not altitude": (lambda r: r.get("pull_up") and "altitude" not in r)(raw(_alert_frame(radar=60, vsi=-20))),
+        "gear down quiet": not raw(_alert_frame(gear=3, radar=60, vsi=-20)),
+        "gear coming down quiet": not raw(_alert_frame(gear=deploying, radar=40, vsi=-9)),
+        "space quiet": not raw(_alert_frame(radar=0.0, vsi=-20)),
+        "rover quiet": not raw(_alert_frame(radar=1.0, vsi=-3, vtype="GROUND")),
+        "beeps at 20 m": gap(_alert_frame(gear=3, radar=20, vsi=-2)) is not None,
+        "faster lower": (gap(_alert_frame(gear=3, radar=5, vsi=-2)) or 9) < (gap(_alert_frame(gear=3, radar=25, vsi=-2)) or 0),
+        "steady at 0.5 m": gap(_alert_frame(gear=3, radar=0.5, vsi=-1)) == 0.0,
+        "quiet above 30 m": gap(_alert_frame(gear=3, radar=40, vsi=-2)) is None,
+        "quiet hovering": gap(_alert_frame(gear=3, radar=10, vsi=0.0)) is None,
+        "quiet gear up": gap(_alert_frame(gear=1, radar=10, vsi=-2)) is None,
+        "quiet landed": gap(_alert_frame(gear=3, radar=0.5, vsi=-1, landed=True)) is None,
+        "missile": raw(_alert_frame(misl=5)).get("missile", False),
+        "no missile": "missile" not in raw(_alert_frame(misl=1)),
+    }
+    cfg = dict(AL.DEFAULTS)
+    cfg["al_beeps"] = True
+    a = AL.Alerts(cfg)
+    fr = _alert_frame(gear=3, radar=10, vsi=-2)
+    g = gap(fr)
+    b = [a.beep(fr, t) for t in (0.0, g / 2, g + 0.01)]
+    res["beep timing"] = b == ["pip", None, "pip"]
+    cfg["al_beeps"] = False
+    res["beeps off"] = AL.Alerts(cfg).beep(fr, 0.0) is None
+    m = AL.Alerts(dict(AL.DEFAULTS))
+    mf = _alert_frame(misl=6)
+    s = [m.update(mf, t) for t in (0.0, 0.6, 1.0, 1.9)]
+    res["missile sounds + repeats"] = s[1] == ["missile"] and s[3] == ["missile"] and m.top(0.61)[0] == "MISSILE"
+    res["missile edge"] = m.edge(1.0)[1] == AL.RED
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("48", "smooth show / hide, and FADE WHEN NOT LOOKING (in front only, never while a hand works on it)")
+def _():
+    class Stub:
+        dash_mode, FADE_S = False, VR.FADE_S
+
+        def __init__(self):
+            self.cfg = {"opacity": 1.0}
+            self.alpha = None
+            self.panel_m = np.hstack([np.eye(3), np.array([[0.0], [1.2], [-0.6]])])
+            self.look = np.array([0.0, 0.0, -1.0])
+
+        def hmd_m(self):
+            z = -self.look / np.linalg.norm(self.look)
+            x = np.cross(np.array([0.0, 1.0, 0.0]), z)
+            x /= np.linalg.norm(x)
+            y = np.cross(z, x)
+            return np.column_stack([x, y, z, np.array([0.0, 1.2, 0.0])])
+
+        def set_alpha(self, a):
+            self.alpha = a
+
+    def run(st, t0, t1, want=True, world=True, busy=False, level=0.5):
+        t = t0
+        shown = None
+        while t <= t1 + 1e-9:
+            shown = VR.fade(st, want, world, t, busy, level)
+            t += 0.02
+        return shown
+
+    st = Stub()
+    run(st, 0.0, 0.1)
+    mid = st.alpha
+    run(st, 0.12, 0.6)
+    full = st.alpha
+    st.look = np.array([1.0, 0.0, 0.0])           # look 90 degrees away
+    run(st, 0.62, 3.0)
+    dim = st.alpha
+    run(st, 3.02, 4.0, busy=True)
+    busy = st.alpha
+    st.look = np.array([0.0, 0.0, -1.0])
+    st2 = Stub()
+    st2.look = np.array([1.0, 0.0, 0.0])
+    run(st2, 0.0, 2.0, world=False)
+    arm = st2.alpha
+    gone = run(st, 4.02, 4.6, want=False)
+    ok = 0 < mid < 0.9 and full > 0.99 and abs(dim - 0.5) < 0.03 and busy > 0.99 and arm > 0.99 and gone is False \
+        and st.alpha == 0.0
+    return ok, "fade-in %.2f, full %.2f, looking away %.2f, hand on it %.2f, arm panel %.2f, hidden %s" % (
+        mid, full, dim, busy, arm, gone is False)
 
 
 if __name__ == "__main__":
