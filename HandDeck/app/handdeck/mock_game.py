@@ -166,6 +166,9 @@ class MockGame(api_pb2_grpc.GameTelemetryServiceServicer):
         g.game_mode = "Persistent Universe"
         g.debug.fps, g.debug.frame_time_ms, g.debug.main_thread_ms, g.debug.render_thread_ms = 72.0, 13.9, 9.1, 7.4
         g.debug.network.ping_ms, g.debug.server.fps = 38.0, 30.0
+        a.state.tracked_contract.revision = 1
+        if seq > 3:                       # like the game: the details come once per revision, then only the revision
+            return f
         c = a.state.tracked_contract.details
         c.title, c.giver_name = "Missing Mining Team", "Recco Battaglia"
         c.objectives_completed, c.objectives_total = 0, 1

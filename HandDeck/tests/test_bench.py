@@ -529,6 +529,30 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
+@test("46", "mission: the contract details (sent once per revision) stay on the panel; untracked clears them")
+def _():
+    from handdeck import mock_game as MG, telemetry as TL, model
+    t = TL.Telemetry.__new__(TL.Telemetry)
+    t._contract, t.log = None, (lambda m: None)
+
+    def fr(rev, title=None, tracked=True):
+        f = MG.api_pb2.TelemetryStreamResponse()
+        f.actor.state.player_name = "x"
+        if tracked:
+            f.actor.state.tracked_contract.revision = rev
+            if title:
+                f.actor.state.tracked_contract.details.title = title
+                f.actor.state.tracked_contract.details.objectives_total = 2
+        return f
+    seen = []
+    for f in (fr(1, "Ship In Distress"), fr(1), fr(1), fr(2), fr(2, "Ship In Distress (2)"), fr(2), fr(0, tracked=False), fr(3)):
+        g = t.keep_contract(f)
+        seen.append(model.info_view(g)["mission"][1])
+    want = ["Ship In Distress", "Ship In Distress", "Ship In Distress", "Ship In Distress",
+            "Ship In Distress (2)", "Ship In Distress (2)", "NO CONTRACT", "NO CONTRACT"]
+    return seen == want, " | ".join(seen)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

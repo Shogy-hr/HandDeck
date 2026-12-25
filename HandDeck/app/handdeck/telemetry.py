@@ -66,7 +66,31 @@ class Telemetry:
         self._stub = None
         self._lock = threading.Lock()
         self._last_fire = {}
+        self._contract = None        # (revision, ContractDetails) of the tracked contract, kept between frames
         threading.Thread(target=self._run, daemon=True, name="telemetry").start()
+
+    def keep_contract(self, fr):
+        """The game sends the tracked contract's details once per revision, and only its revision in the other
+        frames ("keep the last details received"). Keeps them and puts them back into every frame, so the panel
+        shows the mission all the time. No tracked contract (or revision 0) forgets it."""
+        st = fr.actor.state if fr.HasField("actor") and fr.actor.HasField("state") else None
+        tc = st.tracked_contract if st is not None and st.HasField("tracked_contract") else None
+        if tc is None or tc.revision == 0:
+            if self._contract is not None:
+                self.log("contract: none tracked")
+            self._contract = None
+            return fr
+        if tc.HasField("details"):
+            if self._contract is None or self._contract[0] != tc.revision:
+                d = tc.details
+                self.log("contract: %s (%d/%d, revision %d)" % (d.title or "?", d.objectives_completed,
+                                                                d.objectives_total, tc.revision))
+            kept = type(tc.details)()
+            kept.CopyFrom(tc.details)
+            self._contract = (tc.revision, kept)
+        elif self._contract is not None:
+            tc.details.CopyFrom(self._contract[1])   # a newer revision's details may still be on the way
+        return fr
 
     def _md(self):
         return (("authorization", "Bearer " + (self.passphrase or "")),)
@@ -103,7 +127,12 @@ class Telemetry:
                         chan.close()
                         time.sleep(3)
                         continue
+                self._contract = None
                 for fr in stub.TelemetryStream(api_pb2.TelemetryStreamRequest(), metadata=self._md()):
+                    try:
+                        fr = self.keep_contract(fr)
+                    except Exception as e:      # never lose the frame over this
+                        self.log("contract: %r" % e)
                     self.frame, self.frame_time = fr, time.time()
                     self.version += 1
                     if self.status != "streaming":
