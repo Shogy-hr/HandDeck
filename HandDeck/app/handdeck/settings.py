@@ -16,6 +16,11 @@ SD_LABEL = {"sync": "MY STREAM DECK", "file": "DECK.JSON", "plus": "STANDARD +",
             "mk2": "STANDARD MK.2", "plus-xl": "STANDARD + XL", "mini": "STANDARD MINI", "neo": "STANDARD NEO",
             "galleon": "GALLEON", "mobile": "MOBILE"}
 
+VOICE_CHOICES = ["female", "male"]      # + your own voice folders (HandDeck finds them at start)
+# alerts that are spoken (LIGHT + VOICE); the others sound a tone
+VOICE_KEYS = {"al_pullup", "al_altitude", "al_missile", "al_eject", "al_hits", "al_oxygen", "al_fuel", "al_qt",
+              "al_overheat", "al_health", "al_decoupled", "al_blueprint"}
+
 ITEMS = [
     ("theme", "panel", "theme", "THEME", "choice", THEMES),
     ("layout", "panel", "layout", "LAYOUT", "choice", ("handdeck", "streamdeck")),
@@ -52,8 +57,18 @@ ITEMS = [
     ("al_doors", "alerts", "door_open", "ALERT: DOOR OPEN", "choice", ("off", "light", "sound")),
     ("al_landed", "alerts", "landed", "ALERT: LANDED", "choice", ("off", "light", "sound")),
     ("al_health", "alerts", "health", "ALERT: HEALTH / HULL", "choice", ("off", "light", "sound")),
+    ("al_eject", "alerts", "hull_critical", "ALERT: HULL CRITICAL / EJECT", "choice", ("off", "light", "sound")),
+    ("al_hits", "alerts", "hits", "ALERT: HITS (SHIELD SIDE)", "choice", ("off", "light", "sound")),
+    ("al_oxygen", "alerts", "oxygen", "ALERT: OXYGEN LOW", "choice", ("off", "light", "sound")),
+    ("al_fuel", "alerts", "bingo_fuel", "ALERT: BINGO FUEL", "choice", ("off", "light", "sound")),
+    ("al_qt", "alerts", "quantum_ready", "ALERT: QUANTUM READY", "choice", ("off", "light", "sound")),
+    ("al_overheat", "alerts", "overheat", "ALERT: OVERHEAT", "choice", ("off", "light", "sound")),
     ("al_blueprint", "alerts", "new_blueprint", "ALERT: NEW BLUEPRINT", "choice", ("off", "light", "sound")),
     ("edge_glow", "alerts", "edge_glow", "EDGE GLOW", "bool", None),
+    # the voices: Windows' FEMALE or MALE voice, or a folder of your own in HandDeck\voices (added at start)
+    ("voice", "alerts", "voice", "VOICE", "choice", VOICE_CHOICES),
+    ("radio_fx", "alerts", "radio_effect", "RADIO EFFECT", "bool", None),
+    ("mix_sounds", "alerts", "sounds_together", "SOUNDS", "bool", None),
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
     ("update_check", "app", "update_check", "UPDATES", "bool", None),
@@ -123,8 +138,16 @@ def show(key, value):
         return "ON (VOICE)" if value else "OFF"
     if key == "gaze_fade":
         return {"off": "OFF", "light": "LIGHT", "strong": "STRONG"}.get(value, str(value).upper())
-    if key in ("al_pullup", "al_altitude"):
+    if key == "al_hits":
+        return {"off": "OFF", "light": "SIDE GLOW", "sound": "GLOW + VOICE"}.get(value, str(value).upper())
+    if key in VOICE_KEYS:
         return {"off": "OFF", "light": "LIGHT", "sound": "LIGHT + VOICE"}.get(value, str(value).upper())
+    if key == "voice":
+        return str(value).upper()
+    if key == "radio_fx":
+        return "ON (COCKPIT RADIO)" if value else "OFF"
+    if key == "mix_sounds":
+        return "TOGETHER" if value else "ONE AT A TIME"
     if key.startswith("al_"):
         return {"off": "OFF", "light": "LIGHT", "sound": "LIGHT + SOUND"}.get(value, str(value).upper())
     if key == "edge_glow":

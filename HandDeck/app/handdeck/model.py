@@ -248,7 +248,10 @@ PAGES["INFO"] = [                   # gauges, lights and panels: display only (a
     dial("pilot"), dial("nav"), dial("mission"), dial("flight", "AUTO"),
 ]
 PAGES["MY"] = [None] * 16            # your own page: build it in the editor (shogy-hr.com/handdeck/editor/)
-PAGE_ORDER = ["PILOT", "SHIP", "WORK", "FOOT", "SOCIAL", "INFO", "MY"]
+# the tabs, in the order the bar shows them (the < > arrows page through them a group at a time): flying, on foot
+# and BLUEPRINTS always come first. BPLIST is the BLUEPRINTS page (its tab says BLUEPRINTS).
+BP_TAB = "BPLIST"
+PAGE_ORDER = ["PILOT", "FOOT", BP_TAB, "SHIP", "WORK", "SOCIAL", "INFO", "MY"]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
 HD_PAGES, HD_ORDER, HD_GROUPS = PAGES, PAGE_ORDER, GROUPS
@@ -269,7 +272,9 @@ def set_deck(deck):
     SD_PAGES = {p["name"]: list(p["keys"]) + list(p["dials"]) for p in deck["pages"]}
     SD_ROLES = {p["name"]: p.get("role") for p in deck["pages"]}
     SD_LABELS = {p["name"]: p["label"] for p in deck["pages"]}
-    SD_TABS = [p["name"] for p in deck["pages"] if p.get("tab", True)][:12]
+    tabs = [p["name"] for p in deck["pages"] if p.get("tab", True)]
+    first = [n for want in ("flight", "foot") for n in tabs if SD_ROLES.get(n) == want][:2]
+    SD_TABS = first + [BP_TAB] + [n for n in tabs if n not in first]
     if STYLE == "streamdeck":
         set_style("streamdeck")
 
@@ -296,7 +301,42 @@ def shape():
 
 
 def tab_label(name):
+    if name == BP_TAB:
+        return "BLUEPRINTS"
     return SD_LABELS.get(name, name) if STYLE == "streamdeck" else name
+
+
+# your own order and groups of the tabs (config.ini [pages]; later the web editor): {"handdeck": [[tab, ...], ...]}
+CUSTOM_GROUPS = {}
+
+
+def parse_order(text):
+    """'PILOT, FOOT, BLUEPRINTS | SHIP, WORK' -> [["PILOT", "FOOT", "BLUEPRINTS"], ["SHIP", "WORK"]] (None when empty)."""
+    groups = [[x.strip() for x in g.split(",") if x.strip()] for g in (text or "").split("|")]
+    groups = [g for g in groups if g]
+    return groups or None
+
+
+def tab_groups(slots):
+    """The tabs in groups of at most `slots` (one group = what the bar shows at a time)."""
+    order = list(PAGE_ORDER)
+    custom = CUSTOM_GROUPS.get(STYLE)
+    if custom:
+        def find(word):
+            w = word.strip().upper()
+            for t in order:
+                if w in (t.upper(), tab_label(t).upper()):
+                    return t
+            return None
+        out, used = [], set()
+        for g in custom:
+            names = [t for t in (find(w) for w in g) if t and t not in used]
+            used.update(names)
+            for i in range(0, len(names), slots):
+                out.append(names[i:i + slots])
+        if out:
+            return out
+    return [order[i:i + slots] for i in range(0, len(order), slots)] or [[]]
 
 
 def first_page():

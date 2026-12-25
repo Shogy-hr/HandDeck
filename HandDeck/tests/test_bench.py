@@ -7,6 +7,7 @@ tracking drop ...) frame by frame at 90 Hz and checks what HandDeck does.
 What it can't check: how well the real Frame tracks real hands. That stays a short check in VR.
 """
 import json
+import threading
 import math
 import os
 import sys
@@ -523,13 +524,15 @@ def _():
     top = a.top(0.31)
     s2 = a.update(fr, 1.0)
     s3 = a.update(fr, 1.6)                          # beeps again after 1.2 s
-    k, col = a.edge(1.0)
+    k, col, _side = a.edge(1.0)
     res["steady + beeps"] = s0 == [] and s1 == ["pull_up"] and s2 == [] and s3 == ["pull_up"]
     res["watch"] = top is not None and top[0] == "PULL UP" and top[1] == AL.RED
     res["edge"] = k > 0 and col == AL.RED
     a.update(_alert_frame(), 2.0)
-    a.update(_alert_frame(), 3.1)                   # gone a second after it stopped
-    res["over"] = a.top(3.2) is None
+    a.update(_alert_frame(), 2.9)
+    still = a.top(2.95) is not None                 # PULL UP stays 1.5 s after it stopped (so it doesn't flick)
+    a.update(_alert_frame(), 3.7)
+    res["over after 1.5 s"] = still and a.top(3.75) is None
     cfg["al_landed"] = "off"
     b = AL.Alerts(cfg)
     b.update(_alert_frame(landed=True), 0.0)
@@ -866,6 +869,209 @@ def _():
     ok = r == [6, 8, 18, 25] and key[2] - key[0] > 100 and skip[0] > key[2] and zip_txt == (True, False, "INSTALL 0.9.12 (SETUP)") \
         and inst_txt == "INSTALL 0.9.12"
     return ok, "press at %s mm for deepest -30/0/10/40 mm; zip copy %s; installed %s" % (r, zip_txt, inst_txt)
+
+
+@test("54", "page arrows: the bar shows a group of tabs (PILOT, on foot, BLUEPRINTS first), < > change only the bar, "
+            "the game's page switch moves the bar, BLUEPRINTS tab opens the list, every Stream Deck, own order")
+def _():
+    from handdeck import panel, model, streamdeck
+    res = {}
+    model.set_style("handdeck")
+    model.CUSTOM_GROUPS = {}
+    L = panel.relayout("PILOT")
+    res["handdeck groups"] = L.groups == [["PILOT", "FOOT", model.BP_TAB, "SHIP", "WORK"], ["SOCIAL", "INFO", "MY"]]
+    tele = types.SimpleNamespace(frame=None, allowed=set(), status="streaming")
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
+    deck.ui["page"] = "PILOT"
+    nb = panel.LAYOUT.tabs["PAGE>"]
+    hit = panel.LAYOUT.hit((nb[0] + nb[2]) / 2, (nb[1] + nb[3]) / 2)
+    deck.press(hit, False)
+    res["> shows group 2, page stays"] = panel.LAYOUT.view == 1 and deck.ui["page"] == "PILOT" and "INFO" in panel.LAYOUT.tabs \
+        and "PILOT" not in panel.LAYOUT.tabs
+    deck.press(("tab", "PAGE>"), False)
+    res["round"] = panel.LAYOUT.view == 0
+    deck.press(("tab", "PAGE<"), False)
+    deck.press(("tab", "INFO"), False)
+    res["tap a tab"] = deck.ui["page"] == "INFO"
+    deck.press(("tab", "PAGE>"), False)                     # back on group 1
+    deck.ctx = None
+    tele.frame = _alert_frame(seated=False)                 # on foot: the game says FOOT
+    deck.follow_context()
+    res["game switch moves the bar"] = deck.ui["page"] == "FOOT" and panel.LAYOUT.view == 0
+    panel.LAYOUT.page_tabs(1)
+    tele.frame = _alert_frame()                             # sat down as pilot
+    deck.follow_context()
+    res["... back to PILOT's group"] = deck.ui["page"] == "PILOT" and panel.LAYOUT.view == 0
+    deck.press(("tab", model.BP_TAB), False)
+    res["BLUEPRINTS tab"] = deck.ui["page"] == "BPLIST" and deck.ui.get("bp_back") == "PILOT"
+    img = panel.render(deck.ui, None, set(), "demo")
+    img.save(os.path.join(tempfile.gettempdir(), "hd-test-tabs.png"))
+    for m in ("plus-xl", "plus", "mini", "xl", "mk2", "neo", "galleon", "mobile"):
+        model.set_deck(streamdeck.load_standard(m))
+        model.set_style("streamdeck")
+        L = panel.relayout("Flight")
+        first = [model.tab_label(t) for t in L.groups[0][:3]]
+        if first != ["PILOT", "SELF", "BLUEPRINTS"] or sum(len(g) for g in L.groups) != len(model.PAGE_ORDER):
+            res["stream deck " + m] = False
+        panel.render({"page": "Flight", "values": {}, "views": {}}, None, set(), "demo")
+    model.set_style("handdeck")
+    model.CUSTOM_GROUPS = {"handdeck": model.parse_order("blueprints, PILOT | foot, ship, work, social | info")}
+    L = panel.relayout("PILOT")
+    res["own order (config.ini)"] = L.groups == [[model.BP_TAB, "PILOT"], ["FOOT", "SHIP", "WORK", "SOCIAL"], ["INFO"]]
+    model.CUSTOM_GROUPS = {}
+    panel.relayout("PILOT")
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("55", "ground warnings: flying level towards rising ground warns (radar altitude falling), a cliff edge doesn't, "
+            "a flight line in the log below 150 m, PULL UP / ALTITUDE don't flick")
+def _():
+    from handdeck import alerts as AL
+    res = {}
+    logs = []
+    a = AL.Alerts(dict(AL.DEFAULTS), logs.append)
+    seen = []
+    t = 0.0
+    for i in range(25):                          # level (vsi 0), the ground rising 15 m/s: 80 m -> 44 m
+        seen += a.update(_alert_frame(radar=80 - 15 * t, vsi=0.0), t)
+        t += 0.1
+    res["level towards a hill: PULL UP"] = "pull_up" in a.active and "pull_up" in seen
+    res["closure about 15 m/s"] = a.closure is not None and 13 < a.closure < 17
+    res["flight log"] = any(l.startswith("flight: ") and "ground coming up +15" in l for l in logs)
+    b = AL.Alerts(dict(AL.DEFAULTS))
+    t = 0.0
+    for i in range(10):                          # level over flat ground, then over a 40 m building edge, flat again
+        r = 90.0 if i < 5 else 50.0
+        b.update(_alert_frame(radar=r, vsi=0.0), t)
+        t += 0.1
+    res["cliff edge: quiet"] = not b.active
+    c = AL.Alerts(dict(AL.DEFAULTS))
+    changes, last = 0, None
+    t = 0.0
+    for i in range(40):                          # sinking right on the line between ALTITUDE and PULL UP
+        vsi = -20.0 if i % 4 < 2 else -6.0
+        c.update(_alert_frame(radar=90, vsi=vsi), t)
+        top = c.top(t)
+        if top and top[0] != last:
+            changes += 1
+            last = top[0]
+        t += 0.25
+    res["no flicking (%d changes)" % changes] = changes <= 2
+    d = AL.Alerts(dict(AL.DEFAULTS))
+    for i in range(8):                           # landing: gear down, the ground rising: no warning
+        d.update(_alert_frame(gear=3, radar=40 - 4 * i * 0.1, vsi=-2.0), i * 0.1)
+    res["gear down: quiet"] = "pull_up" not in d.active and "altitude" not in d.active
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("56", "new alerts: a shield side dropping glows on that side and says SHIELDS FRONT ..., on foot a health drop "
+            "flashes all round (no voice), EJECT, OXYGEN, BINGO FUEL, OVERHEAT, QUANTUM READY, COUPLED")
+def _():
+    from handdeck import alerts as AL
+    from handdeck import mock_game as MG
+    T = MG.T
+    res = {}
+    cfg = dict(AL.DEFAULTS, al_hits="sound")
+    a = AL.Alerts(cfg)
+
+    def shields(front, rear=1.0, left=1.0, right=1.0):
+        f = _alert_frame()
+        f.vehicle.state.shields.level = 1.0
+        f.vehicle.state.shields.faces.extend([front, rear, left, right])
+        return f
+    a.update(shields(1.0, 1.0, 1.0, 1.0), 0.0)
+    s1 = a.update(shields(1.0, 0.85, 1.0, 1.0), 0.3)       # the rear shield drops 15 %: hit from behind
+    k, col, side = a.edge(0.35)
+    res["rear hit"] = s1 == ["hit"] and a.hit_side == "rear" and side == "rear" and k > 0 and \
+        a.sound_name("hit", {"v_shield_rear"}) == "v_shield_rear" and a.top(0.35)[0] == "SHLD REAR"
+    a.update(shields(1.0, 0.85, 1.0, 1.0), 1.0)
+    s2 = a.update(shields(0.80, 0.85, 1.0, 1.0), 2.0)      # now the front
+    res["front hit, said again"] = a.hit_side == "front" and s2 == ["hit"]
+    b = AL.Alerts(dict(AL.DEFAULTS, al_hits="sound"))
+    b.update(_alert_frame(seated=False, health=100.0), 0.0)
+    s3 = b.update(_alert_frame(seated=False, health=90.0), 0.2)
+    k2, _c, side2 = b.edge(0.25)
+    res["on foot: flash all round, no voice"] = "hit" in b.active and side2 is None and k2 > 0 and s3 == []
+    c = AL.Alerts(dict(AL.DEFAULTS))
+    c.update(_alert_frame(hull=0.1), 0.0)
+    s4 = c.update(_alert_frame(hull=0.1), 0.4)
+    res["EJECT (sound by default)"] = s4 == ["eject"] and c.top(0.4)[0] == "EJECT" and "hull" not in c.active
+    on = dict(AL.DEFAULTS, al_oxygen="sound", al_fuel="sound", al_overheat="sound", al_qt="sound", al_decoupled="sound")
+    f = _alert_frame()
+    f.actor.vitals.oxygen.current, f.actor.vitals.oxygen.max = 10.0, 100.0
+    f.vehicle.state.flight.instruments.hydrogen_fuel = 0.1
+    f.vehicle.state.annunciators.cool = T.AnnunciatorState.Value("ANNUNCIATOR_STATE_MAJOR_ON") if hasattr(T, "AnnunciatorState") else 5
+    r = AL.raw(f)
+    res["oxygen, fuel, overheat"] = r.get("oxygen") and r.get("fuel") and r.get("overheat")
+    q = AL.Alerts(on)
+    f1 = _alert_frame()
+    f1.vehicle.state.quantum_travel.state = 5
+    names = {v.name: v.number for v in f1.vehicle.state.quantum_travel.DESCRIPTOR.fields_by_name["state"].enum_type.values}
+    f1.vehicle.state.quantum_travel.state = [n for k_, n in names.items() if k_.endswith("COOLDOWN")][0]
+    q.update(f1, 0.0)
+    f2 = _alert_frame()
+    f2.vehicle.state.quantum_travel.state = [n for k_, n in names.items() if k_.endswith("IDLE")][0]
+    s5 = q.update(f2, 0.1)
+    res["QUANTUM READY after cooldown"] = "qt_ready" in s5
+    d = AL.Alerts(on)
+    d.update(_alert_frame(coupled=False), 0.0)
+    d.update(_alert_frame(coupled=False), 0.6)
+    s6 = d.update(_alert_frame(coupled=True), 1.0) + d.update(_alert_frame(coupled=True), 2.2)
+    res["COUPLED when back"] = "coupled" in s6 and AL.sound_for("coupled", {"v_coupled"}) == "v_coupled"
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("57", "sounds together (mixer), your own voices (folder, readme, wav of any kind), blueprint names without "
+            "the game's item code")
+def _():
+    from handdeck import mixer, voices, bpstore
+    import wave as _w
+    res = {}
+    a = np.full(1000, 0.6, np.float32)
+    b = np.full(500, 0.6, np.float32)
+    vs = [[a, 0, 1.0], [b, 0, 1.0]]
+    out = mixer.mix(vs, 800)
+    res["two at once, limited"] = out.dtype == np.int16 and int(out.max()) <= 32767 and int(out[0]) > int(0.6 * 32767) \
+        and len(vs) == 1 and vs[0][1] == 800
+    home = tempfile.mkdtemp()
+    d = os.path.join(home, "voices", "Sam")
+    os.makedirs(d)
+    sr = 44100
+    tt = np.arange(int(0.5 * sr)) / sr
+    st = (np.stack([np.sin(2 * np.pi * 300 * tt)] * 2, axis=1) * 0.5 * 32767).astype("<i2")
+    with _w.open(os.path.join(d, "v_pullup.wav"), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(st.tobytes())
+    res["packs"] = voices.packs(home) == ["Sam"] and "v_shield_left.wav" in voices.readme_text()
+    got = {}
+    done = threading.Event()
+    voices.make(os.path.join(home, "input"), lambda m: None, lambda h: (got.update(h), done.set()), pack="Sam", home=home,
+                radio_fx=False)
+    done.wait(10)
+    p = got.get("v_pullup", "")
+    res["own voice used"] = "voices_own_plain" in p and 0.4 < voices.duration(p) < 0.7
+    loaded = mixer.load_wav(os.path.join(d, "v_pullup.wav"))
+    res["44.1 kHz stereo read"] = abs(len(loaded) - int(0.5 * mixer.RATE)) < 5
+    snd = M.Sounds()
+    class FakeMix:
+        ok, samples, played = True, {}, []
+        def add(self, k, p): self.samples[k] = 1
+        def play(self, k, prio, gain=1.0): self.played.append(k); return True
+    snd.mixer = FakeMix()
+    snd.add({"red": os.path.join(d, "v_pullup.wav"), "v_altitude": os.path.join(d, "v_pullup.wav")})
+    snd.play("v_altitude", 80)
+    snd.play("red", 10)
+    res["together: both play"] = snd.mixer.played == ["v_altitude", "red"] and not snd.busy()
+    snd.together = False
+    res["one at a time: busy"] = (snd.play("v_altitude", 80) and snd.busy()) or not snd.files
+    res["names"] = bpstore.clean("SHLD -IND -3-B -Barbican") == "Barbican" and bpstore.clean("R97 Shotgun") == "R97 Shotgun"
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
 if __name__ == "__main__":

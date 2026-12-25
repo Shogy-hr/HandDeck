@@ -1810,10 +1810,24 @@ class VR:
                 return True
         return False
 
-    def edge_glow(self, k, rgb=None):
-        """EDGE GLOW: a soft glow round the edge of your view, k 0..1; 0 hides it. Placed in front of the headset
-        every frame (like the panel), so it doesn't depend on device-relative overlays. If SteamVR refuses a step,
-        the step is logged and it tries again after 30 s."""
+    @staticmethod
+    def edge_picture(side=None, w=512, h=288):
+        """The glow picture: all round (side None), or only one side (front = top, rear = bottom, left, right)."""
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        dl, dr = xx / (w * 0.16), (w - 1 - xx) / (w * 0.16)
+        dt, db = yy / (h * 0.20), (h - 1 - yy) / (h * 0.20)
+        d = {None: np.minimum(np.minimum(dl, dr), np.minimum(dt, db)), "front": dt * 0.8, "rear": db * 0.8,
+             "left": dl * 0.8, "right": dr * 0.8}[side]
+        a = np.clip(1 - d, 0, 1) ** 2
+        img = np.zeros((h, w, 4), np.uint8)
+        img[..., :3] = 255
+        img[..., 3] = (a * 200).astype(np.uint8)
+        return img
+
+    def edge_glow(self, k, rgb=None, side=None):
+        """EDGE GLOW: a soft glow round the edge of your view (or on one side: a hit from that side), k 0..1; 0 hides
+        it. Placed in front of the headset every frame (like the panel), so it doesn't depend on device-relative
+        overlays. If SteamVR refuses a step, the step is logged and it tries again after 30 s."""
         e = getattr(self, "_edge", None)
         if k <= 0.01 or rgb is None:
             if e and e.get("o") is not None and e["shown"]:
@@ -1831,22 +1845,20 @@ class VR:
                 o = getattr(self, "_edge_o", None)
                 if o is None:
                     o = self._edge_o = self.ov.createOverlay("shogy.handdeck.edge", "HandDeck alert glow")
-                w, h = 512, 288
-                yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-                dx = np.minimum(xx, w - 1 - xx) / (w * 0.16)
-                dy = np.minimum(yy, h - 1 - yy) / (h * 0.20)
-                a = np.clip(1 - np.minimum(dx, dy), 0, 1) ** 2
-                img = np.zeros((h, w, 4), np.uint8)
-                img[..., :3] = 255
-                img[..., 3] = (a * 200).astype(np.uint8)
-                raw = img.tobytes()
-                self._edge_buf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
-                step = "picture"
-                self.ov.setOverlayRaw(o, self._edge_buf, w, h, 4)
                 step = "size"
                 self.ov.setOverlayWidthInMeters(o, 2.6)
                 self.ov.setOverlaySortOrder(o, 20)
-                e = self._edge = {"o": o, "shown": False}
+                e = self._edge = {"o": o, "shown": False, "side": "?"}
+            if e.get("side") != side:
+                step = "picture"
+                bufs = getattr(self, "_edge_bufs", None)
+                if bufs is None:
+                    bufs = self._edge_bufs = {}
+                if side not in bufs:
+                    raw = self.edge_picture(side).tobytes()
+                    bufs[side] = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+                self.ov.setOverlayRaw(e["o"], bufs[side], 512, 288, 4)
+                e["side"] = side
             hm = self.hmd_m()
             if hm is not None:                   # a metre in front of your eyes, filling your view
                 step = "place"

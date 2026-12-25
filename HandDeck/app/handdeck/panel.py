@@ -12,6 +12,7 @@ PAD = 16
 HEAD_H = 64
 TAB_H = 60
 GAP = 10
+TAB_MIN = 68           # a tab is at least this wide; the rest of the tabs wait behind the < > arrows
 STRIP_H = 230          # the Stream Deck + touch strip (dial panels)
 
 BG = (8, 24, 24, 235)
@@ -37,6 +38,7 @@ EMPTY = (20, 44, 42, 255)
 HANDLE = (70, 110, 105, 255)
 OK = (121, 224, 180, 255)
 UPDATE_COL = (255, 160, 60, 255)
+ARROW_COL = (255, 138, 42, 255)   # the < > arrows of the tab row
 WARN = (240, 150, 90, 255)
 
 
@@ -141,19 +143,29 @@ class Layout:
             W, H = 768, 720
         self.W, self.H = W, H
         self.page = None                          # set by HandDeck: which page the hits are for
-        self.tabs = {}
-        x = PAD
-        names = model.PAGE_ORDER + ["RECENTER", "SET"]
-        sw = 62                                   # SET: a small key with a gear at the end of the row
-        # RECENTER: a wider key with its icon and its name (an icon alone did not say what it does)
-        tw = (W - 2 * PAD - sw - GAP - (len(names) - 1) * GAP) // (len(names))
-        rw = 2 * tw + GAP
+        # the tab row: < (tabs of one group) > RECENTER SET. The arrows page through the groups; the bar always
+        # keeps its places, so nothing moves under your finger.
+        sw = 62                                   # SET and the arrows: small keys
+        rw = 120                                  # RECENTER: a wider key with its icon and its name
+        free = W - 2 * PAD - 3 * sw - rw - 4 * GAP
+        cap = max(3, (free + GAP) // (TAB_MIN + GAP))
+        self.slots = max(1, min(cap, len(model.PAGE_ORDER)))
+        tw = (free - (self.slots - 1) * GAP) / self.slots
+        y0, y1 = PAD + HEAD_H, PAD + HEAD_H + TAB_H
+        self.fixed = {"PAGE<": (PAD, y0, PAD + sw, y1)}
+        x = PAD + sw + GAP
+        self.slot_boxes = []
+        for _ in range(self.slots):
+            self.slot_boxes.append((int(x), y0, int(x + tw), y1))
+            x += tw + GAP
+        self.fixed["PAGE>"] = (int(x), y0, int(x) + sw, y1)
+        x = int(x) + sw + GAP
+        self.fixed["RECENTER"] = (x, y0, W - PAD - sw - GAP, y1)
+        self.fixed["SET"] = (W - PAD - sw, y0, W - PAD, y1)
+        self.groups = model.tab_groups(self.slots)
+        self.view = 0                             # which group the bar shows
         # grab handle: the middle of the header (hold it, or pinch it, to move the panel)
         self.handle = (W // 2 - 130, PAD - 4, W // 2 + 130, PAD + HEAD_H - 6)
-        for name in names:
-            w = sw if name == "SET" else (rw if name == "RECENTER" else tw)
-            self.tabs[name] = (x, PAD + HEAD_H, x + w, PAD + HEAD_H + TAB_H)
-            x += w + GAP
         # the 4 x 4 grid (HandDeck pages, and SET in either style)
         bw = (W - 2 * PAD - 3 * GAP) / 4
         bh = (H - top - PAD - 3 * GAP) / 4
@@ -170,6 +182,33 @@ class Layout:
                 self.strip = (PAD - 6, sy - 6, W - PAD + 6, sy + STRIP_H + 6)
         else:
             self.deck = self.grid4
+
+    @property
+    def tabs(self):
+        """name -> box of what the tab row shows now (the tabs of the group on view, the arrows, RECENTER, SET)."""
+        g = self.groups[self.view % len(self.groups)] if self.groups else []
+        out = {"PAGE<": self.fixed["PAGE<"]}
+        out.update({name: box for name, box in zip(g, self.slot_boxes)})
+        for k in ("PAGE>", "RECENTER", "SET"):
+            out[k] = self.fixed[k]
+        return out
+
+    def group_of(self, tab):
+        for i, g in enumerate(self.groups):
+            if tab in g:
+                return i
+        return None
+
+    def show_tab(self, tab):
+        """Puts the bar on the group that has this tab (when the game switched the page, say)."""
+        i = self.group_of(tab)
+        if i is not None:
+            self.view = i
+
+    def page_tabs(self, step):
+        """The < > arrows: the next or the previous group (round)."""
+        if self.groups:
+            self.view = (self.view + step) % len(self.groups)
 
     @property
     def cells(self):
@@ -261,6 +300,8 @@ def relayout(page=None):
     global LAYOUT
     LAYOUT = Layout()
     LAYOUT.page = page
+    if page:
+        LAYOUT.show_tab(model.BP_TAB if page == "BPLIST" else model.tab_of(page))
     return LAYOUT
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 BP = None         # the BLUEPRINTS store (bpstore.Blueprints), set by HandDeck
@@ -411,7 +452,7 @@ def _render(ui, frame, allowed, status):
 
     # tabs
     for name, box in LAYOUT.tabs.items():
-        on = name == model.tab_of(ui.get("bp_back", "INFO") if ui["page"] == "BPLIST" else ui["page"])
+        on = name == (model.BP_TAB if ui["page"] == "BPLIST" else model.tab_of(ui["page"]))
         hov = ui.get("hover") == ("tab", name)
         prs = ui.get("pressed") == ("tab", name)
         fill = GOLD if prs else ACCENT_DARK if on else TAB
@@ -426,9 +467,25 @@ def _render(ui, frame, allowed, status):
         elif name == "SET":
             ic = icons.get("ui_settings", 40, ink_t)
             img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
+        elif name in ("PAGE<", "PAGE>"):
+            n = len(LAYOUT.groups)
+            col = PRESS_INK if prs else (ARROW_COL if n > 1 else EDGE)
+            cx, cy, r = (box[0] + box[2]) / 2, box[1] + 24, 13
+            pts = [(cx - r * 0.8, cy), (cx + r * 0.6, cy - r), (cx + r * 0.6, cy + r)] if name == "PAGE<" else \
+                  [(cx + r * 0.8, cy), (cx - r * 0.6, cy - r), (cx - r * 0.6, cy + r)]
+            d.polygon(pts, fill=col)
+            if n > 1:
+                _center(d, (box[0], box[3] - 20, box[2], box[3] - 4), "%d/%d" % (LAYOUT.view % n + 1, n), font(14), DIM)
         else:
             lab = model.tab_label(name)
-            _center(d, box, lab, font(_fit_size(d, lab, box[2] - box[0] - 8, 18)), ink_t)
+            size = _fit_size(d, lab, box[2] - box[0] - 8, 18)
+            if size < 15 and lab == "BLUEPRINTS":           # too narrow for one line: BLUE / PRINTS
+                cy = (box[1] + box[3]) / 2
+                f2 = font(_fit_size(d, "PRINTS", box[2] - box[0] - 8, 17))
+                _center(d, (box[0], cy - 22, box[2], cy), "BLUE", f2, ink_t)
+                _center(d, (box[0], cy, box[2], cy + 22), "PRINTS", f2, ink_t)
+            else:
+                _center(d, box, lab, font(size), ink_t)
         hold = ui.get("hold")
         if hold and hold[0] == ("tab", name):
             frac = max(0.0, min(1.0, hold[1]))

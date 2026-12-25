@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.11"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.12"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -113,6 +113,14 @@ window = handdeck
 ; 1 = finger presses on the window pinned with Float in World (test)
 finger_when_pinned = 1
 
+[pages]
+; the order of the tabs, and which ones the < > arrows show together ("|" starts the next group). Empty = the
+; standard order (flying, on foot and BLUEPRINTS first). Use the names on the tabs; a tab you leave out is hidden.
+; example: hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY
+hd_order =
+; the same for the Stream Deck layouts, e.g. sd_order = PILOT, SELF, BLUEPRINTS, SHIP | WEP, IFCS, SOCIAL, MINE, SALV, SCAN
+sd_order =
+
 [touch]
 ; the fingertip counts as pressing this close to the panel (mm); it must come back this far to let go
 press_mm = 6
@@ -140,8 +148,29 @@ decoupled = light
 door_open = light
 landed = light
 health = light
-; a soft red glow at the edge of your view while a red alert (PULL UP, MISSILE, HEALTH / HULL LOW) is on: 1 = on
+; the hull almost gone: "HULL CRITICAL. EJECT, EJECT"
+hull_critical = sound
+; hits: a shield side dropping glows on that side of your view (front = top, rear = bottom, left, right) and sound
+; says "SHIELDS FRONT" ...; on foot the whole edge flashes when your health drops (the game gives no direction)
+hits = light
+oxygen = off
+; hydrogen under 15 % or quantum fuel under 10 %
+bingo_fuel = off
+; the quantum drive is ready again (after its cooldown, or switched on)
+quantum_ready = off
+; the power, thruster or cooler warning light on MAJOR
+overheat = off
+; a soft red glow at the edge of your view while a red alert (PULL UP, EJECT, MISSILE, HEALTH / HULL LOW) is on: 1 = on
 edge_glow = 0
+; the voice: female or male (Windows' own voices, made on your PC), or the name of a folder of your own in
+; HandDeck\voices (see VOICES_README.txt there)
+voice = female
+; 1 = the voices sound like a cockpit radio; 0 = as they are
+radio_effect = 1
+; 1 = sounds play together (a voice over a beep); 0 = one at a time, the more important one first
+sounds_together = 1
+; 1 = while you fly lower than 150 m, a line a second in HandDeck_log.txt (height, vertical speed, ground rising)
+flight_log = 1
 
 [hands]
 ; which hand presses when both are at the panel: right, left or both
@@ -291,6 +320,7 @@ def load_cfg():
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "theme": g("panel", "theme").lower() if g("panel", "theme").lower() in settings.THEMES else "handdeck",
         "layout": "streamdeck" if g("panel", "layout").lower() == "streamdeck" else "handdeck",
+        "hd_order": g("pages", "hd_order"), "sd_order": g("pages", "sd_order"),
         "sd_source": g("streamdeck", "source").lower() if g("streamdeck", "source").lower() in settings.SD_SOURCES else "sync",
         "sd_profile": g("streamdeck", "profile"),
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
@@ -305,7 +335,13 @@ def load_cfg():
         **{key: (g("alerts", ini).lower() if g("alerts", ini).lower() in alerts.MODES else alerts.DEFAULTS[key])
            for key, ini in (("al_pullup", "pull_up"), ("al_altitude", "altitude"), ("al_missile", "missile"),
                             ("al_blueprint", "new_blueprint"), ("al_decoupled", "decoupled"),
-                            ("al_doors", "door_open"), ("al_landed", "landed"), ("al_health", "health"))},
+                            ("al_doors", "door_open"), ("al_landed", "landed"), ("al_health", "health"),
+                            ("al_eject", "hull_critical"), ("al_hits", "hits"), ("al_oxygen", "oxygen"),
+                            ("al_fuel", "bingo_fuel"), ("al_qt", "quantum_ready"), ("al_overheat", "overheat"))},
+        "voice": g("alerts", "voice") or "female",
+        "radio_fx": g("alerts", "radio_effect") not in ("0", "no", "false"),
+        "mix_sounds": g("alerts", "sounds_together") not in ("0", "no", "false"),
+        "flight_log": g("alerts", "flight_log") not in ("0", "no", "false"),
         "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
                        ("ask", "always", "off") else "ask",
         "beam": min(1.0, max(0.0, float(g("panel", "beam") or 0.5))),
@@ -370,16 +406,21 @@ def make_click(path):
 GAZE_LEVEL = {"off": 1.0, "light": 0.5, "strong": 0.12}    # FADE WHEN NOT LOOKING: how far the panel fades
 # which sound wins when two come at once (Windows plays one at a time): a more important one cuts in, a less
 # important one waits for the next time
-PRIO = {"pull_up": 100, "missile": 95, "health": 90, "hull": 90, "altitude": 80, "doors": 60, "decoupled": 60,
-        "gear_down": 55, "gear_up": 55, "beep": 40, "landed": 35, "blueprint": 30}
+PRIO = {"pull_up": 100, "eject": 98, "missile": 95, "health": 90, "hull": 90, "oxygen": 85, "altitude": 80,
+        "hit": 70, "overheat": 65, "fuel": 62, "doors": 60, "decoupled": 60, "coupled": 58, "gear_down": 55,
+        "gear_up": 55, "beep": 40, "landed": 35, "blueprint": 30, "qt_ready": 30}
 
 
 class Sounds:
-    """HandDeck's sounds (Windows plays one at a time): the more important one wins."""
+    """HandDeck's sounds. SOUNDS TOGETHER (the default): HandDeck's own mixer plays them over each other, so GEAR
+    GOING DOWN is heard over PULL UP. ONE AT A TIME (or when Windows refuses the mixer): Windows plays one at a time
+    and the more important one wins."""
 
     def __init__(self):
         self.files, self.dur = {}, {}
         self.busy_until, self.prio = 0.0, 0
+        self.mixer = None            # mixer.Mixer, set by HandDeck
+        self.together = True
 
     @property
     def have(self):
@@ -390,14 +431,23 @@ class Sounds:
         for k, p in files.items():
             if p:
                 self.files[k], self.dur[k] = p, voices.duration(p) or 0.3
+                if self.mixer is not None:
+                    self.mixer.add(k, p)
+
+    def mixing(self):
+        return self.together and self.mixer is not None and self.mixer.ok
 
     def busy(self, now=None):
+        if self.mixing():
+            return False
         return (time.time() if now is None else now) < self.busy_until
 
     def play(self, name, prio):
         p = self.files.get(name)
         if not p:
             return False
+        if self.mixing() and name in self.mixer.samples:
+            return self.mixer.play(name, prio)
         now = time.time()
         if now < self.busy_until and prio < self.prio:
             return False
@@ -410,8 +460,13 @@ SOUNDS = Sounds()
 
 
 def play(path, on):
-    """The click: never over a voice or an alert sound."""
-    if not on or SOUNDS.busy():
+    """The click: with sounds together it plays over anything; one at a time, never over a voice or an alert."""
+    if not on:
+        return
+    if SOUNDS.mixing() and "click" in SOUNDS.mixer.samples:
+        SOUNDS.mixer.play("click", 10, 0.8)
+        return
+    if SOUNDS.busy():
         return
     _play(path)
 
@@ -448,6 +503,7 @@ class Deck:
                 log("context: %s page" % c)
                 self.ui["page"] = c
                 self.last[model.tab_of(c)] = c
+                panel.LAYOUT.show_tab(model.tab_of(c))      # the bar goes to the group of that page
 
     def toast(self, text, secs=2.0):
         self.ui["toast"], self.ui["toast_until"] = text, time.time() + secs
@@ -517,6 +573,12 @@ class Deck:
         if kind == "tab":
             if val == "RECENTER":
                 return "recenter" if held else "hold"
+            if val in ("PAGE<", "PAGE>"):                  # the arrows only change what the bar shows
+                panel.LAYOUT.page_tabs(-1 if val == "PAGE<" else 1)
+                return "done"
+            if val == model.BP_TAB:
+                self.open_bplist()
+                return "done"
             # WORK and SOCIAL open the page of that group you used last; tapping the tab you are on (or tapping it
             # twice) goes back to its first page
             if val in model.GROUPS:
@@ -658,6 +720,7 @@ class Deck:
         if self.ui["page"] != "BPLIST":
             self.ui["bp_back"] = self.ui["page"] if self.ui["page"] in model.PAGES else "INFO"
         self.ui["page"], self.ui["bp_page"] = "BPLIST", 0
+        panel.LAYOUT.show_tab(model.BP_TAB)
 
     def hold_for(self, target):
         """Seconds to hold a key: the handle half a second (a laser shot grabs at once), others HOLD TIME."""
@@ -718,7 +781,7 @@ class Deck:
         return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
-                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band)
+                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups))
 
 
 PIN_S = 2.0          # hold the moving panel still this long and it is pinned where it is
@@ -1027,6 +1090,20 @@ def main():
     tele = Telemetry(cfg["address"], pas, log)
     deck = Deck(cfg, tele)
     model.load_layout(os.path.join(HOME, "layout.json"), log)
+    from handdeck import voices as _v
+    try:                                         # HandDeck\voices: your own voices (with how to make them)
+        os.makedirs(os.path.join(HOME, "voices"), exist_ok=True)
+        rd = os.path.join(HOME, "voices", "VOICES_README.txt")
+        if not os.path.exists(rd) or open(rd, encoding="utf-8").read() != _v.readme_text():
+            with open(rd, "w", encoding="utf-8") as f:
+                f.write(_v.readme_text())
+    except OSError:
+        pass
+    for name in _v.packs(HOME):
+        if name not in settings.VOICE_CHOICES:
+            settings.VOICE_CHOICES.append(name)
+    if len(settings.VOICE_CHOICES) > 2:
+        log("your own voices: %s" % ", ".join(settings.VOICE_CHOICES[2:]))
     deck.ui["values"] = {k: cfg[k] for k in settings.BY_KEY if k in cfg}
     panel.apply_theme(cfg["theme"])
     sd = {"folder": None, "stamp": 0.0, "checked": 0.0}
@@ -1065,9 +1142,12 @@ def main():
 
     def apply_layout():
         model.set_style(cfg["layout"])
+        model.CUSTOM_GROUPS = {"handdeck": model.parse_order(cfg.get("hd_order")),
+                               "streamdeck": model.parse_order(cfg.get("sd_order"))}
         panel.relayout(deck.ui["page"])
         if deck.ui["page"] not in ("SET", "BPLIST") and deck.ui["page"] not in model.PAGES:
             deck.ui["page"] = model.first_page()
+            panel.LAYOUT.show_tab(model.tab_of(deck.ui["page"]))
         deck.ctx = None
         deck.ui["views"] = {}
         cfg["panel_size"] = (panel.W, panel.H)
@@ -1299,6 +1379,10 @@ def main():
             if val:
                 upd.check()
         cfg[key] = val
+        if key in ("voice", "radio_fx") and state.get("reload_voices"):
+            state["reload_voices"]()             # the new voice is made in the background (a few seconds)
+        if key == "mix_sounds":
+            SOUNDS.together = bool(val)
         _k, sec, ini_key, label, _kind, _spec = settings.BY_KEY[key]
         settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
         if key == "opacity":
@@ -1356,8 +1440,12 @@ def main():
     from handdeck import watch as watchmod
     wwatch = watchmod.Watch(vr, cfg, log)
     alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch, and their sounds (display only)
+    from handdeck import mixer as mixermod
+    SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
+    SOUNDS.together = cfg["mix_sounds"]
     try:
         SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
+        SOUNDS.add({"click": deck.click})
     except OSError as e:
         log("alert sounds: %r" % e)
     from handdeck import voices
@@ -1366,7 +1454,14 @@ def main():
         SOUNDS.add(have)
         if "v_pullup" in have:                     # PULL UP is said again as soon as it has been said
             alerter.repeat["pull_up"] = voices.duration(have["v_pullup"]) + 0.1
-    voices.make(os.path.join(ROOT, "input"), log, _voices_ready)
+        if "v_missile" in have:
+            alerter.repeat["missile"] = max(1.2, voices.duration(have["v_missile"]) + 0.3)
+
+    def reload_voices():
+        v = cfg.get("voice") or "female"
+        voices.make(os.path.join(ROOT, "input"), log, _voices_ready, gender=v if v in voices.GENDERS else "female",
+                    pack=None if v in voices.GENDERS else v, home=HOME, radio_fx=cfg["radio_fx"])
+    reload_voices()
     # BLUEPRINTS: your list from the game's logs, and what the tracked mission can give (display only)
     from handdeck import bpstore
     bp = bpstore.Blueprints(HOME, lambda: game_roots(cfg["game_dirs"]), log, VERSION)
@@ -1477,6 +1572,7 @@ def main():
     state = {"placed": False, "last_sig": None, "last_pass_check": time.time(), "last_draw": 0.0,
              "laser_hover": None, "laser_hold": None, "laser_down": None, "gun": None,
              "user_shown": True, "dash_hover": None, "dash_sig": None}
+    state["reload_voices"] = reload_voices
 
     def game_up():
         return args.demo or not args.steamvr or tele.status in ("streaming", "connected")
@@ -1861,8 +1957,8 @@ def main():
             panel.LAYOUT.bpnew_name = name
             panel.LAYOUT.bpnew_until = now + 20
             alerter.push("blueprint", 6.0, now)
-        for kind in alerter.update(fr_now)[:1]:
-            SOUNDS.play(alerts.sound_for(kind, SOUNDS.have), PRIO.get(kind, 50))
+        for kind in alerter.update(fr_now):
+            SOUNDS.play(alerter.sound_name(kind, SOUNDS.have), PRIO.get(kind, 50))
         co = alerter.callout(fr_now)             # GEAR CALLOUTS: "gear going down" / "gear going up"
         if co:
             SOUNDS.play("v_" + co, PRIO[co])
@@ -1870,8 +1966,8 @@ def main():
         if pip:
             SOUNDS.play(pip, PRIO["beep"])
         deck.ui["update_to"] = upd.info["version"] if upd.state == "available" and upd.info else None
-        if cfg.get("edge_glow") and not vr.dash_mode:
-            vr.edge_glow(*alerter.edge())
+        if not vr.dash_mode:                     # hits glow on their side; red alerts all round with EDGE GLOW
+            vr.edge_glow(*alerter.edge(red=bool(cfg.get("edge_glow"))))
         else:
             vr.edge_glow(0)
         tips = vr.fingertips()
@@ -1901,6 +1997,7 @@ def main():
                     deck.toast("PANEL IS ON YOUR ARM")
         vr.draw_hands(cfg["show_hands"] and game_up())
         gun = two_finger(tips, visible)
+        state["shown"] = bool(visible)
         if not visible:
             deck.reset_hands()
             if vr.dash_mode:
@@ -1984,7 +2081,9 @@ def main():
                 errors = 0
                 pace["n"] += 1
                 tn = time.time()
-                if tn - pace["t"] >= 5:
+                if not state.get("shown"):
+                    pace["t"], pace["n"] = tn, 0     # hidden panel: HandDeck runs slower on purpose (30 a second)
+                elif tn - pace["t"] >= 5:
                     rate = pace["n"] / (tn - pace["t"])
                     if rate < 30 and tn - pace["said"] > 60:
                         pace["said"] = tn

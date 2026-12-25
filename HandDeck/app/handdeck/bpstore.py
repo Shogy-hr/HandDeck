@@ -25,15 +25,23 @@ NEEDLE = b"Received Blueprint"
 CHUNK = 8 << 20
 
 
+CODE = re.compile(r"^[A-Z]{3,4} -[A-Z]{3} -\d-[A-Z] -")    # "SHLD -IND -3-B -Barbican": the game's item code first
+
+
+def clean(name):
+    """The name as the game shows it in the shop: without the item code some ship parts carry in the log."""
+    return CODE.sub("", " ".join(name.split())).strip() or name.strip()
+
+
 def _norm(name):
-    return " ".join(name.split()).lower()
+    return clean(name).lower()
 
 
 def scan_bytes(data):
     """[(time, name)] of the blueprints received in this piece of log, in order."""
     out = []
     for m in RECEIVED.finditer(data):
-        out.append((m.group(1).decode("utf-8", "replace"), m.group(2).decode("utf-8", "replace").strip()))
+        out.append((m.group(1).decode("utf-8", "replace"), clean(m.group(2).decode("utf-8", "replace"))))
     return out
 
 
@@ -87,7 +95,12 @@ class Blueprints:
         try:
             with open(self.list_path(), encoding="utf-8") as f:
                 d = json.load(f)
-            self.owned = {_norm(e["n"]): {"n": e["n"], "t": e.get("t", "")} for e in d.get("owned", []) if e.get("n")}
+            self.owned = {}
+            for e in d.get("owned", []):                 # older lists may still have the item code in a name
+                if e.get("n"):
+                    k, t = _norm(e["n"]), e.get("t", "")
+                    if k not in self.owned or (t and t < self.owned[k]["t"]):
+                        self.owned[k] = {"n": clean(e["n"]), "t": t}
             self.scanned = {k: int(v) for k, v in (d.get("scanned") or {}).items()}
             self.since = str(d.get("since") or "")
         except (OSError, ValueError, KeyError, TypeError):

@@ -12,6 +12,15 @@ Switches show the real state of the ship (gear up/down, lights on/off ...). The 
 PILOT when you sit in the pilot seat, SHIP in a crew/gunner seat, FOOT when you walk. Red-edged buttons
 (eject, exit seat) and RECENTER must be held for 1.5 s.
 
+PAGES AND THE < > ARROWS
+The tab row shows a group of pages at a time, between an orange < and > (with 1/2, 2/2 ... under them). The arrows
+only change which tabs the row shows; the page changes when you tap a tab, or when the game switches it (then the
+row goes to the group with that page by itself). It works the same in the HandDeck layout and every Stream Deck
+layout. Standard order: flying (PILOT), on foot (FOOT / SELF) and BLUEPRINTS first, then the rest.
+Your own order and groups: config.ini [pages], hd_order (HandDeck layout) and sd_order (Stream Deck layouts), for
+example hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY ("|" starts the next group; a page you
+leave out is hidden). Later the web editor will do this too.
+
 HOW IT TALKS TO THE GAME
 Only through the game's official telemetry interface on your own PC (127.0.0.1:2942), the same one CIG's
 StarDeck uses. In the game: Options > Comms, FOIP, VR & Head Tracking > Game Telemetry = Yes and
@@ -58,7 +67,7 @@ Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat wor
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock. Its desktop
 shortcut is called "SC HandDeck (zip)", so it never takes the place of the setup's "SC HandDeck".
 
-UPDATES (SET page 14)
+UPDATES (SET page 17)
 The panel's header shows the version you run ("current version 0.9.11" under LINKED). When a new one is out, an
 orange NEW x.y.z / UPDATE badge sits left of LINKED: tap it and SET opens on CHECK FOR UPDATES.
 CHECK FOR UPDATES: tap to check now. It shows UP TO DATE, or INSTALL x.y.z when a new HandDeck is out (a message
@@ -176,28 +185,47 @@ hands as light finger bones (SteamVR overlays), so they show up in OBS. You see 
 finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
 recording already shows the Frame's own hands, so leave it off.
 
-ALERTS (SET pages 9 to 12)
+ALERTS (SET pages 9 to 15)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
-what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, hull, the missile
-warning light); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it) or LIGHT + SOUND
-(LIGHT + VOICE for the two ground warnings):
+what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, oxygen, hull, shields,
+fuel, the warning lights, quantum drive); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it)
+or LIGHT + VOICE (spoken; a tone for DOOR OPEN and LANDED):
   Near the ground, gear UP (flying), called out like in a fighter jet:
-  ALTITUDE (amber): under 100 m over the ground and going down. A voice says "ALTITUDE, ALTITUDE", again every
+  ALTITUDE (amber): under 100 m over the ground and coming closer. A voice says "ALTITUDE, ALTITUDE", again every
     3 s while it lasts. Default: LIGHT + VOICE.
-  PULL UP (red, blinks): the ground is less than 5 s away at your sink rate (sinking faster than 4 m/s). "PULL UP,
-    PULL UP" without a pause while it lasts; it goes before ALTITUDE. Default: LIGHT + VOICE.
-  The voice is Windows' own female voice, made once on your PC at the first start and given a radio sound
-  (app\input, next to the alert tones). On a Windows without that voice the warnings beep instead.
+  PULL UP (red, blinks): the ground is less than 5 s away at the rate it comes closer (faster than 4 m/s). "PULL
+    UP, PULL UP" without a pause while it lasts; it goes before ALTITUDE. Default: LIGHT + VOICE.
+  "Coming closer" is sinking, or the ground rising under you while you fly level towards a hill (HandDeck watches
+  the radar altitude fall, like a real terrain warning; a jump over a cliff or a building edge doesn't count). The
+  game only gives the height straight below the ship, so a steep wall right in front of you can still come late.
+  Both stay on 1.5 s after they end, so they don't flick between each other.
+  While you fly lower than 150 m, HandDeck_log.txt gets a line a second (height, vertical speed, how fast the
+  ground comes up, gear), to see afterwards why a warning came or not ([alerts] flight_log = 0 turns it off).
   GEAR CALLOUTS (ON / OFF, default ON): "GEAR GOING DOWN" / "GEAR GOING UP" when the gear starts to move.
   Gear DOWN or coming down (landing): no ALTITUDE and no PULL UP. Instead:
   LANDING BEEPS (ON / OFF, default ON): beeps from 30 m over the ground, faster the lower you get, a steady tone in
     the last metre; they stop when you touch down (LANDED). Only while you go down: quiet while you hover.
-  MISSILE (red, blinks, beeps while it lasts): the ship's incoming missile warning is on. Default: LIGHT + SOUND.
-  DECOUPLED (amber), DOOR OPEN (amber, only in the air), LANDED (green: the ship is really on the ground).
-  HEALTH / HULL (red): your health under 40 %, or the ship's hull under 35 %.
-  NEW BLUEPRINT (green, a chime): you just received a blueprint (see BLUEPRINTS).
-  The ground alerts are for ships (not ground vehicles) and the pilot's seat.
+  MISSILE (red, blinks): the ship's incoming missile warning is on: "MISSILE, MISSILE". Default: LIGHT + VOICE.
+  HULL CRITICAL / EJECT (red, blinks): the hull under 15 %: "HULL CRITICAL. EJECT, EJECT", again every 4 s.
+    Default: LIGHT + VOICE.
+  HITS (SHIELD SIDE): when a shield side drops (you are hit from there), that side of your view glows red (front =
+    top, rear = bottom, left, right), the watch shows SHLD FRONT ..., and with GLOW + VOICE "SHIELDS FRONT". On
+    foot the game gives no direction: the whole edge flashes when your health drops. Default: SIDE GLOW.
+  HEALTH / HULL (red): your health under 40 % ("HEALTH LOW"), or the ship's hull under 35 % ("HULL DAMAGE").
+  OXYGEN LOW (red, under 25 %), BINGO FUEL (amber: hydrogen under 15 % or quantum fuel under 10 %), OVERHEAT
+    (amber: the power, thruster or cooler light on MAJOR), QUANTUM READY (green: ready again after its cooldown or
+    switched on). Default: OFF.
+  DECOUPLED (amber, "DECOUPLED", and "COUPLED" when it's back), DOOR OPEN (amber, only in the air), LANDED (green:
+    the ship is really on the ground).
+  NEW BLUEPRINT (green): you just received a blueprint: "BLUEPRINT RECEIVED" (see BLUEPRINTS).
+  The flying alerts are for ships (not ground vehicles) and the pilot's seat.
 EDGE GLOW (default OFF): a soft red glow round the edge of your view while a red alert is on.
+VOICE (SET page 15): FEMALE or MALE (Windows' own voices, made once on your PC, so nothing is downloaded), or a voice
+  of your own: a folder in HandDeck\voices with a wav file per line (VOICES_README.txt there says the names and how
+  to record them); a line without a file keeps the Windows voice. RADIO EFFECT: the cockpit-radio sound (ON) or the
+  voice as it is (OFF). On a Windows without a speech voice the warnings beep instead.
+SOUNDS: TOGETHER (the default) plays sounds over each other with HandDeck's own little mixer (GEAR GOING DOWN is
+  heard over PULL UP); ONE AT A TIME plays only the most important one, as before.
 
 FADE WHEN NOT LOOKING (SET page 4)
 The panel comes and goes smoothly: on the arm it shows when you raise the arm towards your eyes and fades when you
@@ -251,8 +279,8 @@ bring it closer, and click (or shoot) again to pin it there. The new place is sa
 the start place. HEIGHT and DISTANCE in SET or the dashboard move it without your hands, from where it is now, in 2 cm steps;
 while you move the panel by hand they show its distance and height as it goes.
 
-BLUEPRINTS (INFO page, MISSION panel)
-Tap the MISSION panel to switch it MSN > OBJ > BP. The BP view shows how many blueprints the mission you track can
+BLUEPRINTS (its own tab, and the MISSION panel)
+The BLUEPRINTS tab (in the first group of tabs) opens the list. Tap the MISSION panel to switch it MSN > OBJ > BP. The BP view shows how many blueprints the mission you track can
 give, how many you already have (OWNED) and which are NOT YET yours. Tap it again for the BLUEPRINTS list: the
 mission's blueprints (NOT YET / OWNED) and the ones you received lately, with < BACK, PAGE and NEXT.
 When the game says "Received Blueprint", HandDeck shows NEW BLUEPRINT with its name for 20 s (SEE LIST / OK) and
@@ -262,7 +290,8 @@ RECORDS - PLEASE STAND BY, with a bar), then only the new ones, and follows Game
 game branch in this folder (blueprints_LIVE.json, blueprints_PTU.json); the Fabrication Kiosk on shogy-hr.com
 can import it. RESET LIST (hold 2 s, after a wipe) empties it: from then on only blueprints you receive count.
 Which mission gives which blueprints comes from the game's files, in a table on shogy-hr.com that HandDeck
-downloads and keeps for offline use. Blueprints received before your oldest saved log are not known.
+downloads and keeps for offline use. Blueprints received before your oldest saved log are not known. Ship parts are
+listed by their shop name (the game's log puts an item code in front, like "SHLD -IND -3-B -"; HandDeck leaves it out).
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is

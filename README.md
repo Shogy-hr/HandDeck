@@ -27,8 +27,12 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - **Blueprints**: the MISSION panel shows which blueprints your tracked mission can give (NOT YET / OWNED), a
   NEW BLUEPRINT message with a chime when you receive one, and HandDeck's own list (read from your game logs,
   per branch) that the Fabrication Kiosk on shogy-hr.com can import.
-- **Alerts on the watch**: ALTITUDE and PULL UP called out by a cockpit-radio voice (gear up), landing beeps
-  (gear down), GEAR GOING DOWN / UP callouts, MISSILE, DECOUPLED, DOOR OPEN, LANDED, HEALTH / HULL.
+- **Alerts on the watch**: ALTITUDE and PULL UP called out by a cockpit-radio voice (gear up, also when the ground
+  rises under you), landing beeps (gear down), GEAR GOING DOWN / UP, MISSILE, HULL CRITICAL / EJECT, shield hits
+  that glow on their side of your view, HEALTH / OXYGEN, BINGO FUEL, OVERHEAT, QUANTUM READY and more. Female or male
+  voice (Windows' own, made on your PC) or your own recordings; sounds can play together.
+- **Pages and < > arrows**: the tab row shows a group of pages, the arrows page through them (flying, on foot and
+  BLUEPRINTS first), the same in every layout; your own order in config.ini.
 - **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) is a virtual HandDeck in the browser
   (PC or phone): drag cards with any of the game's 190+ telemetry actions onto the keys, swap and move keys between
   pages, share your layout as a link or suggest it in an issue, and download `layout.json` for the HandDeck folder
