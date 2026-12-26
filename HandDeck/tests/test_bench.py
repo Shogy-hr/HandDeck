@@ -1238,8 +1238,9 @@ def _():
     img = panel.render({"page": "PILOT", "values": {}, "views": {}, "version": "0.9.15",
                         "hdr_alert": ("PULL UP", (255, 70, 60), True)}, None, set(), "demo")
     img.save(os.path.join(tempfile.gettempdir(), "hd-test-header-alert.png"))
-    px = img.getpixel((panel.PAD + 30, panel.PAD + 46))
-    res["header alert drawn"] = px[0] > 150 and px[1] < 140
+    hdr = np.array(img.convert("RGB").crop((panel.PAD, panel.PAD + 30, panel.PAD + 200, panel.PAD + 60)))
+    red = (hdr[..., 0] > 180) & (hdr[..., 1] < 120) & (hdr[..., 2] < 120)
+    res["header alert drawn (%d red pixels)" % int(red.sum())] = int(red.sum()) > 80
     res["update check every 15 min"] = updater.EVERY_S == 900
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
