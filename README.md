@@ -31,9 +31,9 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   rises under you), landing beeps (gear down), GEAR GOING DOWN / UP, MISSILE, HULL CRITICAL / EJECT, shield hits
   that glow on their side of your view, HEALTH / OXYGEN, BINGO FUEL, OVERHEAT, QUANTUM READY and more. Female or male
   voice (Windows' own, made on your PC) or your own recordings; sounds can play together.
-- **Controllers without hand tracking**: a thin gold line and dot where each controller presses (FULL: a glowing
-  outline of it too, sized from SteamVR's own model, while SteamVR doesn't draw the controllers itself); it fades when
-  the controller lies still. CALIBRATE FINGER works with a controller.
+- **Controllers without hand tracking**: SteamVR's laser on the panel and SteamVR's own controllers while you use
+  them, gone 2 s after you put them down; the watch on the controller in your hand; a **virtual belt** at your waist
+  for the panel when there is nothing to hang it on; alerts in the panel header when there's no watch.
 - **Pages and < > arrows**: the tab row shows a group of pages, the arrows page through them (flying, on foot and
   BLUEPRINTS first), the same in every layout; your own order in config.ini.
 - **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) is a virtual HandDeck in the browser
@@ -88,7 +88,7 @@ neither collect nor endorse them. Donors get nothing extra: no early access, no 
 
 ## Data and privacy
 
-Telemetry stays on your PC. Internet use: the update check (at start and every 6 hours HandDeck downloads
+Telemetry stays on your PC. Internet use: the update check (at start, every 15 minutes and when you open SET HandDeck downloads
 `https://shogy-hr.com/handdeck/version.json`; SET › UPDATES = OFF turns it off) and, for blueprints, the mission
 table `https://shogy-hr.com/handdeck/contracts.json`. Nothing is sent (the site sees the IP address and the
 HandDeck version). For blueprints HandDeck reads only the "Received Blueprint" lines and mission ids from the

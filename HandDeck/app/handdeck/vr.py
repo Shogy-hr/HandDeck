@@ -449,12 +449,36 @@ class VR:
         return b @ dm[:, :3].T + dm[:, 3]
 
     def watch_device(self, side, now=None):
-        """The SteamVR device of the hand the watch is on (the one its finger bones come from), or None."""
+        """The SteamVR device of the hand the watch is on (the one its finger bones come from; without them the
+        controller in that hand), or None."""
         now = now or time.time()
         hb = self.hand_bones.get(side)
         if not hb or now - hb[2] > 1.0:
-            return None
+            return self.ctl_in_hand(side, now)
         return hb[0]
+
+    def _ctl_watch_frame(self, side, now):
+        """The watch on the wrist behind a controller you hold (no finger data): from the controller's pose and its
+        shape (front and back, from SteamVR's model of it)."""
+        idx = self.ctl_in_hand(side, now)
+        dm = self.device_m(idx) if idx is not None else None
+        if dm is None:
+            return None
+        shp = self.ctl_shape(idx) if getattr(self, "ctl_shape", None) else None
+        front = shp["front"] if shp else np.array([0.0, -0.005, 0.02])
+        back = shp["back"] if shp else np.array([0.0, -0.01, 0.14])
+        R, t = dm[:, :3], dm[:, 3]
+        ax = back - front
+        ax = ax / max(float(np.linalg.norm(ax)), 1e-6)
+        wrist = R @ (back + ax * 0.05) + t                     # a hand's width behind the grip
+        along = R @ (-ax)                                      # towards the fingers
+        across = R @ np.array([0.0, 1.0, 0.0])                 # the thumb side (the top of the controller)
+        across = across - along * float(across @ along)
+        across /= max(float(np.linalg.norm(across)), 1e-6)
+        dorsal = np.cross(along, across) * (1.0 if side == "right" else -1.0)
+        if self.cfg.get("watch_flip"):
+            dorsal = -dorsal
+        return wrist, along, dorsal, across
 
     def watch_frame(self, side, now=None):
         """Where a watch sits on that hand: (centre of the wrist a little towards the elbow, direction to the
@@ -462,7 +486,7 @@ class VR:
         now = now or time.time()
         hb = self.hand_bones.get(side)
         if not hb or now - hb[2] > 1.0:          # a short tracking drop: keep the watch on the hand (up to 1 s)
-            return None
+            return self._ctl_watch_frame(side, now)
         dm = self.device_m(hb[0])
         if dm is None:
             return None
@@ -1189,15 +1213,21 @@ class VR:
                 self._bare_seen = now
         return now - getattr(self, "_bare_seen", -1e9) < 3.0
 
-    def _resting(self, idx, now):
-        """True for a controller that hasn't moved for 4 s (put down on the desk)."""
+    def _resting(self, idx, now, rest_s=4.0):
+        """True for a controller that hasn't moved for rest_s (put down on the desk)."""
         try:
             v = self.poses[idx].vVelocity.v
             if abs(v[0]) + abs(v[1]) + abs(v[2]) > 0.06:
                 self._moved[idx] = now
         except (AttributeError, IndexError, TypeError):
             return False
-        return now - self._moved.setdefault(idx, now) > 4.0
+        try:
+            w = self.poses[idx].vAngularVelocity.v
+            if abs(w[0]) + abs(w[1]) + abs(w[2]) > 0.35:
+                self._moved[idx] = now
+        except (AttributeError, IndexError, TypeError):
+            pass
+        return now - self._moved.setdefault(idx, now) > rest_s
 
     # --- finger calibration: touch three dots on the panel ------------------------------------------
     def calib_capture(self, side, target, controller=False):
@@ -1489,17 +1519,80 @@ class VR:
             self._beam = False
         return self._beam or None
 
-    def controllers_active(self, now=None):
-        """True while a real controller (not a tracked bare hand) is in use, i.e. not lying still on the desk."""
+    def controllers_active(self, now=None, rest_s=4.0):
+        """True while a real controller (not a tracked bare hand) is in use, i.e. not lying still on the desk for
+        rest_s."""
         now = now or time.time()
         hand_idx = set(self._hand_devices(now).values())
         for role in (openvr.TrackedControllerRole_LeftHand, openvr.TrackedControllerRole_RightHand):
             idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
             if idx == openvr.k_unTrackedDeviceIndexInvalid or idx in hand_idx or self.device_m(idx) is None:
                 continue
-            if not self._resting(idx, now):
+            if not self._resting(idx, now, rest_s):
                 return True
         return False
+
+    def ctl_in_hand(self, side, now=None, rest_s=2.0):
+        """The controller in that hand's slot while it is held (moved in the last rest_s), else None."""
+        now = now or time.time()
+        idx = self.ctl_index(side)
+        if idx is None or not self.pose_ok(idx) or self._resting(idx, now, rest_s):
+            return None
+        return idx
+
+    def arm_trackable(self, side, now=None):
+        """Something the arm panel and the watch can follow on that side: a hand that hand tracking sees, or a
+        controller in that hand."""
+        now = now or time.time()
+        hd = self._hand_devices(now).get(side)
+        if hd is not None and self.pose_ok(hd) and self.bare_hands_tracked(now):
+            return True
+        return self.ctl_in_hand(side, now) is not None
+
+    BELT_DOWN_M = 0.58        # the virtual belt: this far below your eyes ...
+    BELT_FORWARD_M = 0.35     # ... and this far in front of you
+    BELT_TURN_DEG = 40        # it turns with you once you have turned further than this
+
+    def follow_belt(self, now=None):
+        """VIRTUAL BELT: with no hand tracking and no controller in your hand, the arm panel sits at your waist,
+        in front of you, tilted up to your eyes (look down to see it). It follows where you are, and turns with you
+        when you turn further than BELT_TURN_DEG (not with every look to the side). Returns True."""
+        now = now or time.time()
+        hf = self._head_frame()
+        if hf is None:
+            return False
+        head, fwd, _right, up = hf
+        b = getattr(self, "_belt", None)
+        yaw = math.atan2(fwd[0], -fwd[2])
+        if b is None or now - b["t"] > 1.0:
+            b = self._belt = {"yaw": yaw, "pos": None, "t": now}
+        dt = max(1e-3, now - b["t"])
+        b["t"] = now
+        d = (yaw - b["yaw"] + math.pi) % (2 * math.pi) - math.pi
+        if abs(d) > math.radians(self.BELT_TURN_DEG):          # you turned: the belt comes round (90 deg a second)
+            b["turning"] = True
+        if b.get("turning"):
+            step = math.radians(90) * dt
+            b["yaw"] += max(-step, min(step, d))
+            if abs(d) < math.radians(8):                       # in front of you again
+                b["turning"] = False
+        bf = np.array([math.sin(b["yaw"]), 0.0, -math.cos(b["yaw"])])
+        right = np.cross(bf, up)
+        pos = head + bf * self.BELT_FORWARD_M - up * self.BELT_DOWN_M
+        k = min(1.0, dt / 0.25)                                # steadied: head bobbing doesn't shake it
+        b["pos"] = pos if b["pos"] is None else b["pos"] + (pos - b["pos"]) * k
+        to_eye = head - b["pos"]
+        z = to_eye / max(float(np.linalg.norm(to_eye)), 1e-6)
+        z = z - right * float(z @ right)
+        z = z / max(float(np.linalg.norm(z)), 1e-6)
+        y = np.cross(z, right)
+        m = np.zeros((3, 4))
+        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, z, b["pos"]
+        self.panel_m = m
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        if self.shown:
+            self.ov.showOverlay(self.panel)
+        return True
 
     def set_laser_input(self, on):
         """SteamVR's own laser on the panel: on while a controller is in use, off with bare hands (then the

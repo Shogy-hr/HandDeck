@@ -35,8 +35,8 @@ ShoGy-HR, the maker of HandDeck. Roberts Space Industries / Cloud Imperium neith
 Donors get nothing extra: no early access, no priority support.
 
 DATA AND PRIVACY
-Telemetry stays on your PC. The only thing HandDeck does on the internet is the update check: at start and every
-6 hours it downloads one small file, shogy-hr.com/handdeck/version.json (the site sees your IP address and the
+Telemetry stays on your PC. The only thing HandDeck does on the internet is the update check: at start, every
+15 minutes and when you open SET it downloads one small file, shogy-hr.com/handdeck/version.json (the site sees your IP address and the
 HandDeck version, nothing else is sent). SET > UPDATES = OFF turns it off. For BLUEPRINTS it also downloads the
 mission table once (shogy-hr.com/handdeck/contracts.json) and reads the game's own log files on your PC (Game.log
 and logbackups): only the "Received Blueprint" lines and the id of the mission you take. Nothing from them leaves
@@ -185,16 +185,21 @@ hands as light finger bones (SteamVR overlays), so they show up in OBS. You see 
 finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
 recording already shows the Frame's own hands, so leave it off.
 
-CONTROLLER GHOST (SET): OFF / TIP ONLY (default) / FULL
-While you hold and move a controller, TIP ONLY shows a thin gold line from its front to a gold dot: the point that
-presses the panel's keys. FULL also draws a glowing outline of the controller (as long and thick as the real one, read
-from SteamVR's own model file of it), but only while SteamVR doesn't draw the controllers itself: while HandDeck's
-panel takes the controllers' laser, SteamVR draws the real controllers over the game. It fades when the controller has
-lain still for 1.5 s.
-Without hand tracking HandDeck works with the controllers: the gold dot presses the keys, the SteamVR laser (trigger)
-works on the panel, and the panel moves with the laser on its top bar. CALIBRATE FINGER with a controller in your hand:
-put the front of the controller on each gold dot (where you want it to press) and hold it still for 1.5 s; the gold
-dot then sits there. A controller lying still for 4 s is ignored.
+CONTROLLERS WITHOUT HAND TRACKING
+While you hold and move a controller, SteamVR's laser works on the panel (pull the trigger to press) and SteamVR draws
+your controllers over the game. Put the controllers down for 2 s and HandDeck turns the laser off: SteamVR stops
+drawing them (no controllers lying on the desk in your cockpit) and the game gets the controllers' input again. Pick
+one up and it is all back at once.
+The gold point a little in front of a controller presses the keys too. CALIBRATE FINGER with a controller in your
+hand: put the front of the controller on each gold dot (where you want it to press) and hold it still for 1.5 s.
+The watch sits on your wrist behind the controller while you hold it. With no watch to show (no hand tracking, no
+controller in your hand) the ALERTS show in the panel's header instead, where the ship's name is.
+VIRTUAL BELT: on foot the panel goes onto your arm; with nothing to hang it on (no hand tracking, no controller in
+your hand) it sits at your waist instead, about 35 cm in front of you, tilted up to your eyes. Look down to see it;
+it follows you and turns with you once you turn further than 40 degrees. Take a controller and it is back on the arm.
+CONTROLLER GHOST (SET): OFF (default) / TIP ONLY / FULL. TIP ONLY: a thin gold line from the controller's front to
+the gold point that presses. FULL: also a glowing outline of the controller (from SteamVR's own model of it), shown
+only while SteamVR doesn't draw the controllers itself.
 
 ALERTS (SET pages 9 to 16)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from

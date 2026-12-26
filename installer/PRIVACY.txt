@@ -11,7 +11,7 @@ On your own PC only:
   (blueprints_LIVE.json / blueprints_PTU.json). Nothing from the logs is sent anywhere.
 
 Over the internet, two things:
-- Update check: at start and every 6 hours HandDeck downloads one small file,
+- Update check: at start, every 15 minutes and when you open SET HandDeck downloads one small file,
   https://shogy-hr.com/handdeck/version.json, to see whether a newer HandDeck exists. Like any download,
   the site sees your IP address and "HandDeck/<version>" as the program name. Nothing else is sent.
   Turn it off in VR: SET > UPDATES = OFF (or update_check = 0 in config.ini).

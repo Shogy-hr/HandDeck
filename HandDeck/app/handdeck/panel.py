@@ -403,7 +403,14 @@ def _render(ui, frame, allowed, status):
     ship = ""
     if frame is not None and frame.HasField("vehicle"):
         ship = frame.vehicle.state.name or frame.vehicle.state.class_name
-    d.text((PAD + 4, PAD + 36), (ship or "unofficial fan tool")[:40], font=font(18, False), fill=DIM)
+    ha = ui.get("hdr_alert")             # ALERTS here when there's no watch to show them (no hands, no controller)
+    if ha:
+        lab, rgb, lit = ha
+        col = tuple(rgb) + (255,) if lit else tuple(int(v * 0.45) for v in rgb) + (255,)
+        d.ellipse((PAD + 4, PAD + 40, PAD + 18, PAD + 54), fill=col)
+        d.text((PAD + 24, PAD + 34), lab[:22], font=font(20), fill=col)
+    else:
+        d.text((PAD + 4, PAD + 36), (ship or "unofficial fan tool")[:40], font=font(18, False), fill=DIM)
     st_txt = {"streaming": "LINKED", "connected": "LINKED", "no game": "NO GAME", "no passphrase": "NO PASSPHRASE",
               "wrong passphrase": "WRONG PASSPHRASE", "starting": "STARTING", "demo": "DEMO"}.get(status, status.upper())
     st_col = OK if status in ("streaming", "connected", "demo") else WARN

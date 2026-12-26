@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.14"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.15"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -185,10 +185,11 @@ smooth_hz = 1.2
 tip_reach_cm = 3
 ; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
 show_hands = 0
-; while you hold and move a controller: tip = a thin gold line and dot where it presses the panel; full = also a
+; off (default: SteamVR draws your controllers while you use them); while you hold and move a controller:
+; tip = a thin gold line and dot where it presses the panel; full = also a
 ; glowing outline of the controller (only while SteamVR doesn't draw the controllers itself); off. It fades when the
 ; controller lies still.
-controller_ghost = tip
+controller_ghost = off
 ; 1 = a small dot shows where HandDeck sees your fingertip near the panel
 finger_dot = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
@@ -210,7 +211,7 @@ hand_tip_offset = 0.0 0.0 -0.12
 [app]
 ; 1 = SteamVR starts HandDeck by itself; it then shows the panel only while Star Citizen is running
 autostart = 0
-; 1 = look for a new HandDeck at start and every 6 hours (only shogy-hr.com/handdeck/version.json is downloaded,
+; 1 = look for a new HandDeck at start, every 15 minutes and when you open SET (only shogy-hr.com/handdeck/version.json is downloaded,
 ; nothing is sent); installing one is always your choice: SET > UPDATE, tap twice
 update_check = 1
 
@@ -791,7 +792,8 @@ class Deck:
         return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
-                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups))
+                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups),
+                self.ui.get("hdr_alert"))
 
 
 PIN_S = 2.0          # hold the moving panel still this long and it is pinned where it is
@@ -1452,6 +1454,7 @@ def main():
     alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch, and their sounds (display only)
     from handdeck import ctlghost
     ghosts = ctlghost.Ghosts(vr, log)            # CONTROLLER GHOST: an outline of each controller you hold
+    vr.ctl_shape = ghosts.shape                  # the controller's size (from SteamVR's model) for the watch on it
     from handdeck import mixer as mixermod
     SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
     SOUNDS.together = cfg["mix_sounds"]
@@ -1674,12 +1677,16 @@ def main():
         Returns the side whose hand is pointing, or None. SteamVR's own laser stays off the panel with bare hands."""
         state["gun_hit"] = None
         state["gun_rays"] = {}
-        if not cfg["two_finger_laser"] or vr.dash_mode:
+        now = time.time()
+        # SteamVR's laser on the panel only while you use a controller: while it is on, SteamVR draws the controllers
+        # over the game (and the game gets no controller input), so a controller lying on the desk for 2 s turns it
+        # off and the controllers disappear from the game
+        if vr.dash_mode:
             vr.set_laser_input(True)
             return None
-        now = time.time()
-        # SteamVR's laser: on while a controller is in use, or whenever hand tracking doesn't see a hand
-        vr.set_laser_input(vr.controllers_active(now) or not vr.bare_hands_tracked(now))
+        vr.set_laser_input(vr.controllers_active(now, rest_s=2.0) or bool(state.get("laser_hover")))
+        if not cfg["two_finger_laser"]:
+            return None
         if not visible:              # no panel to point at: no beam in the game
             vr.draw_beam()
             state["gun_down"] = False
@@ -1902,6 +1909,10 @@ def main():
                             "running, game linked" if tele.status in ("streaming", "connected") else
                             "running, waiting for the game")
         upd.tick(now)
+        if deck.ui["page"] == "SET" and not state.get("in_set"):      # SET opened: look for a new version now
+            if upd.on and now - upd.last > 60:
+                upd.check()
+        state["in_set"] = deck.ui["page"] == "SET"
         ut = upd.text()
         if deck.ui["values"].get("update") != ut:
             deck.ui["values"]["update"] = ut
@@ -1935,10 +1946,19 @@ def main():
         visible = state["user_shown"] and game_up() and (vr.dash_mode or not vr.dashboard_open())
         deck.ui["attached"] = cfg["anchor"] != "world" and not state.get("detached")
         base_vis = visible
+        belt = False
         if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
-            visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
+            if vr.arm_trackable(cfg["anchor"]):
+                visible = vr.follow_wrist(cfg["anchor"])    # on the forearm: only while the arm is raised
+            else:                                            # nothing to hang it on: the VIRTUAL BELT at your waist
+                visible = vr.follow_belt()
+                belt = True
+        if belt != state.get("belt"):
+            state["belt"] = belt
+            log("panel on the virtual belt (no hand tracking, no controller in your hand)" if belt else
+                "panel back on the %s arm" % cfg["anchor"] if deck.ui["attached"] else "virtual belt: off")
         busy = bool(mover.on or deck.ui.get("calib") or now - getattr(vr, "wrist_busy", 0.0) < 1.0)
-        vr.show_panel(vr.fade(visible, not deck.ui["attached"], now, busy, GAZE_LEVEL.get(cfg.get("gaze_fade"), 1.0)))
+        vr.show_panel(vr.fade(visible, not deck.ui["attached"] or belt, now, busy, GAZE_LEVEL.get(cfg.get("gaze_fade"), 1.0)))
         state["panel_shown"] = visible
         # the watch on the arm that carries the panel, with the beam up to the panel while it sits there
         if base_vis and not vr.dash_mode:            # the watch is always there (DECK OUT while the panel is in front)
@@ -1951,6 +1971,8 @@ def main():
             wwatch.draw(watch_side(), status, beam_to, bool(state.get("snap")), alerter.top())
         else:
             wwatch.hide()
+        # no watch to show the alerts (no hand tracking, no controller in your hand): the panel's header shows them
+        deck.ui["hdr_alert"] = alerter.top() if vr.watch_frame(watch_side()) is None else None
         vr.width_tick()
         vr.flip()
         vr.follow_dash()

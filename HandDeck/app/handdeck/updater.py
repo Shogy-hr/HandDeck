@@ -2,7 +2,7 @@
 (SET > CHECK FOR UPDATES, tap twice, or the tray icon menu), installs it.
 
 What is sent: one plain download of a small version file (https://shogy-hr.com/handdeck/version.json), at start and
-every 6 hours, with "HandDeck/<version>" as the browser name. Nothing about you, your PC or the game is sent.
+every 15 minutes (and when you open SET), with "HandDeck/<version>" as the browser name. Nothing about you, your PC or the game is sent.
 SET > UPDATES = OFF stops it completely.
 
 Installed HandDeck (made by HandDeck-Setup.exe): the new setup is downloaded from the address in the version file,
@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 URL = "https://shogy-hr.com/handdeck/version.json"
-EVERY_S = 6 * 3600
+EVERY_S = 15 * 60          # a new version shows within a quarter of an hour (and when you open SET)
 
 
 def vtuple(v):
@@ -111,11 +111,15 @@ class Updater:
             if vtuple(info["version"]) > vtuple(self.version):
                 self.info = info
                 self.state = "available"
-                self.news = True
-                self.log("updates: HandDeck %s is out (this is %s)" % (info["version"], self.version))
+                if getattr(self, "_said_out", None) != info["version"]:     # tell (and log) each new version once
+                    self.news = True
+                    self._said_out = info["version"]
+                    self.log("updates: HandDeck %s is out (this is %s)" % (info["version"], self.version))
             else:
                 self.state = "latest"
-                self.log("updates: up to date (%s)" % self.version)
+                if not getattr(self, "_said_latest", False):      # once, not every quarter of an hour
+                    self.log("updates: up to date (%s)" % self.version)
+                    self._said_latest = True
         except Exception as e:
             self.state, self.err = "failed", repr(e)
             self.log("updates: check failed (%r)" % e)

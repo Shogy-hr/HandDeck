@@ -94,7 +94,8 @@ TIP_PARTS = ("ray", "tip")
 def mode_of(value):
     """config.ini value -> off / tip / full (0.9.13 wrote 1 / 0)."""
     v = str(value).strip().lower()
-    return {"1": "tip", "0": "off", "on": "tip", "yes": "tip", "no": "off", "false": "off", "true": "tip"}.get(v, v if v in MODES else "tip")
+    # 1 was only 0.9.13's default: from 0.9.15 the ghost is OFF unless you choose TIP ONLY or FULL
+    return {"1": "off", "0": "off", "on": "tip", "yes": "tip", "no": "off", "false": "off", "true": "tip"}.get(v, v if v in MODES else "off")
 
 
 class Ghosts:

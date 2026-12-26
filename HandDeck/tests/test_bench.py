@@ -75,6 +75,9 @@ class FakeVR:
     watch_frame = VR.watch_frame
     to_panel = VR.to_panel
 
+    def _ctl_watch_frame(self, side, now):        # no controllers in these tests
+        return None
+
     def __init__(self):
         self.cfg = {"anchor": "world", "watch_flip": 0}
         self.hand_bones = {}
@@ -1155,7 +1158,7 @@ def _():
     for i in range(10):
         g3.update("full", t + 20 + i * 0.05)
     res["FULL while SteamVR draws them: tip only"] = len(fake.ov.shown) == 4 and g3.steamvr_draws is True
-    res["config values"] = [G.mode_of(x) for x in ("1", "0", "full", "tip", "off", "junk")] == ["tip", "off", "full", "tip", "off", "tip"]
+    res["config values"] = [G.mode_of(x) for x in ("1", "0", "full", "tip", "off", "junk")] == ["off", "off", "full", "tip", "off", "off"]
     # controller calibration (no bare hand): where the controller's tip touches
     ns = types.SimpleNamespace(calib={}, calib_pose={}, calib_ctl={}, calib_path=os.path.join(d, "fc.json"),
                                log=lambda m: None, cfg={"fallback_tip_offset": [0.0, -0.03, -0.12]})
@@ -1177,6 +1180,67 @@ def _():
     dd = VR.bare_hands_tracked(hv, 15.0)
     res["laser: no tracked hands = laser on"] = (not a) and b and c and not dd
     _ov  # noqa: B018
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("59", "no hand tracking: VIRTUAL BELT at the waist (turns with you only past 40 deg), watch on the controller in "
+            "your hand, alerts in the panel header; SteamVR laser only while a controller is used; update check 15 min")
+def _():
+    from handdeck import panel, updater
+    res = {}
+    head = np.array([0.0, 1.7, 0.0])
+    state = {"fwd": np.array([0.0, 0.0, -1.0])}
+
+    class Ov:
+        def setOverlayTransformAbsolute(self, *a): pass
+        def showOverlay(self, *a): pass
+    def head_frame():
+        f = state["fwd"]
+        up = np.array([0.0, 1.0, 0.0])
+        return head, f, np.cross(f, up), up
+    b = types.SimpleNamespace(_head_frame=head_frame, ov=Ov(), panel=1, shown=True, BELT_DOWN_M=VR.BELT_DOWN_M,
+                              BELT_FORWARD_M=VR.BELT_FORWARD_M, BELT_TURN_DEG=VR.BELT_TURN_DEG)
+    VR.follow_belt(b, 100.0)
+    for i in range(20):
+        VR.follow_belt(b, 100.05 + i * 0.05)
+    pos = b.panel_m[:, 3]
+    n = b.panel_m[:, 2]
+    res["at the waist (%.2f m down, %.2f m ahead)" % (head[1] - pos[1], -pos[2])] = \
+        abs(head[1] - pos[1] - 0.58) < 0.02 and abs(-pos[2] - 0.35) < 0.02 and float(n @ (head - pos)) > 0
+    a = math.radians(25)                        # a look to the side: the belt stays
+    state["fwd"] = np.array([math.sin(a), 0.0, -math.cos(a)])
+    for i in range(20):
+        VR.follow_belt(b, 101.1 + i * 0.05)
+    res["a look aside: stays"] = abs(b._belt["yaw"]) < 1e-6
+    a = math.radians(90)                        # you turned round: it comes with you
+    state["fwd"] = np.array([math.sin(a), 0.0, -math.cos(a)])
+    for i in range(60):
+        VR.follow_belt(b, 102.2 + i * 0.05)
+    res["turned 90 deg: follows (now %.0f deg)" % math.degrees(b._belt["yaw"])] = 55 < math.degrees(b._belt["yaw"]) < 95
+    # the watch on a controller you hold
+    dm = np.zeros((3, 4))
+    dm[:, :3], dm[:, 3] = np.eye(3), (0.2, 1.1, -0.3)
+    cv = types.SimpleNamespace(ctl_in_hand=lambda side, now: 4, device_m=lambda i: dm, cfg={},
+                               ctl_shape=lambda i: {"front": np.array([0.0, 0.0, 0.02]), "back": np.array([0.0, 0.0, 0.14])})
+    wf = VR._ctl_watch_frame(cv, "right", 0.0)
+    res["watch behind the grip"] = wf is not None and abs(wf[0][2] - (-0.3 + 0.19)) < 1e-6 and wf[1][2] < -0.99
+    cv.ctl_in_hand = lambda side, now: None
+    res["controller on the desk: no watch"] = VR._ctl_watch_frame(cv, "right", 0.0) is None
+    # what the arm panel can follow
+    tv = types.SimpleNamespace(_hand_devices=lambda now: {"right": 2}, pose_ok=lambda i: False,
+                               bare_hands_tracked=lambda now: False, ctl_in_hand=lambda side, now=None: None)
+    a1 = VR.arm_trackable(tv, "right", 0.0)
+    tv.ctl_in_hand = lambda side, now=None: 4
+    res["arm: nothing -> belt, controller -> arm"] = (not a1) and VR.arm_trackable(tv, "right", 0.0)
+    # alerts in the header
+    panel.relayout("PILOT")
+    img = panel.render({"page": "PILOT", "values": {}, "views": {}, "version": "0.9.15",
+                        "hdr_alert": ("PULL UP", (255, 70, 60), True)}, None, set(), "demo")
+    img.save(os.path.join(tempfile.gettempdir(), "hd-test-header-alert.png"))
+    px = img.getpixel((panel.PAD + 30, panel.PAD + 46))
+    res["header alert drawn"] = px[0] > 150 and px[1] < 140
+    res["update check every 15 min"] = updater.EVERY_S == 900
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
