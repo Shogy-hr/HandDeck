@@ -31,6 +31,8 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   rises under you), landing beeps (gear down), GEAR GOING DOWN / UP, MISSILE, HULL CRITICAL / EJECT, shield hits
   that glow on their side of your view, HEALTH / OXYGEN, BINGO FUEL, OVERHEAT, QUANTUM READY and more. Female or male
   voice (Windows' own, made on your PC) or your own recordings; sounds can play together.
+- **Controllers without hand tracking**: a glowing ghost of each controller you hold (size from SteamVR's own model
+  of it), with a gold dot at the point that presses; it fades when the controller lies still.
 - **Pages and < > arrows**: the tab row shows a group of pages, the arrows page through them (flying, on foot and
   BLUEPRINTS first), the same in every layout; your own order in config.ini.
 - **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) is a virtual HandDeck in the browser

@@ -41,6 +41,7 @@ ITEMS = [
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),
     ("calib_start", "hands", "calibrate_at_start", "CALIBRATE AT START", "choice", ("ask", "always", "off")),
     ("show_hands", "hands", "show_hands", "HANDS FOR OBS", "bool", None),
+    ("ctl_ghost", "hands", "controller_ghost", "CONTROLLER GHOST", "bool", None),
     ("finger_dot", "hands", "finger_dot", "FINGER DOT", "bool", None),
     ("umeframe_fingers", "hands", "umeframe_fingers", "UMEFRAME FINGERS", "bool", None),
     ("two_finger_laser", "hands", "two_finger_laser", "TWO-FINGER LASER", "bool", None),
@@ -146,6 +147,8 @@ def show(key, value):
         return str(value).upper()
     if key == "radio_fx":
         return "ON (COCKPIT RADIO)" if value else "OFF"
+    if key == "ctl_ghost":
+        return "ON (WHILE YOU MOVE IT)" if value else "OFF"
     if key == "mix_sounds":
         return "TOGETHER" if value else "ONE AT A TIME"
     if key.startswith("al_"):

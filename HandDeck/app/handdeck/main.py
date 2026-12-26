@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.12"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.13"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -185,6 +185,9 @@ smooth_hz = 1.2
 tip_reach_cm = 3
 ; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
 show_hands = 0
+; 1 = a glowing outline of each controller (and a gold dot where it presses) while you hold and move it; it fades
+; when the controller lies still. Star Citizen doesn't draw VR controllers.
+controller_ghost = 1
 ; 1 = a small dot shows where HandDeck sees your fingertip near the panel
 finger_dot = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
@@ -368,6 +371,7 @@ def load_cfg():
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
         "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
+        "ctl_ghost": g("hands", "controller_ghost") not in ("0", "no", "false"),
         "finger_dot": g("hands", "finger_dot") in ("1", "yes", "true"),
         "umeframe_fingers": g("hands", "umeframe_fingers") not in ("0", "no", "false"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
@@ -1440,6 +1444,8 @@ def main():
     from handdeck import watch as watchmod
     wwatch = watchmod.Watch(vr, cfg, log)
     alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch, and their sounds (display only)
+    from handdeck import ctlghost
+    ghosts = ctlghost.Ghosts(vr, log)            # CONTROLLER GHOST: an outline of each controller you hold
     from handdeck import mixer as mixermod
     SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
     SOUNDS.together = cfg["mix_sounds"]
@@ -1666,7 +1672,8 @@ def main():
             vr.set_laser_input(True)
             return None
         now = time.time()
-        vr.set_laser_input(vr.controllers_active(now))
+        # SteamVR's laser: on while a controller is in use, or whenever hand tracking doesn't see a hand
+        vr.set_laser_input(vr.controllers_active(now) or not vr.bare_hands_tracked(now))
         if not visible:              # no panel to point at: no beam in the game
             vr.draw_beam()
             state["gun_down"] = False
@@ -1777,14 +1784,15 @@ def main():
             return
         cap = vr.calib_capture(side, target)
         if cap is None:
-            c["hist"], c["prog"], c["msg"] = [], 0.0, "HandDeck can't see your bare %s hand" % side
+            c["hist"], c["prog"], c["msg"] = [], 0.0, "HandDeck can't see your %s hand or controller" % side
             return
         c["deltas"].append(cap)
         c["step"] += 1
         c["hist"], c["prog"] = [], 0.0
         play(deck.click, cfg["click"])
         log("finger calibration: dot %d, %s" % (c["step"], "the tip is %.1f cm off" % (100 * float(np.linalg.norm(cap["tip"])))
-                                                 if cap["tip"] is not None else "no finger data, hand pose only"))
+                                                 if cap["tip"] is not None else ("controller" if cap.get("ctl") is not None
+                                                                                 else "no finger data, hand pose only")))
         if c["step"] >= 3:
             ok = vr.calib_set(side, c["deltas"])
             if ok:            # then PRESS TEST: how deep you press (or SKIP)
@@ -1996,6 +2004,7 @@ def main():
                 else:
                     deck.toast("PANEL IS ON YOUR ARM")
         vr.draw_hands(cfg["show_hands"] and game_up())
+        ghosts.update(cfg["ctl_ghost"] and not vr.dash_mode)      # CONTROLLER GHOST (SteamVR draws them itself in its dashboard)
         gun = two_finger(tips, visible)
         state["shown"] = bool(visible)
         if not visible:
@@ -2105,6 +2114,10 @@ def main():
     finally:
         tele.stop()
         bp.close()
+        try:
+            ghosts.close()
+        except Exception:
+            pass
         try:
             vr.shutdown()
         except Exception:

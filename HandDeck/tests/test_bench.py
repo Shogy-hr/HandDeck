@@ -1074,6 +1074,100 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
+@test("58", "CONTROLLER GHOST: size from SteamVR's model file, shows while a controller moves, fades when it lies "
+            "still, hidden when off; controller calibration; SteamVR laser stays on without tracked hands")
+def _():
+    from handdeck import ctlghost as G
+    import openvr as _ov
+    res = {}
+    # a pretend controller model: a 12 cm body along +z, thicker at the front (near the origin)
+    pts = []
+    for z in np.linspace(0.02, 0.14, 60):
+        r = 0.026 - 0.008 * (z - 0.02) / 0.12
+        for a in np.linspace(0, 2 * math.pi, 24, endpoint=False):
+            pts.append((r * math.cos(a), r * math.sin(a), z))
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "ctl.obj")
+    with open(path, "w") as f:
+        f.write("".join("v %f %f %f\n" % p for p in pts))
+    shp = G.shape_from_obj(path)
+    ln = float(np.linalg.norm(shp["back"] - shp["front"]))
+    res["shape (%.1f cm, %.1f / %.1f cm)" % (ln * 100, shp["r_front"] * 200, shp["r_back"] * 200)] = \
+        0.10 < ln < 0.13 and shp["front"][2] < shp["back"][2] and shp["r_front"] > shp["r_back"]
+
+    class Ov:
+        def __init__(self):
+            self.n, self.shown, self.alpha = 0, set(), {}
+        def createOverlay(self, k, n):
+            self.n += 1
+            return self.n
+        def setOverlayRaw(self, *a): pass
+        def setOverlaySortOrder(self, *a): pass
+        def setOverlayTextureBounds(self, *a): pass
+        def setOverlayWidthInMeters(self, *a): pass
+        def setOverlayAlpha(self, o, a): self.alpha[o] = a
+        def setOverlayTransformTrackedDeviceRelative(self, *a): pass
+        def showOverlay(self, o): self.shown.add(o)
+        def hideOverlay(self, o): self.shown.discard(o)
+        def destroyOverlay(self, o): pass
+    pose = types.SimpleNamespace(vVelocity=types.SimpleNamespace(v=[0.0, 0.0, 0.0]),
+                                 vAngularVelocity=types.SimpleNamespace(v=[0.0, 0.0, 0.0]))
+    poses = {4: pose}
+    hm = np.zeros((3, 4))
+    hm[:, :3], hm[:, 3] = np.eye(3), (0, 1.6, 0)
+    dm = np.zeros((3, 4))
+    dm[:, :3], dm[:, 3] = np.eye(3), (0.1, 1.2, -0.3)
+    fake = types.SimpleNamespace(ov=Ov(), sys=None, poses=poses, hmd_m=lambda: hm, pose_ok=lambda i: True,
+                                 device_m=lambda i: dm, ctl_index=lambda side: 4 if side == "right" else None,
+                                 ctl_tip_offset=lambda side: np.array([0.0, -0.03, -0.12]),
+                                 _tex=lambda a: a.astype(np.uint8).tobytes())
+    g = G.Ghosts(fake)
+    g.shapes[""] = shp
+    g.shape = lambda dev: shp
+    import handdeck.vr as _vrm
+    _vrm.np_to_m34 = getattr(_vrm, "np_to_m34")
+    pose.vVelocity.v = [0.3, 0.0, 0.0]                 # picked up and moving
+    t = 100.0
+    for i in range(10):
+        g.update(True, t)
+        t += 0.05
+    shown_moving = len(fake.ov.shown)
+    res["moving: shown (%d pieces)" % shown_moving] = shown_moving >= 5 and g.state["right"]["alpha"] > 0.9
+    pose.vVelocity.v = [0.0, 0.0, 0.0]                 # put down
+    g.update(True, t + 1.0)
+    still_there = len(fake.ov.shown) > 0
+    for i in range(30):
+        g.update(True, t + 1.6 + i * 0.05)
+    res["still 1.5 s: fades, then hidden"] = still_there and len(fake.ov.shown) == 0
+    pose.vVelocity.v = [0.3, 0.0, 0.0]
+    g.update(True, t + 5.0)
+    g.update(False, t + 5.1)
+    res["off: hidden"] = len(fake.ov.shown) == 0
+    # controller calibration (no bare hand): where the controller's tip touches
+    ns = types.SimpleNamespace(calib={}, calib_pose={}, calib_ctl={}, calib_path=os.path.join(d, "fc.json"),
+                               log=lambda m: None, cfg={"fallback_tip_offset": [0.0, -0.03, -0.12]})
+    caps = [{"tip": None, "pose": None, "ctl": np.array([0.0, -0.02, -0.08]) + np.array(e)}
+            for e in ((0.002, 0, 0), (-0.002, 0, 0), (0, 0.002, 0))]
+    ok = VR.calib_set(ns, "right", caps)
+    off = VR.ctl_tip_offset(ns, "right")
+    off_l = VR.ctl_tip_offset(ns, "left")
+    saved = json.load(open(ns.calib_path))
+    res["controller calibrated"] = ok and abs(off[2] + 0.08) < 0.003 and abs(off_l[0] - (-off[0])) < 1e-9 and "right_ctl" in saved
+    # SteamVR's laser: hand devices that aren't tracked (hand tracking off) don't count as bare hands
+    tracked = {"ok": False}
+    hv = types.SimpleNamespace(_hand_devices=lambda now: {"left": 1, "right": 2}, pose_ok=lambda i: tracked["ok"])
+    a = VR.bare_hands_tracked(hv, 10.0)
+    tracked["ok"] = True
+    b = VR.bare_hands_tracked(hv, 11.0)
+    tracked["ok"] = False
+    c = VR.bare_hands_tracked(hv, 13.0)
+    dd = VR.bare_hands_tracked(hv, 15.0)
+    res["laser: no tracked hands = laser on"] = (not a) and b and c and not dd
+    _ov  # noqa: B018
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

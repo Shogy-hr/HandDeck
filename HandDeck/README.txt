@@ -185,7 +185,16 @@ hands as light finger bones (SteamVR overlays), so they show up in OBS. You see 
 finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
 recording already shows the Frame's own hands, so leave it off.
 
-ALERTS (SET pages 9 to 15)
+CONTROLLER GHOST (SET, default ON)
+Star Citizen doesn't draw VR controllers (and SteamVR no longer lets other apps draw a controller's 3D model over a
+game). So HandDeck draws a glowing outline of each controller where it is: its body (as long and thick as the real
+controller, read from SteamVR's own model file of it), a ring round its front and a gold dot at the point that presses
+the panel. It fades in when you pick a controller up and move it, and fades out when it has lain still for 1.5 s.
+Without hand tracking HandDeck works with the controllers: the gold dot presses the keys, the SteamVR laser (trigger)
+works on the panel, and the panel moves with the laser on its top bar. CALIBRATE FINGER with a controller in your hand
+sets where its gold dot sits (touch the three dots with it). A controller lying still for 4 s is ignored.
+
+ALERTS (SET pages 9 to 16)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
 what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, oxygen, hull, shields,
 fuel, the warning lights, quantum drive); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it)

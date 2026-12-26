@@ -195,17 +195,20 @@ class VR:
         self._gun, self._fist = {}, {}
         self.ume = None          # umeframe.Fingers: finger data straight from UmeFrame's driver (main.py starts it)
         self.calib_path = os.path.join(os.path.dirname(cfg["offsets_path"]), "finger_calibration.json")
-        self.calib, self.calib_pose = {}, {}
+        self.calib, self.calib_pose, self.calib_ctl = {}, {}, {}
         try:
             with open(self.calib_path) as f:
                 saved = json.load(f)
             self.calib = {k: np.array(v, dtype=float) for k, v in saved.items() if k in ("left", "right") and len(v) == 3}
             self.calib_pose = {k[:-5]: np.array(v, dtype=float) for k, v in saved.items()
                                if k in ("left_pose", "right_pose") and len(v) == 3}
-            if self.calib or self.calib_pose:
+            self.calib_ctl = {k[:-4]: np.array(v, dtype=float) for k, v in saved.items()
+                              if k in ("left_ctl", "right_ctl") and len(v) == 3}
+            if self.calib or self.calib_pose or self.calib_ctl:
                 self.log("finger calibration: " + ", ".join(
                     ["%s %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib.items()] +
-                    ["%s hand pose %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib_pose.items()]))
+                    ["%s hand pose %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib_pose.items()] +
+                    ["%s controller tip %.1f cm" % (k, 100 * float(np.linalg.norm(v))) for k, v in self.calib_ctl.items()]))
         except (OSError, ValueError):
             pass
         self.shown = True
@@ -1132,7 +1135,7 @@ class VR:
             elif self._recent_bare(side, now):
                 out[side] = self._last[side][0]      # bare hand lost for a moment: don't jump to the controller
                 continue
-            elif s and self.device_m(s[0]) is not None and not (hand_idx and self._resting(s[0], now)):
+            elif s and self.device_m(s[0]) is not None and not self._resting(s[0], now):
                 bare = False
                 dm = self.device_m(s[0])
                 tip = dm[:, :3] @ s[1] + dm[:, 3]
@@ -1140,11 +1143,11 @@ class VR:
             else:
                 idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
                 dm = self.device_m(idx) if idx != openvr.k_unTrackedDeviceIndexInvalid else None
-                if dm is not None and hand_idx and idx not in hand_idx and self._resting(idx, now):
-                    dm = None      # a controller lying on the desk while you use bare hands: not your finger
+                if dm is not None and idx not in hand_idx and self._resting(idx, now):
+                    dm = None      # a controller lying on the desk (hasn't moved for 4 s): not your finger
                 if dm is not None:
                     bare = idx in hand_idx
-                    off = self._hand_offset(side) if bare else np.array(self.cfg["fallback_tip_offset"])
+                    off = self._hand_offset(side) if bare else self.ctl_tip_offset(side)
                     tip = dm[:, :3] @ off + dm[:, 3]
                     self._note(side, "hand pose only, no finger data (device %d): using the fixed fingertip offset" % idx)
             if tip is not None:
@@ -1158,6 +1161,33 @@ class VR:
                 self._filt.pop(side, None)
                 self._note(side, "not tracked")
         return out
+
+    def ctl_tip_offset(self, side):
+        """Where a controller presses (its tip, in the controller's own frame): from CALIBRATE FINGER done with the
+        controller, else fallback_tip_offset in config.ini."""
+        if side in self.calib_ctl:
+            return self.calib_ctl[side]
+        other = "left" if side == "right" else "right"
+        if other in self.calib_ctl:
+            return self.calib_ctl[other] * np.array([-1.0, 1.0, 1.0])
+        return np.array(self.cfg["fallback_tip_offset"])
+
+    def ctl_index(self, side):
+        """The real controller (not a tracked bare hand) in that hand's slot, or None."""
+        role = openvr.TrackedControllerRole_LeftHand if side == "left" else openvr.TrackedControllerRole_RightHand
+        idx = self.sys.getTrackedDeviceIndexForControllerRole(role)
+        if idx == openvr.k_unTrackedDeviceIndexInvalid or idx in set(self._hand_devices(time.time()).values()):
+            return None
+        return idx
+
+    def bare_hands_tracked(self, now=None):
+        """True while hand tracking really sees a hand (in the last 3 s). UmeFrame's hands stay in SteamVR as devices
+        when its tracking is off; those don't count."""
+        now = now or time.time()
+        for idx in self._hand_devices(now).values():
+            if self.pose_ok(idx):
+                self._bare_seen = now
+        return now - getattr(self, "_bare_seen", -1e9) < 3.0
 
     def _resting(self, idx, now):
         """True for a controller that hasn't moved for 4 s (put down on the desk)."""
@@ -1187,7 +1217,13 @@ class VR:
             dm = self.device_m(hd)
             if dm is not None:
                 out["pose"] = dm[:, :3].T @ (target - dm[:, 3])
-        return out if out["pose"] is not None or out["tip"] is not None else None
+        out["ctl"] = None
+        ci = self.ctl_index(side)
+        if out["tip"] is None and out["pose"] is None and ci is not None and self.pose_ok(ci):
+            dm = self.device_m(ci)          # no bare hand: calibrate where the controller's tip touches
+            if dm is not None:
+                out["ctl"] = dm[:, :3].T @ (target - dm[:, 3])
+        return out if out["pose"] is not None or out["tip"] is not None or out["ctl"] is not None else None
 
     def calib_set(self, side, caps):
         tips = [c["tip"] for c in caps if c.get("tip") is not None]
@@ -1203,20 +1239,34 @@ class VR:
                 self.log("finger calibration for the %s hand: hand pose part refused (%.1f cm from the hand, spread %.1f cm)" % (
                     side, 100 * float(np.linalg.norm(q)), 100 * spread))
                 q = None
-        if d is None and q is None:
+        ctls = [c["ctl"] for c in caps if c.get("ctl") is not None]
+        g = np.mean(np.array(ctls), axis=0) if ctls and len(ctls) == len(caps) else None
+        if g is not None:
+            spread = max(float(np.linalg.norm(x - g)) for x in ctls)
+            if not 0.0 <= float(np.linalg.norm(g)) <= 0.25 or spread > 0.03:
+                self.log("finger calibration for the %s controller refused (%.1f cm from the controller, spread %.1f cm)" % (
+                    side, 100 * float(np.linalg.norm(g)), 100 * spread))
+                g = None
+        if d is None and q is None and g is None:
             return False
         if d is not None:
             self.calib[side] = d
         if q is not None:
             self.calib_pose[side] = q
+        if g is not None:
+            self.calib_ctl[side] = g
+            self.log("finger calibration for the %s controller: it presses %.1f cm from the controller's centre" % (
+                side, 100 * float(np.linalg.norm(g))))
         try:
             data = {k: [float(x) for x in v] for k, v in self.calib.items()}
             data.update({k + "_pose": [float(x) for x in v] for k, v in self.calib_pose.items()})
+            data.update({k + "_ctl": [float(x) for x in v] for k, v in self.calib_ctl.items()})
             with open(self.calib_path, "w") as f:
                 json.dump(data, f)
         except OSError:
             pass
-        self.log("finger calibration for the %s hand: %s" % (side, "; ".join(
+        if d is not None or q is not None:
+            self.log("finger calibration for the %s hand: %s" % (side, "; ".join(
             ([("fingertip moves %.1f cm" % (100 * float(np.linalg.norm(d))))] if d is not None else []) +
             ([("tip %.1f cm from the hand pose without finger data" % (100 * float(np.linalg.norm(q))))] if q is not None else []))))
         return True
