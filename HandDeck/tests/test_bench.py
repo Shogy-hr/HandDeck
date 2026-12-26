@@ -1075,7 +1075,8 @@ def _():
 
 
 @test("58", "CONTROLLER GHOST: size from SteamVR's model file, shows while a controller moves, fades when it lies "
-            "still, hidden when off; controller calibration; SteamVR laser stays on without tracked hands")
+            "still, OFF / TIP ONLY / FULL (tip only while SteamVR draws the controllers); controller calibration; "
+            "SteamVR laser stays on without tracked hands")
 def _():
     from handdeck import ctlghost as G
     import openvr as _ov
@@ -1143,6 +1144,18 @@ def _():
     g.update(True, t + 5.0)
     g.update(False, t + 5.1)
     res["off: hidden"] = len(fake.ov.shown) == 0
+    g2 = G.Ghosts(fake)
+    g2.shape = lambda dev: shp
+    for i in range(10):
+        g2.update("tip", t + 10 + i * 0.05)
+    res["TIP ONLY: line and dot only"] = len(fake.ov.shown) == 2
+    fake.sys = types.SimpleNamespace(isSteamVRDrawingControllers=lambda: True)
+    g3 = G.Ghosts(fake)
+    g3.shape = lambda dev: shp
+    for i in range(10):
+        g3.update("full", t + 20 + i * 0.05)
+    res["FULL while SteamVR draws them: tip only"] = len(fake.ov.shown) == 4 and g3.steamvr_draws is True
+    res["config values"] = [G.mode_of(x) for x in ("1", "0", "full", "tip", "off", "junk")] == ["tip", "off", "full", "tip", "off", "tip"]
     # controller calibration (no bare hand): where the controller's tip touches
     ns = types.SimpleNamespace(calib={}, calib_pose={}, calib_ctl={}, calib_path=os.path.join(d, "fc.json"),
                                log=lambda m: None, cfg={"fallback_tip_offset": [0.0, -0.03, -0.12]})

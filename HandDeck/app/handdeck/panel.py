@@ -1219,7 +1219,8 @@ def _render_calib(d, c):
     side = "LEFT" if c.get("side") == "left" else "RIGHT"
     ty = y0 + (y1 - y0) * (0.25 if step >= 2 else 0.68)
     _center(d, (x0, ty, x1, ty + 36), "CALIBRATE FINGER  %d / 3" % (min(step, 2) + 1), font(28), GOLD)
-    _center(d, (x0, ty + 40, x1, ty + 66), "Put your %s index fingertip on the gold dot" % side, font(20), INK)
+    _center(d, (x0, ty + 40, x1, ty + 66), ("Put the front of your %s controller on the gold dot" if c.get("ctl")
+                                            else "Put your %s index fingertip on the gold dot") % side, font(20), INK)
     _center(d, (x0, ty + 68, x1, ty + 94), c.get("msg") or "and hold it still until the ring is full", font(18, False), DIM)
 
 

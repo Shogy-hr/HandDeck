@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.13"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.14"      # testers quote it in bug reports; the setup and the update check use it too
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -185,9 +185,10 @@ smooth_hz = 1.2
 tip_reach_cm = 3
 ; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
 show_hands = 0
-; 1 = a glowing outline of each controller (and a gold dot where it presses) while you hold and move it; it fades
-; when the controller lies still. Star Citizen doesn't draw VR controllers.
-controller_ghost = 1
+; while you hold and move a controller: tip = a thin gold line and dot where it presses the panel; full = also a
+; glowing outline of the controller (only while SteamVR doesn't draw the controllers itself); off. It fades when the
+; controller lies still.
+controller_ghost = tip
 ; 1 = a small dot shows where HandDeck sees your fingertip near the panel
 finger_dot = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
@@ -305,6 +306,11 @@ def make_icon_png(path):
         log("no dashboard icon (%r)" % e)
 
 
+def ctlghost_mode(v):
+    from handdeck import ctlghost
+    return ctlghost.mode_of(v)
+
+
 def load_cfg():
     path = os.path.join(HOME, "config.ini")
     if not os.path.exists(path):
@@ -371,7 +377,7 @@ def load_cfg():
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
         "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
-        "ctl_ghost": g("hands", "controller_ghost") not in ("0", "no", "false"),
+        "ctl_ghost": ctlghost_mode(g("hands", "controller_ghost")),
         "finger_dot": g("hands", "finger_dot") in ("1", "yes", "true"),
         "umeframe_fingers": g("hands", "umeframe_fingers") not in ("0", "no", "false"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
@@ -1763,15 +1769,23 @@ def main():
             return
         u, v = panel.calib_points()[c["step"]]
         target = vr.panel_point(u, v) if vr.panel_m is not None else None
+        # no bare hand on this side, a controller in it: the front of the controller goes on the dot (where you
+        # want it to press), held still 1.5 s; HandDeck then knows where on the controller the press point is
+        ci = None if vr.bare_hands_tracked(now) else vr.ctl_index(side)
+        cdm = vr.device_m(ci) if ci is not None and vr.pose_ok(ci) else None
+        c["ctl"] = cdm is not None
+        if cdm is not None:
+            front = ghosts.shape(ci)["front"]
+            tip = cdm[:, :3] @ front + cdm[:, 3]
         if tip is None or target is None:
             c["hist"], c["prog"], c["msg"] = [], 0.0, "HandDeck can't see your %s hand" % side if tip is None else ""
             return
-        c["hist"] = [h for h in c["hist"] if now - h[0] < 1.0] + [(now, tip)]
+        c["hist"] = [h for h in c["hist"] if now - h[0] < (1.6 if c["ctl"] else 1.0)] + [(now, tip)]
         pts = np.array([h[1] for h in c["hist"]])
         mean = pts.mean(axis=0)
         spread = float(np.max(np.linalg.norm(pts - mean, axis=1)))
         far = float(np.linalg.norm(mean - target))
-        if far > 0.12:
+        if far > (0.05 if c["ctl"] else 0.12):
             c["prog"], c["msg"] = 0.0, "closer to the dot"
             return
         if spread > 0.008:
@@ -1779,10 +1793,10 @@ def main():
             c["hist"] = c["hist"][-2:]
             return
         c["msg"] = ""
-        c["prog"] = (c["hist"][-1][0] - c["hist"][0][0]) / 0.9
+        c["prog"] = (c["hist"][-1][0] - c["hist"][0][0]) / (1.5 if c["ctl"] else 0.9)
         if c["prog"] < 1:
             return
-        cap = vr.calib_capture(side, target)
+        cap = vr.calib_capture(side, target, controller=c["ctl"])
         if cap is None:
             c["hist"], c["prog"], c["msg"] = [], 0.0, "HandDeck can't see your %s hand or controller" % side
             return
@@ -2004,7 +2018,7 @@ def main():
                 else:
                     deck.toast("PANEL IS ON YOUR ARM")
         vr.draw_hands(cfg["show_hands"] and game_up())
-        ghosts.update(cfg["ctl_ghost"] and not vr.dash_mode)      # CONTROLLER GHOST (SteamVR draws them itself in its dashboard)
+        ghosts.update("off" if vr.dash_mode else cfg["ctl_ghost"])      # CONTROLLER GHOST (SteamVR draws them itself in its dashboard)
         gun = two_finger(tips, visible)
         state["shown"] = bool(visible)
         if not visible:

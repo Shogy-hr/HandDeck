@@ -1200,7 +1200,7 @@ class VR:
         return now - self._moved.setdefault(idx, now) > 4.0
 
     # --- finger calibration: touch three dots on the panel ------------------------------------------
-    def calib_capture(self, side, target):
+    def calib_capture(self, side, target, controller=False):
         """The fingertip is held still on target (a world point on the panel). Returns {"tip": how far off the
         tracked fingertip is, in the hand's own frame (None without fresh finger data), "pose": where the target
         sits from the bare hand's pose (used while finger data is missing)}, or None without a tracked bare hand."""
@@ -1219,6 +1219,8 @@ class VR:
                 out["pose"] = dm[:, :3].T @ (target - dm[:, 3])
         out["ctl"] = None
         ci = self.ctl_index(side)
+        if controller:                       # the controller's front is on the dot: only the controller counts
+            out["tip"] = out["pose"] = None
         if out["tip"] is None and out["pose"] is None and ci is not None and self.pose_ok(ci):
             dm = self.device_m(ci)          # no bare hand: calibrate where the controller's tip touches
             if dm is not None:

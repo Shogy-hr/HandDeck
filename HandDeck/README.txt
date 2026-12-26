@@ -185,14 +185,16 @@ hands as light finger bones (SteamVR overlays), so they show up in OBS. You see 
 finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
 recording already shows the Frame's own hands, so leave it off.
 
-CONTROLLER GHOST (SET, default ON)
-Star Citizen doesn't draw VR controllers (and SteamVR no longer lets other apps draw a controller's 3D model over a
-game). So HandDeck draws a glowing outline of each controller where it is: its body (as long and thick as the real
-controller, read from SteamVR's own model file of it), a ring round its front and a gold dot at the point that presses
-the panel. It fades in when you pick a controller up and move it, and fades out when it has lain still for 1.5 s.
+CONTROLLER GHOST (SET): OFF / TIP ONLY (default) / FULL
+While you hold and move a controller, TIP ONLY shows a thin gold line from its front to a gold dot: the point that
+presses the panel's keys. FULL also draws a glowing outline of the controller (as long and thick as the real one, read
+from SteamVR's own model file of it), but only while SteamVR doesn't draw the controllers itself: while HandDeck's
+panel takes the controllers' laser, SteamVR draws the real controllers over the game. It fades when the controller has
+lain still for 1.5 s.
 Without hand tracking HandDeck works with the controllers: the gold dot presses the keys, the SteamVR laser (trigger)
-works on the panel, and the panel moves with the laser on its top bar. CALIBRATE FINGER with a controller in your hand
-sets where its gold dot sits (touch the three dots with it). A controller lying still for 4 s is ignored.
+works on the panel, and the panel moves with the laser on its top bar. CALIBRATE FINGER with a controller in your hand:
+put the front of the controller on each gold dot (where you want it to press) and hold it still for 1.5 s; the gold
+dot then sits there. A controller lying still for 4 s is ignored.
 
 ALERTS (SET pages 9 to 16)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from

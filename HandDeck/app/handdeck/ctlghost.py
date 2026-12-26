@@ -71,8 +71,11 @@ def _textures():
     bw, bh = 256, 64
     yy, _xx = np.mgrid[0:bh, 0:bw] + 0.5
     e = np.abs(yy - bh / 2) / (bh / 2)                         # 0 in the middle, 1 at the edges
-    body = 0.25 + 0.75 * np.exp(-((e - 0.84) / 0.15) ** 2)
+    body = 0.08 + 0.92 * np.exp(-((e - 0.84) / 0.15) ** 2)     # an outline: bright edges, almost clear inside
     body[e > 1.0] = 0
+    rw, rh = 512, 8                                            # the ray: long and thin
+    ry, _rx = np.mgrid[0:rh, 0:rw] + 0.5
+    re_ = np.abs(ry - rh / 2) / (rh / 2)
     n = 128
     yy, xx = np.mgrid[0:n, 0:n] + 0.5
     d = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
@@ -81,7 +84,17 @@ def _textures():
     glow = np.clip(1 - d, 0, 1) ** 2 * 0.5
     return {"body": (rgba(body, TEAL), bw, bh), "ring": (rgba(ring, TEAL), n, n),
             "thumb": (rgba(np.maximum(dot * 0.9, glow), TEAL), n, n),
-            "tip": (rgba(np.maximum(dot, glow), GOLD), n, n), "ray": (rgba(0.8 * np.exp(-((e) / 0.35) ** 2), GOLD), bw, bh)}
+            "tip": (rgba(np.maximum(dot, glow), GOLD), n, n), "ray": (rgba(0.85 * np.exp(-(re_ / 0.6) ** 2), GOLD), rw, rh)}
+
+
+MODES = ("off", "tip", "full")
+TIP_PARTS = ("ray", "tip")
+
+
+def mode_of(value):
+    """config.ini value -> off / tip / full (0.9.13 wrote 1 / 0)."""
+    v = str(value).strip().lower()
+    return {"1": "tip", "0": "off", "on": "tip", "yes": "tip", "no": "off", "false": "off", "true": "tip"}.get(v, v if v in MODES else "tip")
 
 
 class Ghosts:
@@ -96,6 +109,7 @@ class Ghosts:
         self.state = {}       # side -> {"dev", "alpha", "moved", "shape"}
         self.shapes = {}      # render model name -> shape
         self.failed = False
+        self.steamvr_draws = None     # SteamVR draws the controllers itself (its laser mode): then only the tip
 
     # --- the controller's shape ---
     def shape(self, dev):
@@ -196,12 +210,27 @@ class Ghosts:
         x = x / float(np.linalg.norm(x))
         return x, np.cross(z, x), z
 
-    def update(self, on, now=None):
-        """Every frame: shows or fades the ghost of each controller that is on."""
+    def update(self, mode, now=None):
+        """Every frame: shows or fades the ghost of each controller that is on. mode: off, tip (the gold line and dot
+        where the controller presses) or full (the outline too, unless SteamVR draws the controllers itself)."""
         now = now or time.time()
         vr = self.vr
         if self.failed:
             return
+        if mode is True:
+            mode = "full"
+        on = mode in ("tip", "full")
+        full = mode == "full"
+        if full:
+            try:
+                draws = bool(vr.sys.isSteamVRDrawingControllers())
+            except Exception:
+                draws = False
+            if draws != self.steamvr_draws:
+                self.steamvr_draws = draws
+                self.log("controller ghost: SteamVR %s the controllers itself%s" % (
+                    "draws" if draws else "doesn't draw", " (only the gold tip now)" if draws else " (the outline shows)"))
+            full = not draws
         hm = vr.hmd_m()
         for side in ("left", "right"):
             st = self.state.setdefault(side, {"dev": None, "alpha": 0.0, "moved": -1e9, "t": now})
@@ -243,18 +272,23 @@ class Ghosts:
             try:
                 for slot in slots:
                     part = slot["part"]
+                    if not full and part not in TIP_PARTS:
+                        if slot["shown"]:
+                            vr.ov.hideOverlay(slot["o"])
+                            slot["shown"] = False
+                        continue
                     m = np.zeros((3, 4))
                     if part in ("body_front", "body_back", "ray"):
-                        a0, a1, thick = {"body_front": (fr, mid, 2 * shp["r_front"]),
-                                         "body_back": (mid, bk, 2 * shp["r_back"]),
-                                         "ray": (fr, tip, 0.006)}[part]
+                        a0, a1, thick = {"body_front": (fr, mid, 1.8 * shp["r_front"]),
+                                         "body_back": (mid, bk, 1.8 * shp["r_back"]),
+                                         "ray": (fr, tip, 0.004)}[part]
                         v = a1 - a0
                         ln = float(np.linalg.norm(v))
                         fa = self._facing(v, (a0 + a1) / 2, eye) if ln > 0.004 else None
                         if fa is None:
                             continue
                         m[:, 0], m[:, 1], m[:, 2], m[:, 3] = fa[0], fa[1], fa[2], (a0 + a1) / 2
-                        u = min(1.0, (ln / thick) / (256 / 64.0))
+                        u = min(1.0, (ln / thick) / ((512 / 8.0) if part == "ray" else (256 / 64.0)))
                         self._put(slot, dev, m, ln, a * (0.7 if part == "ray" else 0.9), u)
                     elif part == "ring":              # a real ring round the front: it turns with the controller
                         ax = (bk - fr) / max(float(np.linalg.norm(bk - fr)), 1e-6)
