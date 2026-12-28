@@ -190,8 +190,8 @@ smooth_hz = 1.2
 ; bare hands: move the fingertip on along the index finger (cm, -3 to 8), if the dot sits short of your real
 ; fingertip; below 0 it moves back towards the hand, if the dot sits beyond your fingertip
 tip_reach_cm = 3
-; 1 = HandDeck draws your tracked hands (palm, fingers, joints) in the game: the game itself draws no hands in VR
-; (a Quest's hands, a PC stream with OBS); the Steam Frame's own recorder already shows its hands
+; 1 = HandDeck draws your bare hands in the game as an outline (the game itself draws no hands in VR: a Quest's
+; hands, a PC stream with OBS); the Steam Frame's own recorder already shows its hands
 show_hands = 0
 ; off (default: SteamVR draws your controllers while you use them); while you hold and move a controller:
 ; tip = a thin gold line and dot where it presses the panel; full = also a
