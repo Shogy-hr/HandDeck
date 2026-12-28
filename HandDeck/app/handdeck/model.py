@@ -255,6 +255,7 @@ PAGE_ORDER = ["PILOT", "FOOT", BP_TAB, "SHIP", "WORK", "SOCIAL", "INFO", "MY"]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
 HD_PAGES, HD_ORDER, HD_GROUPS = PAGES, PAGE_ORDER, GROUPS
+_BUILTIN_HD = None          # HandDeck's own pages, kept before a layout.json changes them (reset_layout)
 
 
 # --- STREAM DECK style: any Stream Deck model, from StarDeck's standard profile or the user's own --------
@@ -653,9 +654,21 @@ def _key_from_json(k):
     return b
 
 
+def reset_layout():
+    """HandDeck's own pages again (before a new layout.json from CUSTOMIZE HANDDECK is read)."""
+    import copy
+    if _BUILTIN_HD is not None:
+        for name, keys in _BUILTIN_HD.items():
+            HD_PAGES[name] = copy.deepcopy(keys)
+
+
 def load_layout(path, log):
     """Replaces the pages named in layout.json (made with the HandDeck editor). Returns how many pages."""
+    import copy
     import json
+    global _BUILTIN_HD
+    if _BUILTIN_HD is None:
+        _BUILTIN_HD = {k: copy.deepcopy(v) for k, v in HD_PAGES.items()}
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)

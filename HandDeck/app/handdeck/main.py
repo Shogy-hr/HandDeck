@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.16"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.17"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -97,6 +97,10 @@ right_m = 0.0
 down_m = 0.30
 tilt_deg = 45
 width_m = 0.34
+; SIDE PAGES: pages beside the panel (pull its left or right edge out with a pinch, or SET > SIDE PAGES), the page
+; each shows (tap its tabs to change it); only while the panel is in front of you, 3 pages in all
+side_left =
+side_right =
 ; how the panel picture reaches SteamVR: file (default) or raw
 upload = file
 ; 0.3 (see-through) to 1.0 (solid)
@@ -185,7 +189,8 @@ grace_ms = 250
 smooth_hz = 1.2
 ; bare hands: move the fingertip on along the index finger (cm), if the dot sits short of your real fingertip
 tip_reach_cm = 3
-; 1 = HandDeck draws your tracked hands (finger bones) for a PC stream (OBS); the Frame's own recorder doesn't need it
+; 1 = HandDeck draws your tracked hands (palm, fingers, joints) in the game: the game itself draws no hands in VR
+; (a Quest's hands, a PC stream with OBS); the Steam Frame's own recorder already shows its hands
 show_hands = 0
 ; off (default: SteamVR draws your controllers while you use them); while you hold and move a controller:
 ; tip = a thin gold line and dot where it presses the panel; full = also a
@@ -332,6 +337,8 @@ def load_cfg():
         "forward_m": float(g("panel", "forward_m")), "right_m": float(g("panel", "right_m")),
         "down_m": float(g("panel", "down_m")), "tilt_deg": float(g("panel", "tilt_deg")),
         "width_m": float(g("panel", "width_m")),
+        "side_left": [x.strip().upper() for x in g("panel", "side_left").split(",") if x.strip()][:2],
+        "side_right": [x.strip().upper() for x in g("panel", "side_right").split(",") if x.strip()][:2],
         "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "theme": g("panel", "theme").lower() if g("panel", "theme").lower() in settings.THEMES else "handdeck",
@@ -505,6 +512,7 @@ class Deck:
         self.ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0,
                    "set_page": 0, "values": {}, "locked": cfg["locked"], "moving": False, "views": {}}
         self.on_setting = None   # set by main(): on_setting(key, +1|-1)
+        self.on_side_change = None   # set by main(): a side page shows another page now (saved)
         self.last = {}           # group tab -> the page of it used last
         self.prev = {}           # folder page -> the page that opened it (its BACK key goes there)
         self.ctx = None
@@ -527,8 +535,31 @@ class Deck:
     def toast(self, text, secs=2.0):
         self.ui["toast"], self.ui["toast_until"] = text, time.time() + secs
 
+    def _on_side(self, key, fn):
+        """Runs fn() as if the side page `key` were the panel's page (its keys, its tab bar), then puts the panel's
+        own page back; a page the side page opens (a tab, a goto key) stays on that side page."""
+        e = panel.side_entry(key)
+        if e is None:
+            return "done"
+        keep = (self.ui["page"], panel.LAYOUT, dict(self.last))
+        self.ui["page"], panel.LAYOUT = e["page"], e["layout"]
+        try:
+            return fn()
+        finally:
+            newp = self.ui["page"]
+            changed = panel.side_pages_ok(newp) and newp != e["page"]
+            if changed:
+                e["page"] = newp
+                e["layout"].page = newp
+            self.ui["page"], panel.LAYOUT = keep[0], keep[1]
+            self.last.update(keep[2])
+            if changed and self.on_side_change:
+                self.on_side_change()
+
     def press(self, target, held):
         """A deliberate finger press on target. held: True once a hold button has been held long enough."""
+        if target and target[0] == "side":          # a key or a tab on a side page
+            return self._on_side(target[1], lambda: self.press(target[2], held))
         kind, val = target
         if kind == "offer":                        # CALIBRATE FINGER? after the game linked
             log("press: calibrate offer: %s" % val)
@@ -679,7 +710,7 @@ class Deck:
         for side, p in tips.items():
             u, v, z, inside = vr.to_panel(p)
             h = self.hands.setdefault(side, {"state": "far", "target": None, "t0": 0, "fired": False})
-            target = panel.LAYOUT.hit(u, v) if inside else None
+            target = panel.hit_any(u, v) if inside else None
             if nearest is None or abs(z) < nearest[0]:
                 nearest = (abs(z), p, inside, side)
             near = inside and -0.03 < z < (0.12 if h.get("near") else 0.08)
@@ -691,7 +722,7 @@ class Deck:
                 holding = h["target"] is not None and not h["fired"]
                 # a held button forgives a shaky finger: it may come off the panel up to 4 cm and slide off the edge
                 rel = max(self.cfg["release_m"], 0.04) if holding else self.cfg["release_m"]
-                on_it = holding and panel.LAYOUT.near(h["target"], u, v, 45)
+                on_it = holding and panel.near_any(h["target"], u, v, 45)
                 if z > rel or (not inside and not on_it):
                     h["state"] = "armed" if (inside and z > 0) else "far"
                     h["target"] = None
@@ -701,7 +732,7 @@ class Deck:
                     if not h["fired"]:
                         frac = (time.time() - h["t0"]) / self.hold_for(h["target"])
                         hold = (h["target"], frac)
-                        if frac >= 1 and panel.LAYOUT.near(h["target"], u, v, 45):
+                        if frac >= 1 and panel.near_any(h["target"], u, v, 45):
                             r = self.press(h["target"], True)
                             h["fired"] = True
                             play(self.click, self.cfg["click"])
@@ -743,6 +774,8 @@ class Deck:
 
     def hold_for(self, target):
         """Seconds to hold a key: the handle half a second (a laser shot grabs at once), others HOLD TIME."""
+        if target and target[0] == "side":
+            return self._on_side(target[1], lambda: self.hold_for(target[2]))
         if target and target[0] == "move":
             return 0.5                     # a fingertip on the handle: half a second, so a brush doesn't move it
         if target and target[0] == "btn" and self.ui["page"] == "SET":
@@ -762,6 +795,16 @@ class Deck:
             return "blueprints " + " ".join(str(x) for x in a) if a else "BLUEPRINTS"
         page = model.PAGES[self.ui["page"]]
         return page[i]["label"] if i < len(page) and page[i] else "empty slot"
+
+    def _disp_sig(self, page):
+        """What a side page's gauges and lights show (it is drawn again when that changes)."""
+        if not any(b and b["kind"] in model.DISPLAY + ("opmode", "quantum") for b in page):
+            return None
+        from handdeck import values
+        fr = self.tele.frame
+        return (repr(model.strip_data(fr)), repr(model.info_view(fr).get("qt")),
+                tuple((values.text(b["field"], values.raw(fr, b["field"])), values.level(b["field"], values.raw(fr, b["field"])))
+                      if b and b["kind"] in ("gauge", "annunciator") and b["field"] != "qt" else None for b in page))
 
     def reset_hands(self):
         for h in self.hands.values():
@@ -792,16 +835,184 @@ class Deck:
             blink = ("linked", int(time.time() - self.ui["linked_at"] > 2.5))
         cal = self.ui.get("calib")
         if cal:
-            blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"), cal.get("stage"), len(cal.get("dips") or []))
+            blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"), cal.get("stage"), len(cal.get("dips") or []),
+                     panel.calib_left(cal) if cal.get("stage") != "press" else 0)     # the CANCEL key counts down
         b = panel.BP
         bp = (b.state, b.progress, len(b.owned), len(b.session), b.log_contract) if b is not None else None
         left = panel.LAYOUT.bpnew_until - time.time()
         band = (int(left), panel.LAYOUT.bpnew_name) if left > 0 else None
-        return (self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
+        sides = None
+        if panel.SIDES_ON and panel.side_count():
+            sides = []
+            for where in ("left", "right"):
+                for e in panel.SIDES[where]:
+                    sp = model.PAGES.get(e["page"], [])
+                    sides.append((where, e["page"], e["layout"].view,
+                                  tuple(model.button_view(b, self.tele.frame, self.tele.allowed)[:2] if b else None for b in sp),
+                                  self._disp_sig(sp)))
+            sides = tuple(sides)
+        return (sides, self.ui.get("handles"), self.ui.get("handle_hot"),
+                self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
                 self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups),
                 self.ui.get("hdr_alert"))
+
+
+class Resizer:
+    """The panel's edges and corners like a window's, by hand: a fingertip near an edge shows gold handles; pinch
+    one (thumb and index finger together) and pull. A side edge pulled out puts another page beside the panel
+    (SIDE PAGES, 3 pages in all; push it back and the page goes), a corner makes the panel bigger or smaller (SET
+    SIZE). Only while the panel is in front of you (not on the arm)."""
+    NEAR_PX = 70          # a fingertip this close to an edge (panel pixels, about 3.5 cm) shows the handles
+    GRAB_PX = 60          # a pinch this close to a handle takes it (not over the keys)
+    PINCH_ON, PINCH_OFF = 0.025, 0.045
+    ALL = frozenset(("left", "right", "corner-lt", "corner-rt", "corner-lb", "corner-rb"))
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.on = None
+        self.pinch_since = {}
+        self.shown_since = None
+        self.on_sides = None        # main(): the side pages changed (saved, the SET value follows)
+        self.on_size = None         # main(): the size changed (saved, SET SIZE follows)
+        self.toast = None
+
+    @staticmethod
+    def handle_at(vr, u, v, z, px):
+        """The handle at (u, v) (panel pixels; side pages beyond 0..W) with the point z in front, or None."""
+        if not (-0.05 < z < 0.10) or vr.tex_w is None:
+            return None
+        x0, x1, y1 = -vr.main_x0, vr.tex_w - vr.main_x0, vr.tex_h
+        nx0, nx1 = abs(u - x0) < px, abs(u - x1) < px
+        ny0, ny1 = abs(v) < px, abs(v - y1) < px
+        if (nx0 or nx1) and (ny0 or ny1):
+            return "corner-%s%s" % ("l" if nx0 else "r", "t" if ny0 else "b")
+        if 0.15 * y1 < v < 0.85 * y1:
+            if nx1:
+                return "right"
+            if nx0:
+                return "left"
+        return None
+
+    def update(self, vr, deck, tips, now, allowed):
+        """One frame. Returns True while a handle is held (no key presses meanwhile)."""
+        if not allowed:
+            if self.on:
+                self.end(vr, deck, "panel gone")
+            deck.ui["handles"] = deck.ui["handle_hot"] = None
+            self.shown_since = None
+            return False
+        if self.on:
+            return self._drag(vr, deck, now)
+        near = None
+        for side, p in tips.items():
+            u, v, z, _inside = vr.to_panel(p)
+            near = near or self.handle_at(vr, u, v, z, self.NEAR_PX)
+        grab = None
+        for side, pv in list(vr.pinch.items()):
+            if pv[0] >= self.PINCH_ON:
+                self.pinch_since.pop(side, None)
+                continue
+            u, v, z, _inside = vr.to_panel(pv[1])
+            h = self.handle_at(vr, u, v, z, self.GRAB_PX)
+            if h is None:
+                self.pinch_since.pop(side, None)
+                continue
+            near = h
+            was = self.pinch_since.get(side)
+            if was is None or was[0] != h:
+                self.pinch_since[side] = (h, now)
+            elif now - was[1] >= 0.15 and self.shown_since and now - self.shown_since >= 0.2:
+                grab = (side, h, pv[1], u)
+        if near:
+            self.shown_since = self.shown_since or now
+        else:
+            self.shown_since = None
+        deck.ui["handles"] = self.ALL if near else None
+        deck.ui["handle_hot"] = near
+        if grab:
+            self.start(vr, deck, *grab, now=now)
+            return True
+        return False
+
+    def start(self, vr, deck, side, handle, p, u, now):
+        s = vr.px_m()
+        x0, x1, y0, y1 = vr.side_bounds_m()
+        if handle.startswith("corner"):
+            ox = x1 if handle[7] == "l" else x0          # the opposite corner stays where it is
+            oy = y0 if handle[8] == "t" else y1
+            m = vr.panel_m
+            opp = m[:, 3] + m[:, 0] * ox + m[:, 1] * oy
+            loc = m[:, :3].T @ (p - opp)
+            self.on = {"side": side, "handle": handle, "opp": opp, "d0": max(float(np.hypot(loc[0], loc[1])), 0.05),
+                       "w0": self.cfg["width_m"], "lost": None, "t0": now}
+        else:
+            self.on = {"side": side, "handle": handle, "u0": u, "n0": len(panel.SIDES[handle]), "lost": None,
+                       "t0": now, "step": (panel.W + panel.SIDE_GAP) * 1.0}
+        deck.ui["handle_hot"] = handle
+        deck.reset_hands()
+        log("handle taken: %s (%s hand, pinch)%s" % (handle, side, "" if handle.startswith("corner") else
+                                                    ", %d side page(s) there" % self.on["n0"]))
+        _ = s
+
+    def _drag(self, vr, deck, now):
+        m = self.on
+        deck.ui["handles"], deck.ui["handle_hot"] = self.ALL, m["handle"]
+        deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
+        pv = vr.pinch.get(m["side"])
+        if pv is None:
+            m["lost"] = m["lost"] or now
+            if now - m["lost"] > 0.5:
+                self.end(vr, deck, "hand lost")
+                return False
+            return True
+        m["lost"] = None
+        if pv[0] > self.PINCH_OFF:
+            self.end(vr, deck, "let go")
+            return False
+        if m["handle"].startswith("corner"):
+            pm = vr.panel_m
+            loc = pm[:, :3].T @ (pv[1] - m["opp"])
+            k = max(float(np.hypot(loc[0], loc[1])), 0.02) / m["d0"]
+            lo, hi, st = settings.BY_KEY["width_m"][5]
+            w = round(min(hi, max(lo, m["w0"] * k)), 3)
+            if abs(w - self.cfg["width_m"]) >= 0.002:
+                keep = pm[:, :3].T @ (m["opp"] - pm[:, 3])
+                vr.resize_live(w, keep)
+                if self.toast:
+                    self.toast("SIZE %d cm" % round(w * 100), 1.0)
+            return True
+        u = vr.to_panel(pv[1])[0]
+        d = (u - m["u0"]) if m["handle"] == "right" else (m["u0"] - u)
+        other = len(panel.SIDES["left" if m["handle"] == "right" else "right"])
+        want = max(0, min(panel.MAX_SIDES - other, m["n0"] + int(math.floor(d / m["step"] + 0.6))))
+        have = len(panel.SIDES[m["handle"]])
+        if want != have:
+            while len(panel.SIDES[m["handle"]]) < want:
+                panel.side_add(m["handle"], deck.ui["page"])
+            while len(panel.SIDES[m["handle"]]) > want:
+                panel.side_remove(m["handle"])
+            # the pages beside it changed: the panel itself stays put, so the pinch point keeps its place
+            n = 1 + panel.side_count()
+            log("side pages: %d page%s in all (%s edge pulled)" % (n, "s" if n > 1 else "", m["handle"]))
+            if self.toast:
+                self.toast("%d PAGES" % n if n > 1 else "ONE PAGE", 1.2)
+            if self.on_sides:
+                self.on_sides()
+        return True
+
+    def end(self, vr, deck, why):
+        m = self.on
+        self.on = None
+        self.pinch_since = {}
+        deck.ui["handle_hot"] = None
+        if m and m["handle"].startswith("corner"):
+            log("panel size: %d cm (%s)" % (round(self.cfg["width_m"] * 100), why))
+            if self.on_size:
+                self.on_size()
+        else:
+            log("handle let go (%s)" % why)
 
 
 PIN_S = 2.0          # hold the moving panel still this long and it is pinned where it is
@@ -850,7 +1061,7 @@ class Mover:
             # closed for at least 0.12 s (a flicker of the tracking is not a fist), and not more than 0.6 s ago
             if fs and fs[0] and 0.12 < now - self._closed_at.get(side, 0) < 0.6:
                 u, v, z, inside = vr.to_panel(fs[1])
-                if -0.12 < z < 0.12 and -80 < u < vr.tex_w + 80 and -80 < v < vr.tex_h + 80:
+                if -0.12 < z < 0.12 and -80 - vr.main_x0 < u < vr.tex_w - vr.main_x0 + 80 and -80 < v < vr.tex_h + 80:
                     self._closed_at[side] = 0
                     self.start(side, "fist", fs[1], vr)
                     return True
@@ -858,7 +1069,7 @@ class Mover:
                     self._why_t = now           # for the log: a fist near the panel that did not grab, and why
                     log("%s fist near the panel, not grabbed: %.0f cm %s it, %s" % (
                         side, abs(z) * 100, "in front of" if z > 0 else "behind",
-                        "over the panel" if -80 < u < vr.tex_w + 80 and -80 < v < vr.tex_h + 80 else "beside it"))
+                        "over the panel" if -80 - vr.main_x0 < u < vr.tex_w - vr.main_x0 + 80 and -80 < v < vr.tex_h + 80 else "beside it"))
         # (no pinch grab any more: pressing a key near the top bar with thumb and finger close grabbed the panel
         # by mistake; the fist does it, and a fingertip held on the handle)
         return False
@@ -1037,6 +1248,16 @@ def end_our_python(pydir):
         log("could not end HandDeck processes (%r)" % e)
 
 
+def quest_at_panel(vr, tips, visible, was):
+    """True while a Quest hand or controller (QUEST HANDS on AUTO) is at touch distance of the visible panel: in at
+    15 cm in front of it, out again only past 25 cm (so it doesn't flip at the edge)."""
+    sides = vr.quest_sides()
+    if not (visible and sides):
+        return False
+    return any(tips.get(s) is not None and vr.near_panel(tips[s], front=0.25 if was else 0.15, margin=0.15 if was else 0.08)
+               for s in sides)
+
+
 def stop_requested(started):
     """STOP HANDDECK (tray icon of another copy, Start menu, uninstaller) asked every HandDeck to close."""
     try:
@@ -1176,6 +1397,19 @@ def main():
 
     load_deck()
     apply_layout()
+    panel.set_sides(cfg["side_left"], cfg["side_right"], deck.ui["page"])
+    deck.ui["values"]["side_pages"] = panel.side_count()
+    if panel.side_count():
+        log("side pages: %s | panel | %s" % (", ".join(reversed(panel.side_names()[0])) or "-", ", ".join(panel.side_names()[1]) or "-"))
+
+    def save_sides():
+        """The side pages (how many, which page each shows) into config.ini; SET > SIDE PAGES follows."""
+        left, right = panel.side_names()
+        cfg["side_left"], cfg["side_right"] = left, right
+        deck.ui["values"]["side_pages"] = len(left) + len(right)
+        settings.save(cfg["cfg_path"], "panel", "side_left", ",".join(left))
+        settings.save(cfg["cfg_path"], "panel", "side_right", ",".join(right))
+    deck.on_side_change = save_sides
     imported = {}
 
     def import_profile(path):
@@ -1219,6 +1453,47 @@ def main():
             tray.notify("Imported '%s': %d pages, %d keys that work%s. HandDeck shows it now (SET > STREAM DECK: "
                         "DECK.JSON)." % (name, pages, works, ", %d greyed out (other plugins)" % foreign if foreign else ""))
 
+    def current_profile():
+        """What HandDeck uses now, for CUSTOMIZE HANDDECK to open: the Stream Deck deck or your HandDeck pages."""
+        if cfg["layout"] == "streamdeck" and model.DECK:
+            d = json.loads(json.dumps(model.DECK))
+            return {"kind": "deck", "name": d.get("name") or "Stream Deck", "data": d, "source": cfg["sd_source"],
+                    "theme": cfg["theme"]}
+        lay = {}
+        try:
+            with open(os.path.join(HOME, "layout.json"), encoding="utf-8") as f:
+                lay = json.load(f)
+        except (OSError, ValueError):
+            pass
+        return {"kind": "layout", "name": (lay or {}).get("name") or "HandDeck", "data": lay or {"pages": {}},
+                "source": "layout.json" if lay else "HandDeck's own pages", "theme": cfg["theme"]}
+
+    from handdeck import customize, icons as _icons
+    _icons.MY_DIR = os.path.join(HOME, "icons")
+    cz = customize.Customize(HOME, log, VERSION, current_profile)
+
+    def apply_customize():
+        """CUSTOMIZE HANDDECK saved something for HandDeck to use: switch the panel to it now (main thread)."""
+        got = cz.take_apply()
+        if not got:
+            return
+        kind, name = got
+        if kind == "deck":
+            vals = (("layout", "streamdeck"), ("sd_source", "file"))
+        else:
+            model.reset_layout()
+            model.load_layout(os.path.join(HOME, "layout.json"), log)
+            vals = (("layout", "handdeck"),)
+        for key, val in vals:
+            cfg[key] = deck.ui["values"][key] = val
+            _k, sec, ini_key, _label, _kind, _spec = settings.BY_KEY[key]
+            settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
+        if kind == "deck":
+            load_deck()
+        apply_layout()
+        deck.ui["views"] = {}
+        deck.toast("CUSTOMIZED: %s" % str(name).upper()[:24], 3)
+
     if args.preview:
         time.sleep(2.0)
         deck.follow_context()
@@ -1254,6 +1529,7 @@ def main():
         os._exit(0)
     tray.restart, tray.stop, tray.leave_for_update = _restart_now, _stop_now, _update_now
     tray.import_profile = import_profile
+    tray.customize = cz.open_window
     tray.start()
     tray.set_status("waiting for SteamVR")
     vr = None
@@ -1376,6 +1652,17 @@ def main():
             return                                 # shows only (ARM PANEL)
         if key == "reset_pos":
             reset_position()
+            return
+        if key == "side_pages":
+            want = settings.step(key, panel.side_count(), direction)
+            while panel.side_count() < want and panel.side_add("right", deck.ui["page"]):
+                pass
+            while panel.side_count() > want:
+                panel.side_remove("right" if panel.SIDES["right"] else "left")
+            save_sides()
+            log("side pages: %d (SET)" % panel.side_count())
+            if not panel.SIDES_ON:
+                deck.toast("SIDE PAGES SHOW WITH THE PANEL IN FRONT OF YOU", 3)
             return
         if key == "calibrate":
             side = cfg["primary_hand"] if cfg["primary_hand"] in ("left", "right") else "right"
@@ -1595,6 +1882,16 @@ def main():
             return
         if state.get("calib_offered") or not state.get("panel_shown") or vr.dash_mode or mover.on is not None:
             return
+        now = time.time()
+        if not vr.bare_hands_tracked(now):      # controllers point with the laser: no calibration to offer
+            state["bare_since"] = None
+            if not state.get("calib_wait_logged"):
+                state["calib_wait_logged"] = True
+                log("calibrate at start: waiting for a bare hand (controllers don't need it)")
+            return
+        state["bare_since"] = state.get("bare_since") or now
+        if now - state["bare_since"] < 2.0:
+            return
         state["calib_offered"] = True
         mode = cfg.get("calib_start", "ask")
         if mode == "always":
@@ -1604,6 +1901,14 @@ def main():
             log("calibrate at start: offered")
             panel.LAYOUT.offer_until = time.time() + 12
     mover.toast = deck.toast
+    resizer = Resizer(cfg)
+    resizer.toast = deck.toast
+    resizer.on_sides = save_sides
+
+    def _size_saved():
+        deck.ui["values"]["width_m"] = cfg["width_m"]
+        settings.save(cfg["cfg_path"], "panel", "width_m", settings.ini_text("width_m", cfg["width_m"]))
+    resizer.on_size = _size_saved
     # a private add-on of your own, if the HandDeck folder has local/addon.py (not part of HandDeck, never shipped)
     addon = None
     try:
@@ -1650,12 +1955,19 @@ def main():
             if kind == "down":
                 log("laser click at (%d, %d)%s" % (x, y, "; window pinned or in dashboard: %s" % (
                     "dashboard open" if vr.dashboard_open() else "dashboard closed") if vr.dash_mode else ""))
-            hit = panel.LAYOUT.hit_laser(x, y) if kind != "leave" else None   # the whole header is the handle
+            if not vr.dash_mode:
+                x -= vr.main_x0               # side pages: SteamVR counts from the left of the whole picture
+            hit = panel.hit_any(x, y, laser=True) if kind != "leave" else None   # the whole header is the handle
             if kind != "leave":
                 # the laser is on the panel; a "leave" doesn't count: turning SteamVR's laser off sends one
                 state["laser_seen"] = time.time()
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
+            elif deck.ui.get("calib"):
+                if kind == "down":
+                    calib_tap(x, y, "laser")       # only CANCEL works; no key under the calibration reacts
+                state["laser_hold"] = state["laser_down"] = None
+                continue
             elif mover.on:
                 # while the panel hangs on the beam, the next laser click anywhere on it pins it (the same click that
                 # grabbed it, so no need to pull the trigger all the way); the mover also reads the trigger itself
@@ -1695,10 +2007,7 @@ def main():
                             deck.toast("NO CONTROLLER FOUND")
                         else:
                             x, y = src[2] or ((panel.LAYOUT.handle[0] + panel.LAYOUT.handle[2]) / 2, (panel.LAYOUT.handle[1] + panel.LAYOUT.handle[3]) / 2)
-                            pw = vr.width_m()
-                            ph = pw * vr.tex_h / vr.tex_w
-                            pm = vr.panel_m
-                            pt = pm[:, 3] + pm[:, 0] * ((x / vr.tex_w - 0.5) * pw) + pm[:, 1] * ((0.5 - y / vr.tex_h) * ph)
+                            pt = vr.panel_point(x, y)
                             mover.start(None, "ray", pt, vr, dev)
                             deck.ui["moving"] = True
 
@@ -1727,6 +2036,15 @@ def main():
             if psig != state.get("rec_psig") and vr.upload_rec(panel.rec_page(obs.recording, obs.since, obs.status, state.get("rec_hover"))):
                 state["rec_psig"] = psig
 
+    def quest_near(tips, visible):
+        was = state.get("quest_near", False)
+        near = quest_at_panel(vr, tips, visible, was)
+        if near != was:
+            state["quest_near"] = near
+            log("Quest hand at the panel: %s" % ("SteamVR laser off, the finger data comes in" if near else
+                                                 "away again"))
+        return near
+
     def two_finger(tips, visible):
         """Two fingers out and together: a laser from them; the thumb pressed down clicks (a finger gun).
         Returns the side whose hand is pointing, or None. SteamVR's own laser stays off the panel with bare hands."""
@@ -1743,6 +2061,11 @@ def main():
         # either: turning it off makes SteamVR send "leave", and a laser that followed the hover blinked on and off
         if vr.controllers_active(now, rest_s=2.0) or now - state.get("laser_seen", -1e9) < LASER_SEEN_S:
             state["laser_want"] = now
+        # a Quest (Virtual Desktop): hand and controller are one device, and while SteamVR's laser is on the panel
+        # SteamVR keeps the finger data back. A Quest hand or controller at touch distance turns it off, so the
+        # fingers are seen again: a hand taken for a controller is a hand again at once
+        if quest_near(tips, visible):
+            state["laser_want"] = -1e9
         vr.set_laser_input(now - state.get("laser_want", -1e9) < LASER_OFF_S)
         if not cfg["two_finger_laser"]:
             return None
@@ -1771,7 +2094,15 @@ def main():
         if mover.on:                          # the panel hangs on this beam: its shots only pin it (the mover)
             state["gun_down"] = bool(g["trigger"])
             return side
-        key = panel.LAYOUT.hit_laser(hit[0], hit[1]) if hit else None
+        if deck.ui.get("calib"):              # calibrating: the finger gun only reaches CANCEL
+            if g["trigger"] and not state.get("gun_down"):
+                state["gun_down"] = True
+                if hit:
+                    calib_tap(hit[0], hit[1], "finger gun")
+            elif not g["trigger"]:
+                state["gun_down"] = False
+            return side
+        key = panel.hit_any(hit[0], hit[1], laser=True) if hit else None
         if hit:
             state["gun_hit"] = (key, hit[2])
         if g["trigger"] and not state.get("gun_down"):
@@ -1817,12 +2148,54 @@ def main():
             if sig != state["dash_sig"] and vr.upload_dash(panel.render_dash(deck.ui["values"], state["user_shown"], tele.status, state["dash_hover"])):
                 state["dash_sig"] = sig
 
+    def calib_stop(why, toast="CALIBRATION CANCELLED"):
+        deck.ui.pop("calib", None)
+        deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
+        state["laser_hold"] = state["laser_down"] = None
+        deck.toast(toast, 2)
+        log("finger calibration: %s" % why)
+
+    def calib_tap(u, v, how):
+        """A laser or finger-gun click while calibrating: only CANCEL (or SKIP in the press test) does something,
+        the keys under the calibration screen don't react. Returns True (the click is used up either way)."""
+        c = deck.ui.get("calib")
+        if not c:
+            return False
+        what = panel.calib_hit(c, u, v)
+        if what == "skip":
+            calib_stop("press test skipped (%s)" % how, "PRESS TEST SKIPPED")
+        elif what == "cancel":
+            calib_stop("cancelled (%s)" % how)
+        return True
+
+    def calib_cancel_touch(c, tips):
+        """CANCEL pressed with a finger (either hand) or a controller's front: in and out of the key, like SKIP."""
+        if vr.panel_m is None:
+            return False
+        cb = panel.calib_cancel_box()
+        for side, tip in tips.items():
+            if tip is None:
+                continue
+            u, v, z, _inside = vr.to_panel(tip)
+            inb = cb[0] - 15 <= u <= cb[2] + 15 and cb[1] - 15 <= v <= cb[3] + 15
+            dips = c.setdefault("cancel_dip", {})
+            if inb and z < 0.020:
+                dips[side] = True
+            elif dips.get(side) and z > 0.035:
+                dips.pop(side, None)
+                if inb:
+                    calib_stop("cancelled (%s finger)" % side)
+                    return True
+            elif not inb:
+                dips.pop(side, None)
+        return False
+
     def calibrate(tips):
         """Finger calibration: hold the fingertip still on each of three dots; no key presses meanwhile."""
         c = deck.ui["calib"]
         now = time.time()
         deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
-        if now - c["t0"] > 90:
+        if c.get("stage") != "press" and now - c["t0"] > panel.CALIB_TIMEOUT_S:
             deck.ui.pop("calib", None)
             deck.toast("CALIBRATION STOPPED")
             log("finger calibration: stopped (took too long)")
@@ -1832,6 +2205,8 @@ def main():
         vr.show_dot(tip)
         if c.get("stage") == "press":
             press_test(c, tip, now)
+            return
+        if calib_cancel_touch(c, tips):
             return
         u, v = panel.calib_points()[c["step"]]
         target = vr.panel_point(u, v) if vr.panel_m is not None else None
@@ -1937,7 +2312,7 @@ def main():
         now = time.time()
         if sig != state["last_sig"] and now - state["last_draw"] > 0.066:     # at most 15 pictures a second
             state["last_draw"] = now
-            if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status)):
+            if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status), (panel.main_x0(), panel.W)):
                 state["last_sig"] = sig          # on a refusal, draw again next time
 
     # the tray icon's menu now goes through the running loop (closes the panel cleanly)
@@ -2000,10 +2375,11 @@ def main():
             if not state["placed"]:
                 time.sleep(0.2)
                 return True
-            vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
+            vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status), (panel.main_x0(), panel.W))
         # one window at a time: the panel steps aside while the SteamVR dashboard is open
         visible = state["user_shown"] and game_up() and (vr.dash_mode or not vr.dashboard_open())
         deck.ui["attached"] = cfg["anchor"] != "world" and not state.get("detached")
+        panel.SIDES_ON = not vr.dash_mode and not deck.ui["attached"]
         base_vis = visible
         belt = False
         if visible and not vr.dash_mode and deck.ui["attached"] and not mover.on:
@@ -2039,6 +2415,12 @@ def main():
             visible = False          # window closed: nothing to press with a finger
         deck.follow_context()
         apply_import()            # a profile imported from the tray icon
+        apply_customize()         # saved in CUSTOMIZE HANDDECK (the editor window on the PC)
+        while vr.quest_events:    # a Quest switched between hands and controller: say so on the panel
+            ev = vr.quest_events.pop(0)
+            if ev != state.get("quest_toast") or now - state.get("quest_toast_t", 0) > 3:
+                deck.toast(ev, 1.5)
+                state["quest_toast"], state["quest_toast_t"] = ev, now
         # sync: follow the Stream Deck profile live (a change in the Stream Deck app shows here within 2 s)
         if cfg["sd_source"] == "sync" and now - sd["checked"] > 2:
             sd["checked"] = now
@@ -2113,6 +2495,7 @@ def main():
             return True
         if not vr.dash_mode and (mover.on or mover.try_pinch(vr)):
             deck.reset_hands()
+            deck.ui["handles"] = deck.ui["handle_hot"] = None
             deck.ui["moving"] = mover.update(vr, tips)
             mm = mover.msg if deck.ui["moving"] else None
             off = vr.panel_offsets() if deck.ui["moving"] else None
@@ -2130,6 +2513,10 @@ def main():
         elif deck.ui.get("calib"):
             vr.wrist_busy = time.time()          # the arm panel stays while you calibrate on it
             calibrate(tips)
+            nearest = None
+        elif resizer.update(vr, deck, tips, time.time(), panel.SIDES_ON and not belt and gun is None):
+            vr.wrist_busy = time.time()          # pinching a handle: side pages or size, no key presses
+            deck.reset_hands()
             nearest = None
         else:
             if gun:

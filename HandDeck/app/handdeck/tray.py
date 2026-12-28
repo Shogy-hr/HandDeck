@@ -1,7 +1,8 @@
 """The HandDeck icon next to the clock (Windows notification area).
 
 It shows that HandDeck is running and what it is doing (hover over it), and its right-click menu has
-Restart, Stop, Open HandDeck folder, Import Stream Deck profile ..., Check for updates (or Install x.y.z) and
+Restart, Stop, Open HandDeck folder, Customize HandDeck ... (the key editor in a window), Import Stream Deck
+profile ..., Check for updates (or Install x.y.z) and
 Support HandDeck - Buy Me a Coffee.
 HandDeck works the same without it: if the icon can't be made, it is simply not there.
 """
@@ -22,6 +23,7 @@ class Tray:
         self.stop = lambda: os._exit(0)
         self.leave_for_update = lambda: os._exit(0)
         self.import_profile = lambda path: None     # main() sets it: the chosen file becomes HandDeck's pages
+        self.customize = lambda: None               # main() sets it: opens the editor window (CUSTOMIZE HANDDECK)
 
     # --- icon ------------------------------------------------------------------------------------
     def start(self):
@@ -45,6 +47,7 @@ class Tray:
             I("Restart HandDeck", self._do(lambda: self.restart())),
             I("Stop HandDeck", self._do(lambda: self.stop())),
             I("Open HandDeck folder", self._do(lambda: os.startfile(self.home))),
+            I("Customize HandDeck ...", self._do(lambda: self.customize())),
             I("Import Stream Deck profile ...", self._do(self._import)),
             M.SEPARATOR,
             I(lambda item: self._update_text(), self._do(self._update_action)),

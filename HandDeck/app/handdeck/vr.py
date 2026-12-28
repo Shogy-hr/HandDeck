@@ -16,6 +16,7 @@ import openvr
 INDEX_TIP = 10          # HandSkeletonBone: eBone_IndexFinger4
 INDEX_MID = 8           # eBone_IndexFinger2 (the middle joint): with the tip it gives the finger's direction
 THUMB_TIP = 5           # eBone_Thumb3
+FINGER_TIPS4 = (10, 15, 20, 25)   # index, middle, ring and little fingertips (eBone_*Finger4)
 APP_KEY = "shogy.handdeck"
 BONES = 31
 
@@ -183,6 +184,7 @@ class VR:
         self._hand_src, self._last = {}, {}
         self._live, self._filt, self._pending = {}, {}, {}
         self._hands_static, self._quest_ctl, self._qm = {}, {}, {}
+        self.quest_events = []           # "QUEST: HANDS" / "QUEST: CONTROLLER" for the panel to show
         self.learnt, self._learn_saved = {}, 0.0
         try:
             with open(cfg["offsets_path"]) as f:
@@ -190,6 +192,7 @@ class VR:
         except (OSError, ValueError):
             pass
         self.tex_w = self.tex_h = None
+        self.main_x0, self.main_w = 0, None     # SIDE PAGES: where the panel itself sits in the panel picture
         self._buf = None
         self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
         self.raw_tip, self._moved = {}, {}
@@ -434,7 +437,7 @@ class VR:
         m = np.zeros((3, 4))
         m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, facing, pos
         self.panel_m = m
-        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(m)))
         return True
 
     def hand_points(self, side, now=None):
@@ -549,7 +552,7 @@ class VR:
             else:
                 w["away"] = 0.0
         self.panel_m = m
-        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(m)))
         return True
 
     @staticmethod
@@ -639,7 +642,7 @@ class VR:
         m = np.zeros((3, 4))
         m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, z, pos
         self.panel_m = m
-        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(m)))
         if self.shown:
             self.ov.showOverlay(self.panel)
 
@@ -648,7 +651,7 @@ class VR:
         if self.dash_mode or m is None:
             return
         self.panel_m = m.copy()
-        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self.panel_m))
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(self.panel_m)))
 
     def place_panel(self):
         """Puts the panel in front of and below the head, facing the player."""
@@ -728,7 +731,7 @@ class VR:
         front, back = self.panel, self.back
         try:
             if self.panel_m is not None:
-                self.ov.setOverlayTransformAbsolute(back, openvr.TrackingUniverseStanding, np_to_m34(self.panel_m))
+                self.ov.setOverlayTransformAbsolute(back, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(self.panel_m)))
             if self.shown:
                 self.ov.showOverlay(back)          # the new one first, so there is never a moment without a panel
             self.ov.hideOverlay(front)
@@ -909,17 +912,23 @@ class VR:
             return False
 
     # --- textures -------------------------------------------------------------------------------
-    def upload_panel(self, img):
+    def upload_panel(self, img, main=None):
         """Gives SteamVR the panel picture. Default: through a PNG file (SteamVR loads it itself). Raw pixel
-        uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame."""
+        uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame.
+        main = (x, width) of the panel itself in the picture when side pages stand beside it."""
         w, h = img.size
-        if (w, h) != getattr(self, "_ov_size", None):
-            # first picture, or another shape (a Stream Deck XL is wider): the overlay's width in metres and its
-            # laser scale must follow, or the finger would be checked against a panel of another size
+        mx, mw = main or (0, w)
+        if (w, h) != getattr(self, "_ov_size", None) or (mx, mw) != (self.main_x0, self.main_w):
+            # first picture, or another shape (a Stream Deck XL is wider, side pages): the overlay's width in
+            # metres and its laser scale must follow, or the finger would be checked against a panel of another
+            # size; the panel itself stays where it is (the overlay shifts by the side pages)
             self.tex_w, self.tex_h = w, h
+            self.main_x0, self.main_w = mx, mw
             self._resized(w, h)
+            if (w, h) != getattr(self, "_ov_size", None):
+                self.log("panel picture %dx%d, %.1f cm wide" % (w, h, 100 * self.width_m()))
             self._ov_size = (w, h)
-            self.log("panel picture %dx%d, %.1f cm wide" % (w, h, 100 * self.width_m()))
+            self._apply_ov()
         self.tex_w, self.tex_h = w, h
         try:
             if self.cfg.get("upload", "file") == "raw":
@@ -1028,6 +1037,7 @@ class VR:
         controller) drives it (QUEST HANDS in SET: auto, hands or controllers)."""
         if now - getattr(self, "_hands_t", -1e9) >= 2.0:
             self._scan_hand_devices(now)
+        self._quest_tick(now)
         found = dict(self._hands_static)
         for side, idx in self._quest_ctl.items():
             if side not in found and self.quest_hand(side, now):
@@ -1037,54 +1047,167 @@ class VR:
         self._hands = found
         return found
 
+    def quest_sides(self):
+        """{side: device} of a Quest's hands/controllers that AUTO sorts out (none with QUEST HANDS on HANDS or
+        CONTROLLERS)."""
+        if self.cfg.get("quest_hands", "auto") != "auto":
+            return {}
+        return dict(self._quest_ctl)
+
     def quest_hand(self, side, now=None):
-        """True while that Quest hand counts as a bare hand."""
+        """True while that Quest hand counts as a bare hand. In AUTO it counts as a hand until HandDeck is sure a
+        controller is in it: no SteamVR laser then, so the finger data keeps coming and tells which it is. A device
+        not sorted out yet that lies still (a controller put down) counts as neither."""
         mode = self.cfg.get("quest_hands", "auto")
         if mode == "hands":
             return True
         if mode == "controllers":
             return False
         q = self._qm.get(side)
-        return bool(q and q["mode"] == "hand" and (now or time.time()) - q["t"] < 1.0)
+        if q is not None and q["mode"] == "hand":
+            return True
+        if q is not None and q["mode"] == "ctl":
+            return False
+        idx = self._quest_ctl.get(side)
+        return idx is not None and not self._resting(idx, now or time.time(), 2.0)
 
     QUEST_FLAT = 0.012       # finger curl: "lying at 0" (the controllers' fingers when no button is touched)
-    QUEST_TO_CTL_S = 0.8     # this long flat (and the same on three fingers): you hold the controller
+    QUEST_THUMB_CTL = 0.15   # the thumb on a controller (seen 0.01-0.10; a real open hand's thumb sits higher)
+    QUEST_TI_CTL = 0.11      # thumb tip to index tip on a controller (seen 12-14 cm)
+    QUEST_FROZEN_M = 0.0002  # on a controller the fingers are drawn, not tracked: they don't move at all (0.2 mm)
+    QUEST_ALIVE_M = 0.001    # real fingers always tremble a little: 1 mm in the window = a real hand
+    QUEST_TO_CTL_S = 0.8     # this long all of the above (and the controller itself moving): you hold the controller
     QUEST_SPREAD = 0.03      # middle, ring and little finger this far apart: a real hand
     QUEST_TO_HAND_S = 0.4    # ... seen this long: the controller is down, the hand drives it
+    QUEST_LOST_S = 0.5       # tracking lost this long: sorted out again (a controller put down comes back as a hand)
+    QUEST_NODATA_S = 2.0     # tracked, moving, SteamVR's laser off, and finger data in under half the frames this
+                             # long: a controller without finger data (Virtual Desktop without Emulate Index)
 
-    def _quest_seen(self, side, c, now):
-        """Hand or controller, from a Quest's finger curls c (thumb, index, middle, ring, little; 0 = straight).
-        Driven by the controller's buttons, the middle, ring and little finger always bend together (one grip
-        value) and at rest all four fingers lie at 0; a real hand's fingers differ. Starts as a controller."""
-        q = self._qm.setdefault(side, {"mode": "ctl", "t": now, "flat": None, "live": None, "n": 0, "last": -1e9})
+    def _q(self, side, now):
+        q = self._qm.get(side)
+        if q is None:
+            q = self._qm[side] = {"mode": "unknown", "t": -1e9, "win": None, "alive": None, "live": None, "n": 0,
+                                  "last": -1e9, "lost": None, "nd": None, "tips": None, "pos": None}
+        return q
+
+    def _quest_tick(self, now):
+        """Every frame, for a Quest's hands (AUTO only): a controller whose tracking is lost for a moment is sorted
+        out again; a device that is tracked and moving but sends hardly any finger data while SteamVR's laser is
+        off is a controller (no finger data without Emulate Index controllers in Virtual Desktop)."""
+        if self.cfg.get("quest_hands", "auto") != "auto":
+            return
+        for side, idx in self._quest_ctl.items():
+            q = self._q(side, now)
+            if not self.pose_ok(idx):
+                q["lost"] = q["lost"] or now
+                q["nd"] = None
+                if q["mode"] == "ctl" and now - q["lost"] >= self.QUEST_LOST_S:
+                    self._quest_switch(side, q, "unknown", "tracking lost for a moment: sorted out again, as a hand "
+                                                           "until it is clear")
+                continue
+            q["lost"] = None
+            if q["mode"] != "unknown" or getattr(self, "_laser_input", False) or self._resting(idx, now, 2.0):
+                q["nd"] = None
+                continue
+            nd = q["nd"]
+            if nd is None:
+                nd = q["nd"] = {"t0": now, "f": 0, "d": 0}
+            nd["f"] += 1
+            nd["d"] += now - q["t"] < 0.05
+            if now - nd["t0"] >= self.QUEST_NODATA_S:
+                if nd["f"] >= 20 and nd["d"] < nd["f"] / 2:
+                    self._quest_switch(side, q, "ctl", "finger data in only %d%% of frames: works as a controller"
+                                       % round(100.0 * nd["d"] / nd["f"]))
+                q["nd"] = None
+
+    def _quest_seen(self, side, c, now, ti=None, tips4=None, pos=None, ok=True):
+        """Hand or controller, from a Quest's finger data: curls c (thumb, index, middle, ring, little; 0 =
+        straight), ti = thumb tip to index tip (m), tips4 = the four fingertips in the hand's own frame, pos = where
+        the device is, ok = its pose is tracked.
+
+        A controller's fingers are drawn by Virtual Desktop from its buttons: the middle, ring and little finger
+        always bend together (one grip value), at rest all four lie at 0, and they don't move at all while the
+        buttons don't change. A real hand's fingers differ and always tremble a little, also an open flat hand."""
+        q = self._q(side, now)
         q["t"] = now
         mrp = c[2:5]
         spread = max(mrp) - min(mrp)
-        flat = max(c[1:5]) <= self.QUEST_FLAT and spread <= 0.002 and c[0] <= 0.2
+        flat = max(c[1:5]) <= self.QUEST_FLAT and spread <= 0.002
+        moved = 0.0
+        if pos is not None:
+            if q["pos"] is not None:
+                moved = float(np.linalg.norm(pos - q["pos"]))
+            q["pos"] = pos
+        tips4 = None if tips4 is None else np.asarray(tips4, dtype=float)
+        if q["mode"] != "ctl":
+            q["alive"] = None
+            ctl_like = (flat and c[0] <= self.QUEST_THUMB_CTL and ok and tips4 is not None
+                        and (ti is None or ti >= self.QUEST_TI_CTL))
+            w = q["win"]
+            if ctl_like:
+                if w is None:
+                    w = q["win"] = {"t0": now, "n": 0, "ref": tips4, "dev": 0.0, "path": 0.0,
+                                    "th": [c[0], c[0]], "ti": [ti, ti] if ti is not None else None}
+                w["n"] += 1
+                w["dev"] = max(w["dev"], float(np.max(np.abs(tips4 - w["ref"]))))
+                w["path"] += moved
+                w["th"] = [min(w["th"][0], c[0]), max(w["th"][1], c[0])]
+                if ti is not None and w["ti"] is not None:
+                    w["ti"] = [min(w["ti"][0], ti), max(w["ti"][1], ti)]
+                if w["dev"] > self.QUEST_FROZEN_M:
+                    q["win"] = None             # the fingers moved: a real hand lying open (not a controller)
+                elif now - w["t0"] >= self.QUEST_TO_CTL_S and w["n"] >= 8:
+                    if w["path"] >= 0.0005:     # a held controller moves a little; a lost hand stands frozen
+                        self._quest_switch(side, q, "ctl", "fingers at 0 and frozen (%.2f mm), thumb %.2f-%.2f, "
+                                           "thumb-index %s, moved %.1f mm in %.1f s" % (
+                                               1000 * w["dev"], w["th"][0], w["th"][1],
+                                               "%.1f-%.1f cm" % (100 * w["ti"][0], 100 * w["ti"][1]) if w["ti"] else "?",
+                                               1000 * w["path"], now - w["t0"]))
+                        return
+                    q["win"] = None
+            else:
+                q["win"] = None
+        else:
+            q["win"] = None
+            # a controller whose fingers stay at 0 and yet move: a real hand (an open hand taken for a controller)
+            if flat and tips4 is not None:
+                a = q["alive"]
+                if a is None or now - a["last"] > 0.3:
+                    a = q["alive"] = {"t0": now, "n": 0, "ref": tips4, "dev": 0.0, "last": now}
+                a["n"] += 1
+                a["last"] = now
+                a["dev"] = max(a["dev"], float(np.max(np.abs(tips4 - a["ref"]))))
+                if a["dev"] >= self.QUEST_ALIVE_M and a["n"] >= 6 and now - a["t0"] >= 0.2:
+                    self._quest_switch(side, q, "hand", "fingers at 0 but moving (%.1f mm): a real open hand"
+                                       % (1000 * a["dev"]))
+                    return
+            else:
+                q["alive"] = None
+        if q["mode"] == "hand":
+            return
         pointing = c[0] >= 0.45 and c[1] <= 0.35 and min(mrp) >= 0.9      # thumb tucked, the index finger out
         handlike = spread >= self.QUEST_SPREAD or pointing
-        if q["mode"] == "hand":
-            if flat:
-                q["flat"] = q["flat"] or now
-                if now - q["flat"] >= self.QUEST_TO_CTL_S:
-                    self._quest_switch(side, q, "ctl")
-            else:
-                q["flat"] = None
-            return
         if handlike:
             if q["live"] is None or now - q["last"] > 0.3:
                 q["live"], q["n"] = now, 0
             q["n"] += 1
             q["last"] = now
             if now - q["live"] >= self.QUEST_TO_HAND_S and q["n"] >= 6:
-                self._quest_switch(side, q, "hand")
+                self._quest_switch(side, q, "hand", "fingers move on their own (middle/ring/little %.2f apart)"
+                                   % spread if not pointing else "pointing with the index finger")
         elif now - q["last"] > 0.3:
             q["live"] = None
 
-    def _quest_switch(self, side, q, mode):
-        q["mode"], q["flat"], q["live"], q["n"] = mode, None, None, 0
-        self.log("%s hand: %s" % (side, "Quest hand tracking: works as a bare hand" if mode == "hand" else
-                                  "Quest controller in your hand: works as a controller"))
+    QUEST_TOASTS = {"hand": "QUEST: HANDS", "ctl": "QUEST: CONTROLLER"}
+
+    def _quest_switch(self, side, q, mode, why=""):
+        q["mode"], q["win"], q["alive"], q["live"], q["n"], q["nd"] = mode, None, None, None, 0, None
+        text = {"hand": "Quest hand tracking: works as a bare hand", "ctl": "Quest controller in your hand: works as a "
+                "controller", "unknown": "Quest hand or controller?"}[mode]
+        self.log("%s hand: %s%s" % (side, text, " (%s)" % why if why else ""))
+        if mode in self.QUEST_TOASTS and q.get("shown") != mode:     # shown on the panel once per change
+            q["shown"] = mode
+            self.quest_events.append(self.QUEST_TOASTS[mode])
 
     def pose_ok(self, idx):
         if idx is None or idx >= openvr.k_unMaxTrackedDeviceCount:
@@ -1149,12 +1272,20 @@ class VR:
                     self.inp.getSkeletalBoneData(act, openvr.VRSkeletalTransformSpace_Model,
                                                  openvr.VRSkeletalMotionRange_WithoutController, self.bones)
                     dev = info.trackedDeviceIndex
-                    if dev == self._quest_ctl.get(side):       # a Quest: hand or controller? (from the finger curls)
-                        try:
+                    if dev == self._quest_ctl.get(side) and self.cfg.get("quest_hands", "auto") == "auto":
+                        try:                                   # a Quest: hand or controller? (from the fingers)
                             sm = self.inp.getSkeletalSummaryData(act, openvr.VRSummaryType_FromDevice)
-                            self._quest_seen(side, [float(sm.flFingerCurl[k]) for k in range(5)], now)
-                        except Exception:
-                            pass
+                            curls = [float(sm.flFingerCurl[k]) for k in range(5)]
+                            tips4 = np.array([[self.bones[k].position.v[0], self.bones[k].position.v[1],
+                                               self.bones[k].position.v[2]] for k in FINGER_TIPS4])
+                            ti = float(np.linalg.norm(tips4[0] - np.array([self.bones[THUMB_TIP].position.v[j] for j in range(3)])))
+                            dmq = self.device_m(dev)
+                            self._quest_seen(side, curls, now, ti=ti, tips4=tips4,
+                                             pos=None if dmq is None else dmq[:, 3].copy(), ok=self.pose_ok(dev))
+                        except Exception as e:
+                            if not getattr(self, "_quest_err", None):
+                                self._quest_err = True
+                                self.log("Quest finger data: can't read it (%r)" % e)
                     if dev in hand_idx or not self._resting(dev, now):     # no hand drawn on a controller on the desk
                         self.hand_bones[side] = (dev,
                                                  np.array([[b.position.v[0], b.position.v[1], b.position.v[2]] for b in self.bones[:26]]),
@@ -1675,7 +1806,7 @@ class VR:
         m = np.zeros((3, 4))
         m[:, 0], m[:, 1], m[:, 2], m[:, 3] = right, y, z, b["pos"]
         self.panel_m = m
-        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(m))
+        self.ov.setOverlayTransformAbsolute(self.panel, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(m)))
         if self.shown:
             self.ov.showOverlay(self.panel)
         return True
@@ -1694,14 +1825,14 @@ class VR:
             self.log("SteamVR laser on the panel: can't change it (%r)" % e)
 
     def near_panel(self, p, front=0.12, margin=0.05):
-        """True when a point is in front of the panel (or just behind its surface) and over it, give or take margin."""
+        """True when a point is in front of the panel (or just behind its surface) and over it (or its side pages),
+        give or take margin."""
         if self.panel_m is None or self.tex_w is None:
             return False
         m = self.panel_m
         loc = m[:, :3].T @ (p - m[:, 3])
-        wm = self.width_m()
-        hm = wm * self.tex_h / self.tex_w
-        return -0.03 <= loc[2] <= front and abs(loc[0]) <= wm / 2 + margin and abs(loc[1]) <= hm / 2 + margin
+        x0, x1, y0, y1 = self.side_bounds_m()
+        return -0.03 <= loc[2] <= front and x0 - margin <= loc[0] <= x1 + margin and y0 - margin <= loc[1] <= y1 + margin
 
     def width_m(self):
         """The panel's real width: our own setting, the wrist size, or what SteamVR gave its window.
@@ -1752,11 +1883,11 @@ class VR:
             self.log("panel size change: %r" % e)
 
     def panel_point(self, u, v):
-        """World position of texture pixel (u, v) on the panel."""
-        wm = self.width_m()
-        hm = wm * self.tex_h / self.tex_w
+        """World position of pixel (u, v) of the panel itself."""
+        s = self.px_m()
+        mw, th = self._main_wh()
         m = self.panel_m
-        return m[:, 3] + m[:, 0] * (u / self.tex_w - 0.5) * wm + m[:, 1] * (0.5 - v / self.tex_h) * hm
+        return m[:, 3] + m[:, 0] * (u - mw / 2) * s + m[:, 1] * (th / 2 - v) * s
 
     def trigger_down(self, dev):
         """Is the controller's trigger (or the Frame's side button, the SteamVR laser's click) held? None = unknown."""
@@ -1810,15 +1941,66 @@ class VR:
                 best = (miss, idx)
         return best[1] if best else None
 
+    def px_m(self):
+        """Metres per picture pixel."""
+        return self.width_m() / self.tex_w
+
+    def _main_wh(self):
+        return (self.main_w or self.tex_w), self.tex_h
+
     def to_panel(self, p):
-        """World point -> (u, v) texture pixels and signed distance in front of the panel (m)."""
+        """World point -> (u, v) pixels of the panel itself (u from 0 to its width; side pages beyond) and signed
+        distance in front of the panel (m). inside: on the panel picture (side pages included)."""
         m = self.panel_m
         loc = m[:, :3].T @ (p - m[:, 3])
-        wm = self.width_m()
-        hm = wm * self.tex_h / self.tex_w
-        u = (loc[0] / wm + 0.5) * self.tex_w
-        v = (0.5 - loc[1] / hm) * self.tex_h
-        return u, v, loc[2], (abs(loc[0]) <= wm / 2 and abs(loc[1]) <= hm / 2)
+        s = self.px_m()
+        mw, th = self._main_wh()
+        u = loc[0] / s + mw / 2
+        v = th / 2 - loc[1] / s
+        return u, v, loc[2], (-self.main_x0 <= u <= self.tex_w - self.main_x0 and 0 <= v <= th)
+
+    def _ov_m(self, m):
+        """The overlay's transform for the panel's: the picture's centre is off the panel's own centre by the side
+        pages (none: the same)."""
+        if m is None or not self.main_x0 and (self.main_w or self.tex_w) == self.tex_w:
+            return m
+        s = self.px_m()
+        c = (self.main_x0 + (self.main_w or self.tex_w) / 2 - self.tex_w / 2) * s
+        o = m.copy()
+        o[:, 3] = m[:, 3] - m[:, 0] * c
+        return o
+
+    def _apply_ov(self):
+        if self.panel_m is None or self.dash_mode:
+            return
+        try:
+            for h in self._panels():
+                self.ov.setOverlayTransformAbsolute(h, openvr.TrackingUniverseStanding, np_to_m34(self._ov_m(self.panel_m)))
+        except openvr.OpenVRError:
+            pass
+
+    def side_bounds_m(self):
+        """The whole picture (side pages included) from the panel's own centre, in metres: (x0, x1, y0, y1)."""
+        s = self.px_m()
+        mw, th = self._main_wh()
+        return (-self.main_x0 - mw / 2) * s, (self.tex_w - self.main_x0 - mw / 2) * s, -th / 2 * s, th / 2 * s
+
+    def resize_live(self, width_m, keep_local):
+        """CORNER handle: the panel's size (SET SIZE) changes while you pull; the point keep_local (metres from the
+        panel's centre, the opposite corner) stays where it is."""
+        old = self.cfg["width_m"]
+        if old <= 0 or self.panel_m is None:
+            return
+        k = width_m / old
+        kl = np.asarray(keep_local, dtype=float)
+        self.panel_m[:, 3] = self.panel_m[:, 3] + self.panel_m[:, :2] @ (kl[:2] - kl[:2] * k)
+        self.cfg["width_m"] = width_m
+        try:
+            for h in self._panels():
+                self.ov.setOverlayWidthInMeters(h, self.width_m())
+        except openvr.OpenVRError:
+            pass
+        self._apply_ov()
 
     def show_dot(self, p, dim=False):
         try:
@@ -1957,7 +2139,7 @@ class VR:
 
     def draw_hands(self, on):
         """Draws each tracked hand (palm, fingers, round joints), facing your eyes. Hidden without finger data,
-        or when HANDS FOR OBS is off."""
+        or when SHOW HANDS is off."""
         now = time.time()
         hf = self._head_frame() if on else None
         for side in ("left", "right"):
@@ -2055,6 +2237,30 @@ class VR:
         img[..., 3] = (a * 200).astype(np.uint8)
         return img
 
+    def _edge_set_picture(self, o, side):
+        """The glow picture goes to SteamVR as a file, like the panel: SteamVR refused it sent as raw pixels
+        (512 x 288, RequestFailed every time), so the LIGHT alerts never showed. Raw (smaller) only if the file can't
+        be written."""
+        files = getattr(self, "_edge_files", None)
+        if files is None:
+            files = self._edge_files = {}
+        path = files.get(side)
+        if path is None:
+            path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "edge_%s.png" % (side or "all")))
+            try:
+                from PIL import Image
+                Image.fromarray(self.edge_picture(side), "RGBA").save(path, compress_level=1)
+                files[side] = path
+            except OSError as ex:
+                self.log("edge glow: can't write its picture (%r), sending it as pixels" % ex)
+                path = None
+        if path is not None:
+            self.ov.setOverlayFromFile(o, path)
+            return
+        raw = self.edge_picture(side, 256, 144).tobytes()
+        buf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+        self.ov.setOverlayRaw(o, buf, 256, 144, 4)
+
     def edge_glow(self, k, rgb=None, side=None):
         """EDGE GLOW: a soft glow round the edge of your view (or on one side: a hit from that side), k 0..1; 0 hides
         it. Placed in front of the headset every frame (like the panel), so it doesn't depend on device-relative
@@ -2082,13 +2288,7 @@ class VR:
                 e = self._edge = {"o": o, "shown": False, "side": "?"}
             if e.get("side") != side:
                 step = "picture"
-                bufs = getattr(self, "_edge_bufs", None)
-                if bufs is None:
-                    bufs = self._edge_bufs = {}
-                if side not in bufs:
-                    raw = self.edge_picture(side).tobytes()
-                    bufs[side] = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
-                self.ov.setOverlayRaw(e["o"], bufs[side], 512, 288, 4)
+                self._edge_set_picture(e["o"], side)
                 e["side"] = side
             hm = self.hmd_m()
             if hm is not None:                   # a metre in front of your eyes, filling your view

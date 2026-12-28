@@ -40,7 +40,7 @@ ITEMS = [
     ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),
     ("calib_start", "hands", "calibrate_at_start", "CALIBRATE AT START", "choice", ("ask", "always", "off")),
-    ("show_hands", "hands", "show_hands", "HANDS FOR OBS", "bool", None),
+    ("show_hands", "hands", "show_hands", "SHOW HANDS", "bool", None),
     ("ctl_ghost", "hands", "controller_ghost", "CONTROLLER GHOST", "choice", ("off", "tip", "full")),
     ("quest_hands", "hands", "quest_hands", "QUEST HANDS", "choice", ("auto", "hands", "controllers")),
     ("finger_dot", "hands", "finger_dot", "FINGER DOT", "bool", None),
@@ -77,6 +77,7 @@ ITEMS = [
     ("update", None, None, "CHECK FOR UPDATES", "action", None),
     # SteamVR's own setting (kept by SteamVR, not in config.ini)
     ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
+    ("side_pages", None, None, "SIDE PAGES", "choice", (0, 1, 2)),   # pages beside the panel (or pull its edge)
     ("window", "panel", "window", "WINDOW", "choice", ("handdeck", "steamvr")),
     ("restart", None, None, "RESTART HANDDECK", "action", None),
     ("quit", None, None, "QUIT HANDDECK", "action", None),
@@ -164,6 +165,8 @@ def show(key, value):
         return "CHECK FOR NEW" if value else "OFF"
     if kind == "action":
         return "TAP TWICE" if key in ("restart", "quit") else "TAP < or >"
+    if key == "side_pages":
+        return {0: "OFF", 1: "1 (2 PAGES)", 2: "2 (3 PAGES)"}.get(value, "--")
     if key == "ctl_off_s":
         if value is None:
             return "--"

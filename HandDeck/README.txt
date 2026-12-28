@@ -40,7 +40,8 @@ Telemetry stays on your PC. The only thing HandDeck does on the internet is the 
 HandDeck version, nothing else is sent). SET > UPDATES = OFF turns it off. For BLUEPRINTS it also downloads the
 mission table once (shogy-hr.com/handdeck/contracts.json) and reads the game's own log files on your PC (Game.log
 and logbackups): only the "Received Blueprint" lines and the id of the mission you take. Nothing from them leaves
-your PC. It writes a log, HandDeck_log.txt, in this folder. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
+your PC. CUSTOMIZE HANDDECK's window is served by HandDeck to this PC only (127.0.0.1). It writes a log,
+HandDeck_log.txt, in this folder. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
 
 HAND TRACKING (bare hands)
 Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
@@ -61,8 +62,8 @@ everything else inside, so nothing is downloaded at the first start. Start menu:
 needed), Stop HandDeck, the HandDeck folder (settings and log), Support HandDeck - Buy Me a Coffee and Uninstall.
 Start SteamVR, then HandDeck: it runs without a window (if SteamVR isn't running yet, a message box says it is
 waiting for it). Its icon sits next to the clock: hover for what it is doing; right-click for Restart HandDeck,
-Stop HandDeck, Open HandDeck folder, Import Stream Deck profile ..., Check for updates (or Install x.y.z) and
-Support HandDeck - Buy Me a Coffee.
+Stop HandDeck, Open HandDeck folder, Customize HandDeck ..., Import Stream Deck profile ..., Check for updates (or
+Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock. Its desktop
@@ -87,7 +88,7 @@ dashboard has SHOW/HIDE, RECENTER, RESET POSITION and all settings, for when you
 Option for laser only (no hands): WINDOW = STEAMVR TAB in SET (window = steamvr in config.ini), restart
 HandDeck. The panel is then HandDeck's tab in the SteamVR dashboard: pin it with SteamVR's "Float in World",
 move and size it like any SteamVR window, and press it with the laser.
-The < > keys of WINDOW and START WITH STEAMVR have a red edge: hold them (like EXIT SEAT), so a stray tap can't switch it. To get the
+The < > keys of WINDOW and START WITH STEAMVR have a red edge and say HOLD: hold them (like EXIT SEAT), so a stray tap can't switch it. To get the
 panel back, open HandDeck's tab in the SteamVR dashboard, set WINDOW back and RESTART HANDDECK.
 
 CONTROLLERS OFF AFTER (SET)
@@ -109,7 +110,21 @@ it sends anything to the game. Change it in the editor like any other page.
 YOUR OWN KEYS
 https://shogy-hr.com/handdeck/editor/ - a virtual HandDeck: drag cards with any of the game's telemetry actions,
 gauges, warning lights and dial panels onto the keys (also on INFO and the empty MY page). Download layout.json,
-put it in this HandDeck folder (next to config.ini) and RESTART HANDDECK.
+put it in this HandDeck folder (next to config.ini) and RESTART HANDDECK. Easier on this PC: CUSTOMIZE HANDDECK.
+
+CUSTOMIZE HANDDECK (tray icon)
+Right-click the HandDeck icon next to the clock > Customize HandDeck ...: the same key editor opens in a window of
+its own (Microsoft Edge without its bar, else your browser), served by HandDeck to this PC only (127.0.0.1 with a
+random key in the window's address; nothing goes on the internet). HandDeck's 4 x 4 pages or the shape of any
+Stream Deck (Deck at the top), drag cards onto keys, rename keys, open your own Stream Deck profile. Then:
+  SAVE TO HANDDECK      the panel in VR changes to it at once (no restart): your HandDeck pages become layout.json,
+                        a Stream Deck shape deck.json (SET: LAYOUT and STREAM DECK follow).
+  SAVE AS NEW PROFILE   the same, as a profile of its own. Your profiles (HandDeck\profiles) are listed there: OPEN
+                        one to change it, USE it, or delete it (what the panel shows stays).
+  YOUR PICTURE          tap a key, then + YOUR PICTURE under Icon: a PNG or JPG of your own (1 MB at most) becomes
+                        the key's picture, in its own colours (HandDeck\icons, made 144 px at most). Use pictures
+                        you may use; HandDeck draws them only on your panel.
+The window opens with what HandDeck shows now. Undo / Redo, Default page and Empty page work as on the website.
 
 STREAM DECK LAYOUT (SET > LAYOUT: STREAM DECK)
 HandDeck takes the shape and pages of a Stream Deck: + (8 keys and the touch strip with 4 dial panels), XL,
@@ -183,12 +198,11 @@ listens on 127.0.0.1:27873. Turning it off sets it back to 0, if HandDeck was th
 Calibrate the finger again after turning it on. Its < > keys must be held (like EXIT SEAT), so a stray tap can't
 switch it; turning it off shows FINGER DATA OFF on the panel.
 
-HANDS FOR OBS (SET)
-Only for streaming or recording from the PC with OBS (OpenVR Capture or SteamVR's VR View). OBS only sees what the
-PC draws: the game and HandDeck, not the hands your headset draws. With this on, HandDeck also draws your tracked
-hands as light finger bones (SteamVR overlays), so they show up in OBS. You see them in the headset too. Only while
-finger data comes in. Off by default: if you record on the Steam Frame itself (for example with SFRecorder), the
-recording already shows the Frame's own hands, so leave it off.
+SHOW HANDS (SET page 7)
+Star Citizen draws no hands in VR. With this on, HandDeck draws your tracked hands in the game: palm, fingers and
+joints, where your real fingers are (SteamVR overlays, drawn over the game). Good with a Meta Quest's hand tracking,
+and for streaming or recording from the PC with OBS (OBS only sees what the PC draws). Only while finger data comes
+in. Off by default: on the Steam Frame its own recorder (for example SFRecorder) already shows the Frame's hands.
 
 CONTROLLERS WITHOUT HAND TRACKING
 While you hold and move a controller, SteamVR's laser works on the panel (pull the trigger to press) and SteamVR draws
@@ -210,16 +224,22 @@ META QUEST (VIRTUAL DESKTOP)
 With a Quest through Virtual Desktop your hands work like bare hands: touch the keys with a finger, the two-finger
 laser, the watch on your wrist. SteamVR's laser stays off, so no controllers are drawn over the game. Pick the
 controllers up and HandDeck notices it within a second: they work as controllers (laser, the gold point). Put them
-down and your hands take over again.
+down and your hands take over again. The panel says which for a moment: QUEST: HANDS or QUEST: CONTROLLER.
+How it tells: Virtual Desktop draws a held controller's fingers from its buttons, so they stand perfectly still at 0;
+a real hand's fingers always move a little (an open flat hand too). Until HandDeck is sure a controller is in your
+hand it counts as a hand, and after the tracking drops for a moment it decides again. While SteamVR's laser is on
+the panel SteamVR keeps the finger data back, so a hand at touch distance of the panel (15 cm) turns it off.
+If HandDeck ever shows a controller on your bare hand: move your fingers in front of you (or touch the panel) and it
+is a hand again within half a second. SHOW HANDS (SET page 7) draws your hands in the game.
 Virtual Desktop settings, in the headset:
   STREAMING  Forward tracking data to PC, and under it Emulate Index controllers (without it SteamVR gets hardly any
              finger data). Track controllers in PCVR games stays on. Restart SteamVR after changing them.
   INPUT      Hand tracking on.
 and on the PC, Virtual Desktop Streamer > OPTIONS: OpenXR Runtime = SteamVR (with VDXR the game goes past SteamVR
 and HandDeck can't show in it).
-QUEST HANDS (SET page 7): AUTO (default) / HANDS / CONTROLLERS. AUTO tells hands from controllers by the finger data
-(from the controllers, Virtual Desktop bends the middle, ring and little finger together); choose HANDS or CONTROLLERS
-if AUTO ever gets it wrong.
+QUEST HANDS (SET page 7): AUTO (default) / HANDS / CONTROLLERS. AUTO tells hands from controllers by the finger data;
+choose HANDS (your hands always, no laser from a controller) or CONTROLLERS if AUTO ever gets it wrong. Each switch
+is written to HandDeck_log.txt with the numbers it went by.
 
 ALERTS (SET pages 10 to 16)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
@@ -279,8 +299,11 @@ HandDeck only knows the hand's position. Calibrate again after changing hand-tra
 PRESS TEST (step 4, can be skipped): after the three dots, press a gold key three times the way you normally press.
 HandDeck sees how deep your finger goes and sets when a press counts and when it lets go (press_mm and release_mm
 in config.ini [touch]): FINGER CALIBRATED - PRESS AT N mm. Tap SKIP to keep the old values.
+CANCEL (bottom left, with a finger, the laser or the finger gun) stops it any time; it stops by itself after 60 s
+(the key counts down). While it runs, nothing else on the panel reacts.
 CALIBRATE AT START: ASK (the default) offers CALIBRATE FINGER? with START and LATER for 12 seconds the first time
-the panel shows after the game links; ALWAYS starts the calibration then; OFF never asks.
+the panel shows after the game links, once HandDeck sees a bare hand (controllers point with the laser and need
+no calibration); ALWAYS starts the calibration then; OFF never asks.
 
 A controller lying on the desk is ignored while you use bare hands (it hasn't moved for 4 s), so the dot no longer
 jumps to it when hand tracking drops for a moment.
@@ -302,6 +325,17 @@ distance, reset position, hold time (0.3 to 3 s), finger dot, main hand, click s
 updates.
 The same settings are in HandDeck's tab of the SteamVR dashboard (laser pointer), with SHOW/HIDE PANEL and
 RECENTER PANEL and RESET POSITION (back to the start place). Every change is saved in config.ini straight away.
+
+SIDE PAGES AND SIZE (pinch the edges, like a window)
+With the panel in front of you (not on the arm): bring a fingertip to the panel's left or right edge or a corner
+and gold handles show. Pinch one (thumb and index finger together on it) and pull:
+  a side edge   pull it out and another page stands beside the panel (3 pages in all); the panel itself stays where
+                it is. Push the edge back in and the page goes. Each side page has its own tab bar (PAGE 2, PAGE 3:
+                tap its tabs to change the page it shows) and its keys work like the panel's.
+  a corner      the panel gets bigger or smaller (the same as SET > SIZE), the opposite corner stays where it is.
+Open your fingers to let go; HandDeck keeps it (config.ini [panel] side_left, side_right, width_m). Without hand
+tracking: SET > SIDE PAGES (page 18) adds or takes away side pages on the right. On the arm the side pages wait and
+come back when the panel is in front of you again.
 
 MOVING THE PANEL
 Close your hand into a fist on the panel (anywhere on it) and move your hand; open the hand to put it down.

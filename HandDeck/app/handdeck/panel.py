@@ -302,7 +302,187 @@ def relayout(page=None):
     LAYOUT.page = page
     if page:
         LAYOUT.show_tab(model.BP_TAB if page == "BPLIST" else model.tab_of(page))
+    set_sides(*side_names())                 # the side pages take the new shape too
     return LAYOUT
+
+
+# --- SIDE PAGES: pull the panel's left or right edge out and more pages stand beside it (3 pages in all) -------
+SIDE_GAP = 20            # pixels between the panel and a side page
+MAX_SIDES = 2
+SIDES = {"left": [], "right": []}     # each: {"page", "layout", "hover", "pressed", "hold"}; [0] is next to the panel
+SIDES_ON = True          # HandDeck turns them off while the panel is on the arm (or in the SteamVR dashboard)
+
+
+def side_pages_ok(name):
+    return name in model.PAGES and name not in ("SET", "BPLIST")
+
+
+def _side_default(taken):
+    """The page a new side page starts on: INFO if it isn't on show, else the next tab that isn't."""
+    order = [p for t in model.PAGE_ORDER if t != model.BP_TAB for p in (model.GROUPS.get(t) or (t,))]
+    for name in ["INFO"] + order:
+        if side_pages_ok(name) and name not in taken:
+            return name
+    return order[0] if order else model.first_page()
+
+
+def _side_entry(name):
+    lay = Layout()
+    lay.page = name
+    lay.show_tab(model.tab_of(name))
+    return {"page": name, "layout": lay, "hover": None, "pressed": None, "hold": None}
+
+
+def side_names():
+    return [e["page"] for e in SIDES["left"]], [e["page"] for e in SIDES["right"]]
+
+
+def set_sides(left, right, main_page=None):
+    """The side pages by name, next to the panel outwards (unknown names get a page of their own)."""
+    taken = {main_page} if main_page else set()
+    out = {"left": [], "right": []}
+    for where, names in (("left", left), ("right", right)):
+        for name in list(names)[:MAX_SIDES]:
+            if sum(len(v) for v in out.values()) >= MAX_SIDES:
+                break
+            if not side_pages_ok(name):
+                name = _side_default(taken | {e["page"] for v in out.values() for e in v})
+            out[where].append(_side_entry(name))
+            taken.add(name)
+    SIDES["left"], SIDES["right"] = out["left"], out["right"]
+
+
+def side_add(where, main_page=None):
+    """One more page on that side (3 pages in all at most). Returns its name or None."""
+    if side_count() >= MAX_SIDES:
+        return None
+    taken = {main_page} | {e["page"] for v in SIDES.values() for e in v}
+    e = _side_entry(_side_default(taken))
+    SIDES[where].append(e)
+    return e["page"]
+
+
+def side_remove(where):
+    if SIDES[where]:
+        SIDES[where].pop()
+
+
+def side_count():
+    return len(SIDES["left"]) + len(SIDES["right"])
+
+
+def main_x0():
+    """Where the panel itself starts in the panel picture (side pages on its left come first)."""
+    return len(SIDES["left"]) * (W + SIDE_GAP) if SIDES_ON else 0
+
+
+def full_size():
+    n = side_count() if SIDES_ON else 0
+    return W + n * (W + SIDE_GAP), H
+
+
+def _side_at(u):
+    """Which side page is at u (panel pixels, the panel itself from 0 to W): ((where, k), x0) or None."""
+    if not SIDES_ON:
+        return None
+    for where, sign in (("right", 1), ("left", -1)):
+        for k, _e in enumerate(SIDES[where]):
+            x0 = W + SIDE_GAP + k * (W + SIDE_GAP) if sign > 0 else -(k + 1) * (W + SIDE_GAP)
+            if x0 <= u <= x0 + W:
+                return (where, k), x0
+    return None
+
+
+def side_entry(key):
+    where, k = key
+    s = SIDES.get(where) or []
+    return s[k] if 0 <= k < len(s) else None
+
+
+def _side_hit(e, u, v):
+    """A tap on a side page: its tab bar (no RECENTER, SET or BLUEPRINTS there) or a key."""
+    L = e["layout"]
+    for name, (x0, y0, x1, y1) in L.tabs.items():
+        if name in ("RECENTER", "SET", model.BP_TAB):
+            continue
+        if x0 <= u <= x1 and y0 <= v <= y1:
+            return ("tab", name)
+    for i, (x0, y0, x1, y1) in enumerate(L.cells):
+        if x0 <= u <= x1 and y0 <= v <= y1:
+            return ("btn", i)
+    return None
+
+
+def hit_any(u, v, laser=False):
+    """What is at (u, v): the panel's own targets (u from 0 to W), or ("side", (where, k), target) on a side page."""
+    if -2 <= u <= W + 2 or not SIDES_ON:
+        return LAYOUT.hit_laser(u, v) if laser else LAYOUT.hit(u, v)
+    s = _side_at(u)
+    if s is None:
+        return None
+    key, x0 = s
+    t = _side_hit(side_entry(key), u - x0, v)
+    return ("side", key, t) if t else None
+
+
+def near_any(target, u, v, margin):
+    if target and target[0] == "side":
+        s = _side_at(u)
+        e = side_entry(target[1])
+        if e is None or s is None or s[0] != target[1]:
+            return False
+        return e["layout"].near(target[2], u - s[1], v, margin)
+    return LAYOUT.near(target, u, v, margin)
+
+
+def _render_side(e, num, ui, frame, allowed, status):
+    """A side page: the same keys and tab bar as the panel, its own page; PAGE 2 / 3 instead of the header."""
+    global LAYOUT
+    keep = LAYOUT
+    LAYOUT = e["layout"]
+    try:
+        sui = {"page": e["page"], "hover": e["hover"], "pressed": e["pressed"], "hold": e["hold"], "toast": "",
+               "toast_until": 0, "values": ui.get("values", {}), "views": ui.setdefault("views", {}),
+               "linked_at": ui.get("linked_at", 0)}
+        img = _render(sui, frame, allowed, status)
+    finally:
+        LAYOUT = keep
+    d = ImageDraw.Draw(img)
+    L = e["layout"]
+    d.rectangle((8, 8, W - 8, PAD + HEAD_H - 6), fill=BG)
+    d.text((PAD + 4, PAD + 2), "PAGE %d" % num, font=font(28), fill=GOLD)
+    d.text((PAD + 4, PAD + 36), "tap a tab to change it", font=font(16, False), fill=DIM)
+    for name in ("RECENTER", "SET"):
+        b = L.tabs.get(name)
+        if b:
+            d.rectangle((b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2), fill=BG)
+    bpb = L.tabs.get(model.BP_TAB)
+    if bpb:                                  # BLUEPRINTS stays on the panel itself
+        d.rounded_rectangle(bpb, radius=10, fill=BG, outline=EMPTY, width=1)
+    return img
+
+
+def _draw_handles(img, ui, x_main):
+    """Gold handles on the edges and corners while a fingertip is near one: pinch it (thumb and index finger)
+    and pull. The side edges add or take away a side page; a corner makes the whole panel bigger or smaller."""
+    hs = ui.get("handles")
+    if not hs:
+        return
+    d = ImageDraw.Draw(img)
+    w, h = img.size
+    hot = ui.get("handle_hot")
+    col = lambda name: GOLD if name == hot else _c(*[int(c * 0.8) for c in GOLD[:3]])    # noqa: E731
+    if "left" in hs or "right" in hs:
+        for name, x in (("left", 0), ("right", w - 12)):
+            if name in hs:
+                d.rounded_rectangle((x, h / 2 - 70, x + 12, h / 2 + 70), radius=6, fill=col(name))
+    L = 64
+    for name, (cx, cy, sx, sy) in (("corner-lt", (0, 0, 1, 1)), ("corner-rt", (w - 1, 0, -1, 1)),
+                                    ("corner-lb", (0, h - 1, 1, -1)), ("corner-rb", (w - 1, h - 1, -1, -1))):
+        if name in hs:
+            c = col(name)
+            d.line((cx, cy + sy * 4, cx + sx * L, cy + sy * 4), fill=c, width=10)
+            d.line((cx + sx * 4, cy, cx + sx * 4, cy + sy * L), fill=c, width=10)
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 BP = None         # the BLUEPRINTS store (bpstore.Blueprints), set by HandDeck
 BP_LINES = 9      # lines per BLUEPRINTS page
@@ -319,7 +499,8 @@ def _center(d, box, text, f, fill):
 
 
 def render(ui, frame, allowed, status):
-    """ui: dict(page, hover, pressed, hold, toast, toast_until). Returns an RGBA Image."""
+    """ui: dict(page, hover, pressed, hold, toast, toast_until). Returns an RGBA Image: the panel, with its side
+    pages beside it when there are any (pulled out at an edge)."""
     img = _render(ui, frame, allowed, status)
     if ui.get("moving"):
         _moving_overlay(img, ui)
@@ -327,7 +508,28 @@ def render(ui, frame, allowed, status):
         _offer_overlay(img, ui)
     elif LAYOUT.bpnew_box() and not ui.get("calib"):
         _bpnew_overlay(img, ui)
-    return img
+    if not (SIDES_ON and side_count()):
+        _draw_handles(img, ui, 0)
+        return img
+    for where in ("left", "right"):          # the side pages' hover, press and hold come in as ("side", key, target)
+        for k, e in enumerate(SIDES[where]):
+            for part in ("hover", "pressed"):
+                t = ui.get(part)
+                e[part] = t[2] if t and t[0] == "side" and t[1] == (where, k) else None
+            hd = ui.get("hold")
+            e["hold"] = (hd[0][2], hd[1]) if hd and hd[0] and hd[0][0] == "side" and hd[0][1] == (where, k) else None
+    fw, fh = full_size()
+    out = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    x_main = main_x0()
+    out.alpha_composite(img, (x_main, 0))
+    num = 2
+    for where in ("right", "left"):
+        for k, e in enumerate(SIDES[where]):
+            x0 = x_main + (W + SIDE_GAP) * (k + 1) * (1 if where == "right" else -1)
+            out.alpha_composite(_render_side(e, num, ui, frame, allowed, status), (x0, 0))
+            num += 1
+    _draw_handles(out, ui, x_main)
+    return out
 
 
 def _offer_overlay(img, ui):
@@ -606,7 +808,7 @@ def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):
     if btn["kind"] in ("goto", "back") and btn["label"] in ("< BACK", "NEXT >"):
         _center(d, box, btn["label"], font(24), ink)
         return
-    big = (btn.get("action") or "").startswith("emote_")       # emotes: the picture is the point
+    big = (btn.get("action") or "").startswith("emote_") or icons.is_mine(btn.get("icon"))   # emotes, your pictures
     isz = 58 if big else 38
     ic = icons.get(icons.key_for(btn), isz, ink)
     if ic is not None:
@@ -1185,6 +1387,30 @@ def press_boxes():
     return key, skip
 
 
+CALIB_TIMEOUT_S = 60          # the three dots: stopped after this long (CANCEL any time)
+
+
+def calib_cancel_box():
+    """CALIBRATE FINGER: the CANCEL key, bottom left (the dots are in the middle, upper left and lower right)."""
+    x0, y0, x1, y1 = _grid_box()
+    return (x0 + 16, y1 - 78, x0 + 236, y1 - 14)
+
+
+def calib_hit(c, u, v):
+    """A click at texture pixel (u, v) while calibrating: "cancel" (the three dots), "skip" (the press test) or None
+    (anything else: no key under the calibration screen reacts)."""
+    if c.get("stage") == "press":
+        b, what = press_boxes()[1], "skip"
+    else:
+        b, what = calib_cancel_box(), "cancel"
+    return what if b[0] - 20 <= u <= b[2] + 20 and b[1] - 20 <= v <= b[3] + 20 else None
+
+
+def calib_left(c, now=None):
+    """Whole seconds left before the calibration stops by itself."""
+    return max(0, int(CALIB_TIMEOUT_S - ((now or time.time()) - c.get("t0", 0)) + 0.999))
+
+
 def _render_press(d, c):
     x0, y0, x1, y1 = _grid_box()
     key, skip = press_boxes()
@@ -1229,6 +1455,10 @@ def _render_calib(d, c):
     _center(d, (x0, ty + 40, x1, ty + 66), ("Put the front of your %s controller on the gold dot" if c.get("ctl")
                                             else "Put your %s index fingertip on the gold dot") % side, font(20), INK)
     _center(d, (x0, ty + 68, x1, ty + 94), c.get("msg") or "and hold it still until the ring is full", font(18, False), DIM)
+    cb = calib_cancel_box()
+    d.rounded_rectangle(cb, radius=14, fill=TAB, outline=EDGE, width=2)
+    _center(d, (cb[0], cb[1] + 6, cb[2], cb[1] + 38), "CANCEL", font(24), INK)
+    _center(d, (cb[0], cb[1] + 38, cb[2], cb[3] - 4), "stops by itself in %d s" % calib_left(c), font(15, False), DIM)
 
 
 def set_action(i, set_page):
@@ -1320,6 +1550,8 @@ def _render_set(d, img, ui):
                 d.rounded_rectangle(b, radius=14, fill=PRESS if prs else TAB,
                                     outline=GOLD if hov else (HOLD_RED if held else EDGE), width=4 if hov else 2)
                 _center(d, b, sign, font(54), PRESS_INK if prs else INK)
+                if held:                   # protected from a brush: say it has to be held
+                    _center(d, (b[0], b[1] + 6, b[2], b[1] + 26), "HOLD", font(14), HOLD_RED)
                 hold = ui.get("hold")
                 if held and hold and hold[0] == ("btn", i):     # hold-to-confirm progress
                     frac = max(0.0, min(1.0, hold[1]))

@@ -11,6 +11,9 @@ On your own PC only:
   (blueprints_LIVE.json / blueprints_PTU.json). Nothing from the logs is sent anywhere.
 - Import Stream Deck profile (tray icon): HandDeck reads only the file you pick and saves it as deck.json in the
   HandDeck folder.
+- Customize HandDeck (tray icon): the key editor in a window, served by HandDeck to this PC only (127.0.0.1, with
+  a random key in the window's address so no web page can use it). What you save there (profiles, deck.json,
+  layout.json, your own key pictures) stays in the HandDeck folder; the pictures you add are only drawn on your panel.
 
 Over the internet, two things:
 - Update check: at start, every 15 minutes and when you open SET HandDeck downloads one small file,

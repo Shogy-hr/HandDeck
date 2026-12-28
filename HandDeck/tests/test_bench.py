@@ -74,6 +74,9 @@ class FakeVR:
     _straight = staticmethod(VR._straight)
     watch_frame = VR.watch_frame
     to_panel = VR.to_panel
+    px_m = VR.px_m
+    _main_wh = VR._main_wh
+    main_x0, main_w = 0, None
 
     def _ctl_watch_frame(self, side, now):        # no controllers in these tests
         return None
@@ -1200,7 +1203,7 @@ def _():
         up = np.array([0.0, 1.0, 0.0])
         return head, f, np.cross(f, up), up
     b = types.SimpleNamespace(_head_frame=head_frame, ov=Ov(), panel=1, shown=True, BELT_DOWN_M=VR.BELT_DOWN_M,
-                              BELT_FORWARD_M=VR.BELT_FORWARD_M, BELT_TURN_DEG=VR.BELT_TURN_DEG)
+                              BELT_FORWARD_M=VR.BELT_FORWARD_M, BELT_TURN_DEG=VR.BELT_TURN_DEG, _ov_m=lambda m: m)
     VR.follow_belt(b, 100.0)
     for i in range(20):
         VR.follow_belt(b, 100.05 + i * 0.05)
@@ -1247,8 +1250,9 @@ def _():
 
 
 
-@test("60", "Quest through Virtual Desktop: hands work as bare hands, controllers as controllers (from the finger "
-            "data); UmeFrame's unconnected hands are skipped; SteamVR laser timing")
+@test("60", "Quest through Virtual Desktop: a controller only when its fingers are drawn (frozen at 0) and it moves; "
+            "an open hand, a lost hand and the HOTAS stay hands; moving fingers or a lost track end a controller; "
+            "no finger data = controller; the panel says which; SteamVR laser off at touch distance")
 def _():
     import openvr
     res = {}
@@ -1271,48 +1275,105 @@ def _():
 
     class Q:
         pass
-    for name in ("HAND_TYPES", "QUEST_SYSTEMS", "QUEST_FLAT", "QUEST_TO_CTL_S", "QUEST_SPREAD", "QUEST_TO_HAND_S",
-                 "_scan_hand_devices", "_hand_devices", "quest_hand", "_quest_seen", "_quest_switch"):
-        setattr(Q, name, VR.__dict__[name])
+    for name, val in VR.__dict__.items():
+        if name.startswith("QUEST_") or name in ("HAND_TYPES", "_scan_hand_devices", "_hand_devices", "quest_hand",
+                                                  "quest_sides", "_q", "_quest_tick", "_quest_seen", "_quest_switch"):
+            setattr(Q, name, val)
     q = Q()
     q.sys, q.cfg, q.log = Sys(), {"quest_hands": "auto"}, LOG.append
-    q._hands_static, q._quest_ctl, q._qm = {}, {}, {}
-    res["UmeFrame's unconnected hands skipped"] = q._hand_devices(0.0) == {}
-    res["Quest devices found"] = q._quest_ctl == {"left": 3, "right": 4}
+    q._hands_static, q._quest_ctl, q._qm, q.quest_events = {}, {}, {}, []
+    q.tracked, q.still, q._laser_input = {3: True, 4: True}, {3: False, 4: False}, False
+    q.pose_ok = lambda idx: q.tracked.get(idx, False)
+    q._resting = lambda idx, now, rest_s=4.0: q.still.get(idx, False)
+    res["UmeFrame's unconnected hands skipped"] = q._hand_devices(0.0) == {"left": 3, "right": 4}
+    res["Quest devices found; not sorted out yet = hands"] = q._quest_ctl == {"left": 3, "right": 4}
+    rng = np.random.default_rng(7)
+    ctl_tips = np.array([[0.02, -0.03, -0.12], [0.01, -0.05, -0.11], [0.0, -0.06, -0.10], [-0.01, -0.07, -0.09]])
+    thumb_ctl = 0.135                                     # thumb tip to index tip on a controller (seen 12-14 cm)
 
-    def feed(curls, t0, secs, side="left"):
+    def feed(curls, t0, secs, side="left", tips=None, jitter=0.0, ti=thumb_ctl, move=0.001, ok=True):
         t = t0
         while t < t0 + secs:
             c = curls(t) if callable(curls) else curls
-            q._quest_seen(side, c, t)
+            tp = (ctl_tips if tips is None else tips) + (rng.normal(0, jitter, (4, 3)) if jitter else 0.0)
+            pos = np.array([0.2 + move * np.sin(7 * t), 1.0, -0.3])
+            q._quest_seen(side, c, t, ti=ti, tips4=tp, pos=pos, ok=ok)
             t += 1 / 90.0
         return t
+
+    def mode(side="left"):
+        return q._qm[side]["mode"]
     # numbers from the Quest test (Virtual Desktop 1.34, Emulate Index controllers)
     hand_vals = [[0.26, 0.32, 0.03, 0.05, 0.11], [0.17, 0.04, 0.02, 0.04, 0.04], [0.30, 0.66, 0.08, 0.05, 0.07],
                  [0.22, 0.15, 0.02, 0.04, 0.08], [0.37, 0.66, 0.27, 0.21, 0.11], [0.26, 0.60, 0.10, 0.05, 0.02]]
     wobble = lambda t: hand_vals[int(t * 9) % len(hand_vals)]       # noqa: E731
     t = feed([0.02, 0.0, 0.0, 0.0, 0.0], 1.0, 1.0)                  # the controllers in your hand, nothing pressed
-    res["controllers at rest: controller"] = q._qm["left"]["mode"] == "ctl" and q._hand_devices(t) == {}
-    t = feed(wobble, t, 0.6)
-    res["controllers down, bare hand: hand (device 3)"] = q._qm["left"]["mode"] == "hand" and q._hand_devices(t) == {"left": 3}
-    t = feed([0.27, 0.27, 0.0, 0.0, 0.0], t, 0.6)                   # an open hand: three fingers at 0
-    res["open hand stays a hand"] = q._qm["left"]["mode"] == "hand"
-    t = feed([0.62, 0.09, 1.0, 1.0, 1.0], t, 2.0)                   # pointing (three fingers in, clamped at 1)
-    res["pointing stays a hand"] = q._qm["left"]["mode"] == "hand"
+    res["controller in the hand: controller after 0.8 s"] = mode() == "ctl" and "left" not in q._hand_devices(t)
+    res["the panel says QUEST: CONTROLLER"] = q.quest_events == ["QUEST: CONTROLLER"]
+    t = feed([0.05, 0.7, 0.0, 0.0, 0.0], t, 1.0)                    # pulling the trigger
+    t = feed([0.05, 0.0, 0.6, 0.6, 0.6], t, 1.0)                    # the grip
+    t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 1.0)
+    res["trigger and grip pressed: still a controller"] = mode() == "ctl"
+    t = feed(wobble, t, 0.6, jitter=0.002, ti=0.08)                 # controllers down, bare hand
+    res["controllers down, bare hand: hand"] = mode() == "hand" and q._hand_devices(t).get("left") == 3
+    res["the panel says QUEST: HANDS"] = q.quest_events[-1:] == ["QUEST: HANDS"]
+    t = feed([0.10, 0.0, 0.0, 0.0, 0.0], t, 3.0, jitter=0.0008)     # an open flat hand, thumb out (fingers at 0)
+    res["open flat hand (fingers at 0, trembling) stays a hand"] = mode() == "hand"
+    t = feed([0.10, 0.0, 0.0, 0.0, 0.0], t, 3.0, move=0.0)          # tracking lost: fingers and pose frozen
+    res["a lost, frozen hand doesn't become a controller"] = mode() == "hand"
+    t = feed([0.8, 0.9, 0.95, 0.9, 0.85], t, 3.0, jitter=0.001, ti=0.05)    # gripping the HOTAS
+    res["hands on the HOTAS stay hands"] = mode() == "hand"
     t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 0.5)
-    res["picked up: not yet after 0.5 s"] = q._qm["left"]["mode"] == "hand"
+    res["picked up: not yet after 0.5 s"] = mode() == "hand"
     t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 0.4)
-    res["picked up: controller after 0.8 s"] = q._qm["left"]["mode"] == "ctl" and q._hand_devices(t) == {}
-    t = feed([0.05, 0.7, 0.0, 0.0, 0.0], t, 2.0)                    # pulling the trigger
-    t = feed([0.05, 0.0, 0.6, 0.6, 0.6], t, 2.0)                    # the grip
-    res["trigger and grip pressed: still a controller"] = q._qm["left"]["mode"] == "ctl"
-    t = feed([0.62, 0.09, 1.0, 1.0, 1.0], t, 0.6)                   # controllers down, pointing straight away
-    res["pointing: back to a hand"] = q._qm["left"]["mode"] == "hand"
-    res["no finger data for 1 s: not a hand"] = not q.quest_hand("left", t + 1.2)
+    res["picked up: controller after 0.8 s"] = mode() == "ctl"
+    t = feed([0.10, 0.0, 0.0, 0.0, 0.0], t, 0.6, jitter=0.0015)     # taken for a controller, but the fingers live
+    res["fingers at 0 but moving: back to a hand"] = mode() == "hand"
+    t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 1.0)
+    t = feed([0.62, 0.09, 1.0, 1.0, 1.0], t, 0.6, jitter=0.001, ti=0.04)    # controllers down, pointing at once
+    res["pointing: back to a hand"] = mode() == "hand"
+    t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 1.0)
+    q.tracked[3] = False
+    for k in range(60):                                             # the controller's tracking lost for 0.66 s
+        q._quest_tick(t + k / 90.0)
+    q.tracked[3] = True
+    t += 0.7
+    res["tracking lost 0.5 s: sorted out again (as a hand)"] = mode() == "unknown" and q._hand_devices(t).get("left") == 3
+    q.still[3] = True
+    res["not sorted out and lying still: neither"] = "left" not in q._hand_devices(t)
+    q.still[3] = False
+    for k in range(200):                                            # moving, no finger data, SteamVR laser off
+        q._quest_tick(t + k / 90.0)
+    t += 200 / 90.0
+    res["no finger data (no Emulate Index): controller"] = mode() == "ctl"
+    q._qm.clear()
+    q._laser_input = True
+    for k in range(200):                                            # SteamVR's laser keeps the data back: no verdict
+        q._quest_tick(t + k / 90.0)
+    t += 200 / 90.0
+    res["no data while SteamVR's laser is on: not a controller"] = q._qm["left"]["mode"] == "unknown"
     q.cfg["quest_hands"] = "hands"
-    hands_mode = q.quest_hand("right", t) and q._hand_devices(t) == {"left": 3, "right": 4}
+    hands_mode = q.quest_hand("right", t) and q._hand_devices(t) == {"left": 3, "right": 4} and q.quest_sides() == {}
     q.cfg["quest_hands"] = "controllers"
     res["QUEST HANDS = HANDS / CONTROLLERS"] = hands_mode and q._hand_devices(t) == {}
+    q.cfg["quest_hands"] = "auto"
+
+    class P:                                       # the panel: 40 cm wide, 1 m ahead, facing you
+        panel_m = np.array([[1.0, 0, 0, 0.0], [0, 1.0, 0, 1.2], [0, 0, 1.0, -1.0]])
+        tex_w, tex_h, dash_mode, cfg = 800, 600, False, {"width_m": 0.4, "anchor": "world"}
+        main_x0, main_w = 0, None
+    for name in ("near_panel", "width_m", "side_bounds_m", "px_m", "_main_wh"):
+        setattr(P, name, VR.__dict__[name])
+    p = P()
+    p.quest_sides = lambda: {"left": 3}
+    at = lambda z: {"left": np.array([0.05, 1.2, -1.0 + z])}        # noqa: E731
+    res["Quest hand 12 cm from the panel: SteamVR laser off"] = M.quest_at_panel(p, at(0.12), True, False)
+    res["... 20 cm: not yet"] = not M.quest_at_panel(p, at(0.20), True, False)
+    res["... once near, stays near till 25 cm"] = M.quest_at_panel(p, at(0.20), True, True) and \
+        not M.quest_at_panel(p, at(0.30), True, True)
+    res["panel not shown: no"] = not M.quest_at_panel(p, at(0.05), False, False)
+    p.quest_sides = lambda: {}
+    res["no Quest: no"] = not M.quest_at_panel(p, at(0.05), True, False)
     res["SteamVR laser: on 3 s after the panel, off after 1 s more"] = M.LASER_SEEN_S == 3.0 and M.LASER_OFF_S == 1.0
     res["QUEST HANDS in SET"] = settings.BY_KEY["quest_hands"][5] == ("auto", "hands", "controllers")
     bad = [k for k, v in res.items() if not v]
@@ -1366,6 +1427,311 @@ def _():
     except zipfile.BadZipFile:
         res["a broken file: an error HandDeck catches"] = True
     bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("62", "CALIBRATE FINGER: CANCEL key with a countdown (60 s), only CANCEL / SKIP react to a click while "
+            "calibrating, the keys under it don't")
+def _():
+    from handdeck import panel
+    res = {}
+    panel.relayout("PILOT")
+    now = time.time()
+    c = {"step": 0, "side": "right", "t0": now - 15, "prog": 0.0}
+    cb = panel.calib_cancel_box()
+    mid = ((cb[0] + cb[2]) / 2, (cb[1] + cb[3]) / 2)
+    res["CANCEL hit"] = panel.calib_hit(c, *mid) == "cancel"
+    dots = panel.calib_points()
+    res["the dots and the keys under it: nothing"] = all(panel.calib_hit(c, u, v) is None for u, v in dots) and \
+        panel.calib_hit(c, 1404, 119) is None
+    res["CANCEL clear of the dots"] = all(not (cb[0] - 40 <= u <= cb[2] + 40 and cb[1] - 40 <= v <= cb[3] + 40)
+                                          for u, v in dots)
+    res["60 s, counts down"] = panel.CALIB_TIMEOUT_S == 60 and panel.calib_left(c, now) == 45 and \
+        panel.calib_left(c, now + 50) == 0
+    press = dict(c, stage="press", dips=[])
+    _key, sk = panel.press_boxes()
+    res["press test: SKIP"] = panel.calib_hit(press, (sk[0] + sk[2]) / 2, (sk[1] + sk[3]) / 2) == "skip" and \
+        panel.calib_hit(press, *mid) is None
+    ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0, "calib": c,
+          "values": {}}
+    img = panel.render(ui, None, set(), "demo")
+    img.save(os.path.join(tempfile.gettempdir(), "hd-test-calib.png"))
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("63", "alert light (edge glow): its picture goes to SteamVR as a file (raw pixels were refused), one per side; "
+            "SHOW HANDS in SET")
+def _():
+    res = {}
+
+    class Ov:
+        def __init__(self):
+            self.calls = []
+        def createOverlay(self, key, name):
+            return 77
+        def setOverlayWidthInMeters(self, o, w): pass
+        def setOverlaySortOrder(self, o, n): pass
+        def setOverlayFromFile(self, o, path):
+            self.calls.append(("file", path))
+        def setOverlayRaw(self, *a):
+            self.calls.append(("raw",))
+            raise RuntimeError("raw refused")
+        def setOverlayTransformAbsolute(self, *a): pass
+        def setOverlayColor(self, *a): pass
+        def setOverlayAlpha(self, *a): pass
+        def showOverlay(self, o):
+            self.calls.append(("show",))
+        def hideOverlay(self, o):
+            self.calls.append(("hide",))
+
+    class E:
+        pass
+    for name in ("edge_glow", "_edge_set_picture", "edge_picture"):
+        setattr(E, name, VR.__dict__[name])
+    e = E()
+    e.ov, e.cfg, e.log = Ov(), {"actions_dir": tempfile.mkdtemp()}, LOG.append
+    e.hmd_m = lambda: np.hstack([np.eye(3), np.array([[0.0], [1.6], [0.0]])])
+    e.edge_glow(0.8, (255, 40, 40), None)
+    files = [c[1] for c in e.ov.calls if c[0] == "file"]
+    res["picture from a file, shown"] = len(files) == 1 and os.path.exists(files[0]) and ("show",) in e.ov.calls
+    res["no raw pixels"] = ("raw",) not in e.ov.calls
+    from PIL import Image
+    im = np.asarray(Image.open(files[0]))
+    res["glow at the edge, clear in the middle"] = im.shape == (288, 512, 4) and im[0, 256, 3] > 150 and im[144, 256, 3] == 0
+    e.edge_glow(0.8, (255, 40, 40), "left")
+    files = [c[1] for c in e.ov.calls if c[0] == "file"]
+    res["one side: its own picture"] = len(files) == 2 and files[1].endswith("edge_left.png")
+    e.edge_glow(0.0)
+    res["hidden at 0"] = e.ov.calls[-1] == ("hide",)
+    res["no error logged"] = not [x for x in LOG if "edge glow" in x]
+    res["SHOW HANDS in SET"] = settings.BY_KEY["show_hands"][3] == "SHOW HANDS"
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("64", "CUSTOMIZE HANDDECK: the editor window's server (this PC only, with its key), Save to HandDeck writes "
+            "deck.json / layout.json and the panel switches, profiles, your own key pictures drawn on the panel")
+def _():
+    import base64
+    import io
+    import json as _json
+    import urllib.request
+    from PIL import Image
+    from handdeck import customize, icons, model, panel, streamdeck
+    res = {}
+    home = tempfile.mkdtemp()
+    cur = {"kind": "deck", "name": "StarDeck Plus", "data": streamdeck.load_standard("plus"), "source": "file"}
+    cz = customize.Customize(home, LOG.append, M.VERSION, lambda: cur)
+    res["server starts"] = cz.start() and cz.port
+
+    def call(path, body=None, token=cz.token, host=None):
+        h = {"Content-Type": "application/json"}
+        if token:
+            h["X-HandDeck-Token"] = token
+        if host:
+            h["Host"] = host
+        r = urllib.request.Request("http://127.0.0.1:%d%s" % (cz.port, path),
+                                   data=None if body is None else _json.dumps(body).encode(), headers=h)
+        try:
+            with urllib.request.urlopen(r, timeout=5) as f:
+                raw = f.read()
+                return f.status, (_json.loads(raw) if path.startswith("/api") else raw)
+        except urllib.error.HTTPError as e:
+            return e.code, {}
+    st, page = call("/")
+    res["the editor page, in its window mode"] = st == 200 and b"Customize HandDeck" in page and b"X-HandDeck-Token" in page
+    res["no key or another host: refused"] = call("/api/state", token=None)[0] == 403 and \
+        call("/api/state", host="example.com:%d" % cz.port)[0] == 403 and call("/api/save", {"kind": "deck"}, token="x")[0] == 403
+    st, s = call("/api/state")
+    res["state: what HandDeck uses now"] = st == 200 and s["current"]["name"] == "StarDeck Plus" and s["profiles"] == []
+    st, s = call("/api/save", {"kind": "deck", "name": "My XL", "data": streamdeck.load_standard("xl")})
+    res["save a deck: profile + deck.json, the panel switches"] = st == 200 and s["file"] == "my-xl" and \
+        cz.take_apply() == ("deck", "My XL") and streamdeck.clean(_json.load(open(os.path.join(home, "deck.json"))))["cols"] == 8
+    bio = io.BytesIO()
+    Image.new("RGBA", (300, 200), (230, 120, 30, 255)).save(bio, "PNG")
+    st, s = call("/api/icon", {"name": "My Logo.png", "png": "data:image/png;base64," + base64.b64encode(bio.getvalue()).decode()})
+    res["your picture: 144 px at most"] = st == 200 and s["icon"] == "my:my-logo" and \
+        Image.open(os.path.join(home, "icons", "my-logo.png")).size == (144, 96)
+    res["not a picture: refused"] = call("/api/icon", {"name": "x.png", "png": base64.b64encode(b"nope").decode()})[0] == 400
+    lay = {"pages": {"PILOT": [{"kind": "trigger", "action": "v_flightready", "label": "READY", "icon": "my:my-logo"}]}}
+    st, s = call("/api/save", {"kind": "layout", "name": "Logo page", "data": lay})
+    res["save HandDeck pages: layout.json"] = st == 200 and cz.take_apply() == ("layout", "Logo page") and \
+        _json.load(open(os.path.join(home, "layout.json")))["pages"]["PILOT"][0]["icon"] == "my:my-logo"
+    res["a path as a profile: refused"] = call("/api/use", {"file": "../config"})[0] == 400 and \
+        call("/api/delete", {"file": "..\\\\x"})[0] == 400
+    st, s = call("/api/profile", {"file": "my-xl"})
+    res["open a profile"] = st == 200 and s["kind"] == "deck" and len(s["data"]["pages"]) > 5
+    st, s = call("/api/delete", {"file": "my-xl"})
+    res["delete a profile"] = st == 200 and [p["file"] for p in s["profiles"]] == ["logo-page"]
+    # HandDeck reads the layout again (Save to HandDeck while it runs) and draws your picture on the key
+    model.set_style("handdeck")
+    model.load_layout(os.path.join(home, "layout.json"), LOG.append)
+    icons.MY_DIR = os.path.join(home, "icons")
+    res["the layout's key"] = model.HD_PAGES["PILOT"][0]["icon"] == "my:my-logo"
+    pic = icons.get("my:my-logo", 58, (255, 255, 255))
+    res["your picture as the key's icon, its own colours"] = pic is not None and pic.size == (58, 58) and \
+        pic.getpixel((29, 29))[:3] == (230, 120, 30)
+    panel.relayout("PILOT")
+    ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0, "values": {}}
+    img = panel.render(ui, None, set(), "demo").convert("RGB")
+    b = panel.LAYOUT.box(("btn", 0))
+    px = [img.getpixel((x, y)) for x in range(int(b[0]), int(b[2]), 3) for y in range(int(b[1]), int(b[3]), 3)]
+    res["drawn on the panel"] = any(abs(p[0] - 230) < 12 and abs(p[1] - 120) < 12 and abs(p[2] - 30) < 12 for p in px)
+    model.reset_layout()
+    res["HandDeck's own pages again"] = model.HD_PAGES["PILOT"][0].get("icon") != "my:my-logo"
+    icons.MY_DIR = None
+    cz.server.shutdown()
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("65", "SIDE PAGES and SIZE like a window: pull a side edge out (pinch) and a page stands beside the panel, the "
+            "panel itself stays put; its own tabs and keys work; push it back and it goes; a corner resizes with the "
+            "opposite corner still; SET > SIDE PAGES")
+def _():
+    from handdeck import model, panel
+    res = {}
+    model.set_style("handdeck")
+    panel.SIDES_ON = True
+    panel.relayout("PILOT")
+    panel.set_sides([], [], "PILOT")
+    W, H, G = panel.W, panel.H, panel.SIDE_GAP
+
+    class Ov:
+        def __init__(self):
+            self.t = None
+            self.w = None
+        def setOverlayTransformAbsolute(self, h, u, m34):
+            self.t = np.array([[m34.m[r][c] for c in range(4)] for r in range(3)])
+        def setOverlayWidthInMeters(self, h, w):
+            self.w = w
+        def setOverlayMouseScale(self, h, sc): pass
+
+    class FV:
+        pass
+    for name in ("to_panel", "px_m", "_main_wh", "_ov_m", "_apply_ov", "side_bounds_m", "resize_live", "panel_point",
+                 "near_panel", "width_m", "_resized", "_panels"):
+        setattr(FV, name, VR.__dict__[name])
+    v = FV()
+    v.ov, v.cfg, v.log, v.dash_mode = Ov(), {"width_m": 0.34, "anchor": "world"}, LOG.append, False
+    v.panel, v.back, v._wease = 1, None, None
+    v.panel_m = np.array([[1.0, 0, 0, 0.0], [0, 1.0, 0, 1.2], [0, 0, 1.0, -0.6]])
+    v.tex_w, v.tex_h, v.main_x0, v.main_w = W, H, 0, W
+    v.pinch = {}
+
+    def show(img):                      # what upload_panel does with the picture's size and the panel's place in it
+        v.tex_w, v.tex_h = img.size
+        v.main_x0, v.main_w = panel.main_x0(), panel.W
+        v._resized(*img.size)
+        v._apply_ov()
+    ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0, "values": {}}
+    show(panel.render(ui, None, set(), "demo"))
+    centre = v.panel_point(W / 2, H / 2).copy()
+    s = v.px_m()
+    res["one page: as before"] = v.tex_w == W and abs(s - 0.34 / 768) < 1e-9 and np.allclose(v.ov.t[:, 3], centre)
+
+    # pinch the right edge and pull it out by one page
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "anchor": "world"}, types.SimpleNamespace(
+        frame=None, allowed=set(), status="demo", fire=lambda *a, **k: fired.append(a)))
+    fired = []
+    saved = []
+    rz = M.Resizer(v.cfg)
+    rz.on_sides = lambda: saved.append(panel.side_names())
+    edge = v.panel_point(W - 4, H / 2) + np.array([0.0, 0.0, 0.02])
+    t = 100.0
+    v.pinch = {}
+    rz.update(v, deck, {"right": edge}, t, True)
+    res["a fingertip at the edge shows the handles"] = deck.ui["handles"] == M.Resizer.ALL and deck.ui["handle_hot"] == "right"
+    for k in range(30):                                   # pinch there for a moment: taken
+        t += 1 / 60
+        v.pinch = {"right": (0.012, edge)}
+        held = rz.update(v, deck, {"right": edge}, t, True)
+    res["pinched 0.15 s: the handle is held"] = held and rz.on and rz.on["handle"] == "right"
+    for k in range(40):
+        t += 1 / 60
+        p = edge + np.array([(W + G) * s * (k + 1) / 40.0, 0.0, 0.0])
+        v.pinch = {"right": (0.012, p)}
+        rz.update(v, deck, {"right": p}, t, True)
+        if panel.side_count() and v.tex_w != panel.full_size()[0]:
+            show(panel.render(ui, None, set(), "demo"))
+    img = panel.render(ui, None, set(), "demo")
+    show(img)
+    res["pulled out one page: a page beside it"] = panel.side_names() == ([], ["INFO"]) and saved[-1] == ([], ["INFO"]) \
+        and img.size == (2 * W + G, H)
+    res["the panel itself stayed put"] = np.allclose(v.panel_point(W / 2, H / 2), centre) and \
+        np.allclose(v.ov.t[:, 3], centre + np.array([(W + G) / 2 * s, 0, 0]))
+    u, vv, z, inside = v.to_panel(v.panel_point(W + G + W / 2, H / 2))
+    res["the side page's middle"] = abs(u - (W + G + W / 2)) < 1e-6 and inside
+    v.pinch = {"right": (0.08, p)}
+    rz.update(v, deck, {}, t + 0.1, True)
+    res["let go"] = rz.on is None
+    img.save(os.path.join(tempfile.gettempdir(), "hd-test-sides.png"))
+    # its own tabs and keys
+    tb = panel.SIDES["right"][0]["layout"].tabs["MY"]
+    hu = W + G + (tb[0] + tb[2]) / 2
+    target = panel.hit_any(hu, (tb[1] + tb[3]) / 2)
+    deck.press(target, False)
+    res["its tab: that page there, the panel stays on PILOT"] = target == ("side", ("right", 0), ("tab", "MY")) and \
+        panel.SIDES["right"][0]["page"] == "MY" and deck.ui["page"] == "PILOT"
+    rc = panel.SIDES["right"][0]["layout"].tabs["RECENTER"]
+    res["no RECENTER or SET there"] = panel.hit_any(W + G + (rc[0] + rc[2]) / 2, (rc[1] + rc[3]) / 2) is None
+    panel.SIDES["right"][0]["page"] = "PILOT"
+    deck.ui["page"] = "SHIP"
+    ki = [i for i, b in enumerate(model.HD_PAGES["PILOT"]) if b and b["kind"] == "trigger" and not b.get("hold")][0]
+    b0 = panel.SIDES["right"][0]["layout"].cells[ki]
+    tgt = panel.hit_any(W + G + (b0[0] + b0[2]) / 2, (b0[1] + b0[3]) / 2)
+    deck.tele.allowed = None
+    deck.press(tgt, False)
+    res["a key on it sends its own action"] = tgt == ("side", ("right", 0), ("btn", ki)) and fired and \
+        fired[-1][0] == model.HD_PAGES["PILOT"][ki]["action"] and deck.ui["page"] == "SHIP"
+    hd = deck.hold_for(tgt)
+    res["hold time as on the panel"] = hd == 0.5
+    # push it back
+    v.pinch = {}
+    rz2 = M.Resizer(v.cfg)
+    rz2.on_sides = rz.on_sides
+    edge2 = v.panel_point(W + G + W - 4, H / 2) + np.array([0.0, 0.0, 0.02])
+    t += 1
+    for k in range(30):
+        t += 1 / 60
+        v.pinch = {"right": (0.012, edge2)}
+        rz2.update(v, deck, {"right": edge2}, t, True)
+    for k in range(40):
+        t += 1 / 60
+        p = edge2 - np.array([(W + G) * s * (k + 1) / 40.0, 0.0, 0.0])
+        v.pinch = {"right": (0.012, p)}
+        rz2.update(v, deck, {"right": p}, t, True)
+    v.pinch = {"right": (0.08, p)}
+    rz2.update(v, deck, {}, t + 0.1, True)
+    show(panel.render(ui, None, set(), "demo"))
+    res["pushed back: one page again, in its place"] = panel.side_count() == 0 and v.tex_w == W and \
+        np.allclose(v.ov.t[:, 3], centre)
+    # a corner: bigger, the opposite corner stays
+    opp = v.panel_point(0, 0).copy()
+    corner = v.panel_point(W - 2, H - 2) + np.array([0.0, 0.0, 0.02])
+    rz3 = M.Resizer(v.cfg)
+    sizes = []
+    rz3.on_size = lambda: sizes.append(v.cfg["width_m"])
+    for k in range(30):
+        t += 1 / 60
+        v.pinch = {"left": (0.012, corner)}
+        rz3.update(v, deck, {"left": corner}, t, True)
+    d = corner - opp
+    for k in range(30):
+        t += 1 / 60
+        p = opp + d * (1.0 + 0.25 * (k + 1) / 30.0)
+        v.pinch = {"left": (0.012, p)}
+        rz3.update(v, deck, {"left": p}, t, True)
+    v.pinch = {"left": (0.08, p)}
+    rz3.update(v, deck, {}, t + 0.1, True)
+    res["corner: 25 % bigger (SIZE), saved"] = abs(v.cfg["width_m"] - 0.42) < 0.011 and sizes and sizes[-1] == v.cfg["width_m"]
+    res["the opposite corner stayed"] = np.allclose(v.panel_point(0, 0), opp, atol=0.002)
+    # SET > SIDE PAGES
+    res["SET > SIDE PAGES (page 18)"] = settings.SET_LIST.index(settings.BY_KEY["side_pages"]) // 3 + 1 == 18 and \
+        settings.show("side_pages", 2) == "2 (3 PAGES)"
+    panel.set_sides([], [], "PILOT")
+    bad = [k for k, val in res.items() if not val]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 

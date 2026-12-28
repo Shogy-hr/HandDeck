@@ -738,9 +738,17 @@ PAGE_ICON = {"flight": "master_mode", "pilot": "master_mode", "mining": "goto_mi
              "scanning": "goto_scan", "social": "goto_social", "on foot": "mobiglas", "ship": "pwr_all"}
 
 
+MY_DIR = None        # the HandDeck folder's icons folder: your own key pictures (CUSTOMIZE HANDDECK), "my:<name>"
+
+
+def is_mine(name):
+    return isinstance(name, str) and name.startswith("my:")
+
+
 def key_for(btn):
-    """Which icon a button uses: one chosen in the editor, else its field, action, page or special kind."""
-    if btn.get("icon") in DRAW:
+    """Which icon a button uses: one chosen in the editor (or your own picture), else its field, action, page or
+    special kind."""
+    if btn.get("icon") in DRAW or is_mine(btn.get("icon")):
         return btn["icon"]
     if btn.get("kind") == "goto":
         t = str(btn.get("target", ""))
@@ -757,6 +765,8 @@ def key_for(btn):
 
 def get(name, size, color):
     """The icon as an RGBA image (None when there is no icon of that name)."""
+    if is_mine(name):
+        return _mine(name[3:], size)
     k = (name, size, color)
     if k in _CACHE:
         return _CACHE[k]
@@ -768,3 +778,28 @@ def get(name, size, color):
     im = pen.img.resize((size, size), Image.LANCZOS)
     _CACHE[k] = im
     return im
+
+
+def _mine(base, size):
+    """Your own picture (PNG in HandDeck\\icons), fitted into size x size, its own colours. None if it's gone."""
+    import os
+    import re
+    if MY_DIR is None or not re.match(r"^[a-z0-9][a-z0-9_-]{0,39}$", base):
+        return None
+    path = os.path.join(MY_DIR, base + ".png")
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return None
+    k = ("my", base, size, mt)
+    if k in _CACHE:
+        return _CACHE[k]
+    try:
+        im = Image.open(path).convert("RGBA")
+    except Exception:
+        return None
+    im.thumbnail((size, size), Image.LANCZOS)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.alpha_composite(im, ((size - im.width) // 2, (size - im.height) // 2))
+    _CACHE[k] = out
+    return out
