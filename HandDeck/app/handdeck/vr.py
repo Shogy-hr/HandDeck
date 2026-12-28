@@ -13,6 +13,8 @@ import time
 import numpy as np
 import openvr
 
+from handdeck import handpic
+
 INDEX_TIP = 10          # HandSkeletonBone: eBone_IndexFinger4
 INDEX_MID = 8           # eBone_IndexFinger2 (the middle joint): with the tip it gives the finger's direction
 THUMB_TIP = 5           # eBone_Thumb3
@@ -176,7 +178,7 @@ class VR:
             self.ov.setOverlaySortOrder(h, 10)
         self.dot = self.ov.createOverlay("shogy.handdeck.tip", "HandDeck fingertip")
         self.ov.setOverlayWidthInMeters(self.dot, 0.012)
-        self.ov.setOverlaySortOrder(self.dot, 11)
+        self.ov.setOverlaySortOrder(self.dot, 20)       # above the drawn hands (SHOW HANDS)
         self._upload_dot()
         self.panel_m = None      # 3x4 panel pose in standing space
         self.dot_shown = False
@@ -194,7 +196,8 @@ class VR:
         self.tex_w = self.tex_h = None
         self.main_x0, self.main_w = 0, None     # SIDE PAGES: where the panel itself sits in the panel picture
         self._buf = None
-        self.hand_bones, self._hand_ov, self._hand_shown = {}, {}, set()
+        self.hand_bones, self._hand_pics, self._d3d = {}, {}, None
+        self._rec_q = {}
         self.raw_tip, self._moved = {}, {}
         self._gun, self._fist = {}, {}
         self.ume = None          # umeframe.Fingers: finger data straight from UmeFrame's driver (main.py starts it)
@@ -1071,6 +1074,45 @@ class VR:
         idx = self._quest_ctl.get(side)
         return idx is not None and not self._resting(idx, now or time.time(), 2.0)
 
+    def bare_hand_sure(self):
+        """A bare hand HandDeck is sure of: a hand-tracking device, or a Quest hand that hand tracking drives (AUTO
+        has decided so, or QUEST HANDS is on HANDS). A Quest device not sorted out yet doesn't count."""
+        for side, idx in (getattr(self, "_hands", None) or {}).items():
+            if not self.pose_ok(idx):
+                continue
+            if self._quest_ctl.get(side) == idx:
+                if self.cfg.get("quest_hands", "auto") == "hands" or (self._qm.get(side) or {}).get("mode") == "hand":
+                    return True
+                continue
+            return True
+        return False
+
+    def quest_free_hands(self):
+        """True when a Quest is there and none of its devices works as a controller just now (hands, or not sorted
+        out yet): SteamVR's laser has no business on the panel then."""
+        if not self._quest_ctl:
+            return False
+        mode = self.cfg.get("quest_hands", "auto")
+        if mode in ("hands", "controllers"):
+            return mode == "hands"
+        return not any((self._qm.get(s) or {}).get("mode") == "ctl" for s in self._quest_ctl)
+
+    def quest_points(self):
+        """{side: where a Quest hand or controller presses}, from its pose alone, never from the finger data:
+        SteamVR holds the finger data back while its laser is on, and a point that jumped when the laser went on or
+        off made the laser blink (0.9.17)."""
+        out = {}
+        for side, idx in self.quest_sides().items():
+            if not self.pose_ok(idx):
+                continue
+            dm = self.device_m(idx)
+            if dm is None:
+                continue
+            q = self._qm.get(side)
+            off = self.ctl_tip_offset(side) if q is not None and q["mode"] == "ctl" else self._hand_offset(side)
+            out[side] = dm[:, :3] @ np.asarray(off, dtype=float) + dm[:, 3]
+        return out
+
     QUEST_FLAT = 0.012       # finger curl: "lying at 0" (the controllers' fingers when no button is touched)
     QUEST_THUMB_CTL = 0.15   # the thumb on a controller (seen 0.01-0.10; a real open hand's thumb sits higher)
     QUEST_TI_CTL = 0.11      # thumb tip to index tip on a controller (seen 12-14 cm)
@@ -1282,6 +1324,7 @@ class VR:
                             dmq = self.device_m(dev)
                             self._quest_seen(side, curls, now, ti=ti, tips4=tips4,
                                              pos=None if dmq is None else dmq[:, 3].copy(), ok=self.pose_ok(dev))
+                            self._rec_q[side] = (now, curls, tips4, ti)       # for the BLACK BOX
                         except Exception as e:
                             if not getattr(self, "_quest_err", None):
                                 self._quest_err = True
@@ -1824,15 +1867,22 @@ class VR:
         except Exception as e:
             self.log("SteamVR laser on the panel: can't change it (%r)" % e)
 
-    def near_panel(self, p, front=0.12, margin=0.05):
-        """True when a point is in front of the panel (or just behind its surface) and over it (or its side pages),
-        give or take margin."""
+    def near_panel(self, p, front=0.12, margin=0.05, back=0.03):
+        """True when a point is in front of the panel (or up to back behind its surface) and over it (or its side
+        pages), give or take margin."""
         if self.panel_m is None or self.tex_w is None:
             return False
         m = self.panel_m
         loc = m[:, :3].T @ (p - m[:, 3])
         x0, x1, y0, y1 = self.side_bounds_m()
-        return -0.03 <= loc[2] <= front and x0 - margin <= loc[0] <= x1 + margin and y0 - margin <= loc[1] <= y1 + margin
+        return -back <= loc[2] <= front and x0 - margin <= loc[0] <= x1 + margin and y0 - margin <= loc[1] <= y1 + margin
+
+    def panel_depth(self, p):
+        """How far a point is in front of the panel (m; behind it: negative), or None without a panel."""
+        if self.panel_m is None:
+            return None
+        m = self.panel_m
+        return float((m[:, :3].T @ (p - m[:, 3]))[2])
 
     def width_m(self):
         """The panel's real width: our own setting, the wrist size, or what SteamVR gave its window.
@@ -2002,13 +2052,32 @@ class VR:
             pass
         self._apply_ov()
 
-    def show_dot(self, p, dim=False):
+    def show_dot(self, p, dim=False, facing=False):
+        """The fingertip dot at p (None hides it); facing: turned towards your eyes (FINGER DOT ALWAYS, away from
+        the panel), else lying on the panel."""
         try:
-            self._show_dot(p, dim)
+            self._show_dot(p, dim, facing)
         except openvr.OpenVRError:
             pass
 
-    def _show_dot(self, p, dim=False):
+    def _facing_m(self, p):
+        """3x4 at p turned towards your eyes (a dot in the air)."""
+        h = self.hmd_m()
+        m = np.eye(3, 4)
+        if h is not None:
+            z = h[:, 3] - p
+            nz = float(np.linalg.norm(z))
+            if nz > 1e-4:
+                z = z / nz
+                x = np.cross(np.array([0.0, 1.0, 0.0]), z)
+                if float(np.linalg.norm(x)) < 1e-4:
+                    x = np.array([1.0, 0.0, 0.0])
+                x = x / float(np.linalg.norm(x))
+                m[:, 0], m[:, 1], m[:, 2] = x, np.cross(z, x), z
+        m[:, 3] = p
+        return m
+
+    def _show_dot(self, p, dim=False, facing=False):
         if p is not None and dim != self.dot_dim:
             self.dot_dim = dim
             self._upload_dot(dim)
@@ -2017,12 +2086,63 @@ class VR:
                 self.ov.hideOverlay(self.dot)
                 self.dot_shown = False
             return
-        m = np.array(self.panel_m) if self.panel_m is not None else np.eye(3, 4)
-        m[:, 3] = p
+        if facing or self.panel_m is None:
+            m = self._facing_m(p)
+        else:
+            m = np.array(self.panel_m)
+            m[:, 3] = p
         self.ov.setOverlayTransformAbsolute(self.dot, openvr.TrackingUniverseStanding, np_to_m34(m))
         if not self.dot_shown:
             self.ov.showOverlay(self.dot)
             self.dot_shown = True
+
+    @staticmethod
+    def _dot_picture(gold):
+        n = 32
+        a = np.zeros((n, n, 4), dtype=np.uint8)
+        yy, xx = np.mgrid[0:n, 0:n]
+        r = np.hypot(xx - n / 2 + 0.5, yy - n / 2 + 0.5)
+        if gold:
+            a[..., 0], a[..., 1], a[..., 2] = 255, 220, 120
+            a[..., 3] = np.clip((n / 2 - r) * 80, 0, 255).astype(np.uint8)
+        else:
+            a[..., 0], a[..., 1], a[..., 2] = 150, 205, 225
+            a[..., 3] = (np.clip((n / 2 - 3 - r) * 80, 0, 255) * 0.55).astype(np.uint8)
+        return a
+
+    def show_dot2(self, p, gold=False):
+        """FINGER DOT ALWAYS: the dot on the other hand (faint; gold when both hands are main hands). Its picture
+        goes to SteamVR as a file."""
+        d2 = getattr(self, "_dot2", None)
+        try:
+            if p is None:
+                if d2 and d2["shown"]:
+                    self.ov.hideOverlay(d2["o"])
+                    d2["shown"] = False
+                return
+            if d2 is None:
+                o = self.ov.createOverlay("shogy.handdeck.tip2", "HandDeck fingertip")
+                self.ov.setOverlayWidthInMeters(o, 0.012)
+                self.ov.setOverlaySortOrder(o, 20)
+                d2 = self._dot2 = {"o": o, "shown": False, "gold": None}
+            if not d2:
+                return
+            if d2["gold"] != gold:
+                self.set_tex(d2["o"], "dot_gold" if gold else "dot_faint", self._dot_picture(gold))
+                d2["gold"] = gold
+            self.ov.setOverlayTransformAbsolute(d2["o"], openvr.TrackingUniverseStanding, np_to_m34(self._facing_m(p)))
+            if not d2["shown"]:
+                self.ov.showOverlay(d2["o"])
+                d2["shown"] = True
+        except openvr.OpenVRError as e:
+            if d2 is None or d2:
+                self.log("FINGER DOT: can't show the second dot (%r)" % (e,))
+            self._dot2 = False
+
+    def bare_tips(self):
+        """{side: fingertip} of the bare hands from the last fingertips() (FINGER DOT ALWAYS)."""
+        now = time.time()
+        return {s: v[0] for s, v in self._last.items() if len(v) > 2 and v[2] and now - v[1] < 0.3}
 
     # --- your hands, drawn by HandDeck (so they show on a stream / recording too) ------------------------
     # OpenVR hand skeleton: 1 wrist, 2-5 thumb, 6-10 index, 11-15 middle, 16-20 ring, 21-25 little finger
@@ -2038,68 +2158,39 @@ class VR:
         self._texbufs = getattr(self, "_texbufs", []) + [buf]
         return buf
 
-    def _hand_textures(self):
-        """A round joint, a finger piece (shaded like a cylinder, square ends: the joints under it round them
-        off) and a palm wider at the knuckles. Solid, so parts that overlap don't show seams."""
-        if getattr(self, "_htex", None):
-            return self._htex
-        r, g, b = self.HAND_RGB
+    def set_tex(self, o, name, a):
+        """Gives an overlay its picture through a PNG file (written once per name; SteamVR loads it itself), like
+        the panel. Raw pixels only if the file can't be written: in 0.9.17 SteamVR refused raw pictures
+        (RequestFailed) for the hands, the alert light and the controller ghost, while the panel's files always
+        worked."""
+        files = self.__dict__.setdefault("_tex_files", {})
+        path = files.get(name)
+        if path is None:
+            try:
+                from PIL import Image
+                path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "tex_%s.png" % name))
+                Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA").save(path, compress_level=1)
+                files[name] = path
+            except (OSError, ValueError) as e:
+                self.log("picture %s: can't write it (%r), sending it as pixels" % (name, e))
+                path = None
+        if path is not None:
+            self.ov.setOverlayFromFile(o, path)
+            return
+        h, w = a.shape[:2]
+        self.ov.setOverlayRaw(o, self._tex(a), w, h, 4)
 
-        def rgba(shade, alpha):
-            a = np.zeros(shade.shape + (4,))
-            for c, v in enumerate((r, g, b)):
-                a[..., c] = np.clip(v * shade, 0, 255)
-            a[..., 3] = np.clip(alpha, 0, 1) * 255
-            return a
-        n = 64
-        yy, xx = np.mgrid[0:n, 0:n] + 0.5
-        d = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
-        dot = rgba(1.0 - 0.18 * d ** 2, (1 - d) * 18)
-        bw, bh = 256, 32
-        yy, xx = np.mgrid[0:bh, 0:bw] + 0.5
-        e = np.abs(yy - bh / 2) / (bh / 2)
-        bar = rgba(1.0 - 0.18 * e ** 2, (1 - e) * 18)
-        pw, ph = 64, 64
-        yy, xx = np.mgrid[0:ph, 0:pw] + 0.5
-        half = 0.36 + 0.14 * (1 - yy / ph)                 # half width: 0.50 at the knuckles (top), 0.36 at the wrist
-        rad = 12.0
-        dx = np.maximum(np.abs(xx - pw / 2) - (half * pw - rad), 0)
-        dy = np.maximum(np.abs(yy - ph / 2) - (ph / 2 - rad), 0)
-        dd = np.hypot(dx, dy)
-        palm = rgba(0.93 + 0.0 * dd, (rad - dd) * 0.6)
-        self._htex = {"dot": (self._tex(dot), n, n), "bar": (self._tex(bar), bw, bh), "palm": (self._tex(palm), pw, ph)}
-        return self._htex
-
-    def _hand_overlays(self, side):
-        """The overlays of one hand, made the first time it shows: palm, finger pieces and joints."""
-        if side in self._hand_ov:
-            return self._hand_ov[side]
-        tex = self._hand_textures()
-        parts = [("palm", None)]
-        for f, chain in enumerate(self.FINGERS):
-            for k in range(3):
-                parts.append(("bar", (f, k)))
-            for k in range(4):
-                parts.append(("dot", (f, k)))
-        out = []
-        try:
-            for i, (kind, where) in enumerate(parts):
-                o = self.ov.createOverlay("shogy.handdeck.hand.%s.%d" % (side, i), "HandDeck hand")
-                buf, w, h = tex[kind]
-                self.ov.setOverlayRaw(o, buf, w, h, 4)
-                self.ov.setOverlaySortOrder(o, {"palm": 12, "dot": 13, "bar": 14}[kind])
-                out.append({"o": o, "kind": kind, "at": where, "w": 0.0, "u": 1.0, "shown": False})
-        except openvr.OpenVRError as e:
-            self.log("can't draw the %s hand (%r)" % (side, e))
-            out = []
-        self._hand_ov[side] = out
-        return out
-
-    def _place(self, slot, m, width, u=None):
+    def _place(self, slot, m, width, u=None, right=False):
+        """right: the part of the picture shown (u) ends at its right edge (a fingertip piece keeps its round end),
+        else it is the middle part."""
         o = slot["o"]
         if u is not None and abs(u - slot["u"]) > 0.01:
             b = openvr.VRTextureBounds_t()
-            b.uMin, b.uMax, b.vMin, b.vMax = 0.5 - u / 2, 0.5 + u / 2, 0.0, 1.0
+            if right:
+                b.uMin, b.uMax = 1.0 - u, 1.0
+            else:
+                b.uMin, b.uMax = 0.5 - u / 2, 0.5 + u / 2
+            b.vMin, b.vMax = 0.0, 1.0
             self.ov.setOverlayTextureBounds(o, b)
             slot["u"] = u
         if abs(width - slot["w"]) > 0.0005:
@@ -2137,84 +2228,182 @@ class VR:
         z = z / nz
         return x, np.cross(z, x), z
 
+    # --- SHOW HANDS (0.9.18): each bare hand one picture (handpic: an outline, like a Quest's own hands but ours),
+    # given to SteamVR as a DirectX texture every frame; files on two overlays in turn if DirectX can't be used ------
+    HAND_HZ = 30.0           # new hand pictures a second (DirectX)
+    HAND_FILE_HZ = 6.0       # ... through files (SteamVR needs a moment to load each one)
+    HAND_FILE_SWAP_S = 0.09  # a file picture shows this long after it was handed over (it is loaded by then)
+
+    def _hand_slot(self, side):
+        """The overlay(s) of one hand's picture, made the first time it shows; False if they can't be made."""
+        hs = self.__dict__.setdefault("_hand_pics", {})
+        if side in hs:
+            return hs[side]
+        if getattr(self, "_d3d", None) is None and not getattr(self, "_d3d_failed", False):
+            try:
+                from handdeck import d3dtex
+                self._d3d = d3dtex.Device(luid=self.sys.getOutputDevice(openvr.TextureType_DirectX),
+                                          adapter=self.sys.getDXGIOutputInfo())
+                self.log("SHOW HANDS: the hand pictures go to SteamVR as DirectX textures (%s, level %x)" % (
+                    self._d3d.name, self._d3d.level))
+            except Exception as e:
+                self._d3d, self._d3d_failed = None, True
+                self.log("SHOW HANDS: no DirectX texture (%r); the hand pictures go through files (slower)" % (e,))
+        slot = False
+        try:
+            o = self.ov.createOverlay("shogy.handdeck.hand.%s" % side, "HandDeck hand")
+            self.ov.setOverlayWidthInMeters(o, handpic.SIZE_M)
+            self.ov.setOverlaySortOrder(o, 12)
+            slot = {"o": o, "shown": False, "t": 0.0}
+            if self._d3d is not None:
+                slot["tex"] = self._d3d.texture(handpic.N, handpic.N)
+                slot["vt"] = openvr.Texture_t()
+                slot["vt"].handle = slot["tex"].value
+                slot["vt"].eType = openvr.TextureType_DirectX
+                slot["vt"].eColorSpace = openvr.ColorSpace_Auto
+            else:
+                o2 = self.ov.createOverlay("shogy.handdeck.hand.%s.2" % side, "HandDeck hand")
+                self.ov.setOverlayWidthInMeters(o2, handpic.SIZE_M)
+                self.ov.setOverlaySortOrder(o2, 12)
+                slot.update({"o2": o2, "shown2": False, "front": 0, "swap": 0.0, "m_next": None, "flip": 0})
+        except Exception as e:
+            self.log("can't draw the %s hand (%r)" % (side, e))
+            slot = False
+        hs[side] = slot
+        return slot
+
+    def _hand_hide(self, slot):
+        for k, sk in (("o", "shown"), ("o2", "shown2")):
+            if slot.get(k) is not None and slot.get(sk):
+                try:
+                    self.ov.hideOverlay(slot[k])
+                except openvr.OpenVRError:
+                    pass
+                slot[sk] = False
+
+    def _hand_show(self, side, slot, pic, m, now):
+        """Hands the new picture to SteamVR and puts it where the hand is."""
+        if "tex" in slot:
+            self._d3d.update(slot["tex"], pic)
+            self.ov.setOverlayTexture(slot["o"], slot["vt"])
+            self.ov.setOverlayTransformAbsolute(slot["o"], openvr.TrackingUniverseStanding, np_to_m34(m))
+            if not slot["shown"]:
+                self.ov.showOverlay(slot["o"])
+                slot["shown"] = True
+            return
+        # files: the new picture loads into the hidden overlay, which takes over once it has had time to load
+        keys = (("o", "shown"), ("o2", "shown2"))
+        back_o, back_s = keys[1 - slot["front"]]
+        front_o, front_s = keys[slot["front"]]
+        slot["flip"] = 1 - slot["flip"]
+        path = os.path.abspath(os.path.join(self.cfg["actions_dir"], "hand_%s_%d.png" % (side, slot["flip"])))
+        from PIL import Image
+        Image.fromarray(pic, "RGBA").save(path, compress_level=1)
+        self.ov.setOverlayFromFile(slot[back_o], path)
+        self.ov.setOverlayTransformAbsolute(slot[back_o], openvr.TrackingUniverseStanding, np_to_m34(m))
+        slot["swap"] = now + self.HAND_FILE_SWAP_S
+        slot["pending"] = (back_o, back_s, front_o, front_s)
+
+    def _hand_swap(self, slot, now):
+        p = slot.get("pending")
+        if not p or now < slot["swap"]:
+            return
+        back_o, back_s, front_o, front_s = p
+        self.ov.showOverlay(slot[back_o])
+        slot[back_s] = True
+        if slot[front_s]:
+            self.ov.hideOverlay(slot[front_o])
+            slot[front_s] = False
+        slot["front"] = 1 - slot["front"]
+        slot["pending"] = None
+
     def draw_hands(self, on):
-        """Draws each tracked hand (palm, fingers, round joints), facing your eyes. Hidden without finger data,
-        or when SHOW HANDS is off."""
+        """SHOW HANDS: each bare hand as an outline (one picture, drawn from the hand's bones as your eyes see it and
+        standing at the hand). Hidden without finger data, while a controller is in that hand (SteamVR draws it, or
+        the CONTROLLER GHOST), or when SHOW HANDS is off."""
         now = time.time()
         hf = self._head_frame() if on else None
+        bare = set(self._hand_devices(now).values()) if on else set()
+        hs = self.__dict__.setdefault("_hand_pics", {})
         for side in ("left", "right"):
             hb = self.hand_bones.get(side)
-            ok = on and hf is not None and hb is not None and now - hb[2] < 0.25
+            ok = on and hf is not None and hb is not None and now - hb[2] < 0.25 and hb[0] in bare
             dm = self.device_m(hb[0]) if ok else None
             if dm is None:
-                if side in self._hand_shown:
-                    for slot in self._hand_ov.get(side, []):
-                        try:
-                            self._hide(slot)
-                        except openvr.OpenVRError:
-                            pass
-                    self._hand_shown.discard(side)
+                if hs.get(side):
+                    self._hand_hide(hs[side])
+                    hs[side].pop("pending", None)
                 continue
-            ovs = self._hand_overlays(side)
-            if not ovs:
+            slot = self._hand_slot(side)
+            if not slot:
                 continue
-            pts = (dm[:, :3] @ hb[1].T).T + dm[:, 3]
-            head = hf[0]
-            bw, bh = self._htex["bar"][1:]
             try:
-                for slot in ovs:
-                    if slot["kind"] == "palm":
-                        wrist, k1, k4 = pts[1], pts[7], pts[22]
-                        top = (k1 + k4) / 2
-                        x = k4 - k1
-                        wx = float(np.linalg.norm(x))
-                        y = top - wrist
-                        hy = float(np.linalg.norm(y))
-                        if wx < 0.02 or hy < 0.02:
-                            self._hide(slot)
-                            continue
-                        x = x / wx
-                        y = y - x * float(y @ x)
-                        y = y / max(float(np.linalg.norm(y)), 1e-6)
-                        z = np.cross(x, y)
-                        if float(z @ (head - top)) < 0:          # the side you look at
-                            x, z = -x, -z
-                        m = np.zeros((3, 4))
-                        pw = wx + 0.024
-                        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, y, z, top + y * (0.010 - pw / 2)
-                        self._place(slot, m, pw)
+                if "tex" not in slot:
+                    self._hand_swap(slot, now)
+                    if slot.get("pending") or now - slot["t"] < 1.0 / self.HAND_FILE_HZ:
                         continue
-                    f, k = slot["at"]
-                    chain = self.FINGERS[f]
-                    if slot["kind"] == "dot":
-                        t = self.THICK[f][min(k, 2)]
-                        at = pts[chain[k]]
-                        z = head - at
-                        z = z / max(float(np.linalg.norm(z)), 1e-6)
-                        x = np.cross(np.array([0.0, 1.0, 0.0]), z)
-                        if float(np.linalg.norm(x)) < 1e-6:
-                            x = np.array([1.0, 0.0, 0.0])
-                        x = x / float(np.linalg.norm(x))
-                        m = np.zeros((3, 4))
-                        m[:, 0], m[:, 1], m[:, 2], m[:, 3] = x, np.cross(z, x), z, at
-                        self._place(slot, m, t)
-                        continue
-                    a, b = pts[chain[k]], pts[chain[k + 1]]
-                    v = b - a
-                    ln = float(np.linalg.norm(v))
-                    t = self.THICK[f][k]
-                    ax = self._facing(v / ln, (a + b) / 2, head) if ln > 0.004 else None
-                    if ax is None:
-                        self._hide(slot)
-                        continue
-                    m = np.zeros((3, 4))
-                    m[:, 0], m[:, 1], m[:, 2], m[:, 3] = ax[0], ax[1], ax[2], (a + b) / 2
-                    # constant thickness: show as much of the bar texture as the piece is long
-                    u = min(1.0, (ln / t) / (bw / bh))
-                    self._place(slot, m, ln, u)
-                self._hand_shown.add(side)
-            except openvr.OpenVRError:
+                elif now - slot["t"] < 1.0 / self.HAND_HZ:
+                    continue
+                pts = (dm[:, :3] @ hb[1].T).T + dm[:, 3]
+                r = handpic.render(pts, hf[0])
+                slot["t"] = now
+                if r is None:
+                    self._hand_hide(slot)
+                    continue
+                self._hand_show(side, slot, r[0], r[1], now)
+            except Exception as e:
+                if not slot.get("err"):
+                    slot["err"] = True
+                    self.log("SHOW HANDS: the %s hand's picture was refused (%r)" % (side, e))
+
+    def self_check(self):
+        """SELF-CHECK (0.9.18): tries each way a picture goes to SteamVR on a hidden overlay, so a refusal shows in
+        the log right at the start (in 0.9.17 the alert light had failed for days before anyone saw it).
+        Returns [(what, ok, detail)]."""
+        out = []
+        o = None
+        try:
+            o = self.ov.createOverlay("shogy.handdeck.selfcheck", "HandDeck self-check")
+        except Exception as e:
+            return [("a test overlay", False, repr(e))]
+        try:
+            try:
+                self.set_tex(o, "selfcheck", np.full((8, 8, 4), 255, np.uint8))
+                out.append(("pictures through files", True, ""))
+            except Exception as e:
+                out.append(("pictures through files", False, repr(e)))
+            try:
+                self._edge_set_picture(o, None)
+                out.append(("alert light picture", True, ""))
+            except Exception as e:
+                out.append(("alert light picture", False, repr(e)))
+            try:
+                if self._d3d is None and not getattr(self, "_d3d_failed", False):
+                    from handdeck import d3dtex
+                    self._d3d = d3dtex.Device(luid=self.sys.getOutputDevice(openvr.TextureType_DirectX),
+                                              adapter=self.sys.getDXGIOutputInfo())
+                if self._d3d is None:
+                    raise RuntimeError("DirectX device not made")
+                tex = self._d3d.texture(4, 4)
+                self._d3d.update(tex, np.zeros((4, 4, 4), np.uint8))
+                vt = openvr.Texture_t()
+                vt.handle, vt.eType, vt.eColorSpace = tex.value, openvr.TextureType_DirectX, openvr.ColorSpace_Auto
+                self.ov.setOverlayTexture(o, vt)
+                out.append(("hand pictures (DirectX)", True, "%s, level %x" % (self._d3d.name, self._d3d.level)))
+            except Exception as e:
+                if self._d3d is not None:
+                    try:
+                        self._d3d.close()
+                    except Exception:
+                        pass
+                self._d3d, self._d3d_failed = None, True
+                out.append(("hand pictures (DirectX)", False, "%r; SHOW HANDS goes through files (slower)" % (e,)))
+        finally:
+            try:
+                self.ov.destroyOverlay(o)
+            except Exception:
                 pass
+        return out
 
     def quit_requested(self):
         ev = openvr.VREvent_t()
@@ -2314,9 +2503,13 @@ class VR:
             for h in self._panels():
                 self.ov.destroyOverlay(h)
             self.ov.destroyOverlay(self.dot)
-            for ovs in self._hand_ov.values():
-                for slot in ovs:
-                    self.ov.destroyOverlay(slot["o"])
+            for slot in getattr(self, "_hand_pics", {}).values():
+                if slot:
+                    for k in ("o", "o2"):
+                        if slot.get(k) is not None:
+                            self.ov.destroyOverlay(slot[k])
+            if getattr(self, "_d3d", None) is not None:
+                self._d3d.close()
         except Exception:
             pass
         openvr.shutdown()

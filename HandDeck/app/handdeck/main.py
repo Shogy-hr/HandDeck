@@ -67,7 +67,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.17"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.18"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -187,7 +187,8 @@ calibrate_at_start = ask
 grace_ms = 250
 ; steadies a shaky fingertip (lower = steadier, a little slower; 0 = off)
 smooth_hz = 1.2
-; bare hands: move the fingertip on along the index finger (cm), if the dot sits short of your real fingertip
+; bare hands: move the fingertip on along the index finger (cm, -3 to 8), if the dot sits short of your real
+; fingertip; below 0 it moves back towards the hand, if the dot sits beyond your fingertip
 tip_reach_cm = 3
 ; 1 = HandDeck draws your tracked hands (palm, fingers, joints) in the game: the game itself draws no hands in VR
 ; (a Quest's hands, a PC stream with OBS); the Steam Frame's own recorder already shows its hands
@@ -201,8 +202,9 @@ controller_ghost = off
 ; auto = your hands work as bare hands while hand tracking drives them, and as controllers once you pick the
 ; controllers up; hands = always bare hands; controllers = always controllers
 quest_hands = auto
-; 1 = a small dot shows where HandDeck sees your fingertip near the panel
-finger_dot = 0
+; a small dot where HandDeck sees your fingertip (gold on the main hand): off, panel (near the panel) or
+; always (wherever your hands are; with SHOW HANDS it sits on the drawn index finger)
+finger_dot = off
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
 ; holds it back from HandDeck while a game has the focus
 umeframe_fingers = 1
@@ -318,6 +320,14 @@ def make_icon_png(path):
         log("no dashboard icon (%r)" % e)
 
 
+def finger_dot_mode(v):
+    """config.ini value -> off / panel / always (up to 0.9.17 FINGER DOT was 1 / 0: 1 = at the panel)."""
+    v = str(v).strip().lower()
+    if v in ("1", "yes", "true", "on", "panel"):
+        return "panel"
+    return "always" if v == "always" else "off"
+
+
 def ctlghost_mode(v):
     from handdeck import ctlghost
     return ctlghost.mode_of(v)
@@ -389,12 +399,12 @@ def load_cfg():
         "primary_hand": (g("hands", "primary_hand").lower() if g("hands", "primary_hand").lower() in ("left", "right", "both") else "right"),
         "grace_s": max(0.0, float(g("hands", "grace_ms") or 250) / 1000),
         "smooth_hz": float(g("hands", "smooth_hz") or 1.2),
-        "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
+        "tip_reach_m": max(-0.03, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
         "ctl_ghost": ctlghost_mode(g("hands", "controller_ghost")),
         "quest_hands": g("hands", "quest_hands").lower() if g("hands", "quest_hands").lower() in
                        ("auto", "hands", "controllers") else "auto",
-        "finger_dot": g("hands", "finger_dot") in ("1", "yes", "true"),
+        "finger_dot": finger_dot_mode(g("hands", "finger_dot")),
         "umeframe_fingers": g("hands", "umeframe_fingers") not in ("0", "no", "false"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
@@ -1248,14 +1258,76 @@ def end_our_python(pydir):
         log("could not end HandDeck processes (%r)" % e)
 
 
-def quest_at_panel(vr, tips, visible, was):
-    """True while a Quest hand or controller (QUEST HANDS on AUTO) is at touch distance of the visible panel: in at
-    15 cm in front of it, out again only past 25 cm (so it doesn't flip at the edge)."""
-    sides = vr.quest_sides()
-    if not (visible and sides):
-        return False
-    return any(tips.get(s) is not None and vr.near_panel(tips[s], front=0.25 if was else 0.15, margin=0.15 if was else 0.08)
-               for s in sides)
+def quest_at_panel(vr, points, visible, was):
+    """(side, depth) of the Quest hand or controller (QUEST HANDS on AUTO) nearest the visible panel while one is at
+    touch distance, else None. points come from the poses alone (vr.quest_points), so they don't jump when SteamVR's
+    laser goes on or off. In: 15 cm in front of the panel to 10 cm behind it, 8 cm round it; once in, it stays in
+    till 25 cm in front, 20 cm behind or 15 cm round it."""
+    if not (visible and points):
+        return None
+    best = None
+    for side, p in points.items():
+        if p is None:
+            continue
+        if was:
+            ok = vr.near_panel(p, front=0.25, margin=0.15, back=0.20)
+        else:
+            ok = vr.near_panel(p, front=0.15, margin=0.08, back=0.10)
+        if ok:
+            d = vr.panel_depth(p)
+            if best is None or abs(d) < abs(best[1]):
+                best = (side, d)
+    return best
+
+
+class LaserGate:
+    """When SteamVR's own laser is on the panel.
+
+    On while a controller is in use, or while its laser was on the panel in the last 3 s (a controller lying still
+    while you read), off only after 1 s without either: turning it off makes SteamVR send "leave", and a laser that
+    followed the hover blinked on and off. Not for a Quest whose devices are both hands: then it goes off at once
+    (in 0.9.17 the "laser on the panel lately" rule kept it on 10 s after the controller was put down, and the
+    hands got no finger data meanwhile). Off while a Quest hand or controller is at touch distance, so SteamVR sends
+    the finger data again: it stays "at the panel" at least 1.5 s and leaves only after 0.5 s out of the wider zone,
+    so it can't blink."""
+    HOLD_S = 1.5
+    AWAY_S = 0.5
+
+    def __init__(self, log):
+        self.log = log
+        self.want = -1e9
+        self.seen = -1e9
+        self.near = None          # (side, depth) at the panel, or None
+        self.near_t = -1e9
+        self.in_t = -1e9
+
+    def saw_laser(self, now):
+        self.seen = now
+
+    def update(self, now, ctl_active, free_hands, at_panel, inside=None, matters=True):
+        """at_panel: quest_at_panel() with was=False (the touch zone); inside: with was=True (the wider zone).
+        matters: a controller works (only then the switching is logged). True: SteamVR's laser on the panel."""
+        if ctl_active or (now - self.seen < LASER_SEEN_S and not free_hands):
+            self.want = now
+        if self.near is None:
+            if at_panel is not None:
+                self.near, self.near_t, self.in_t = at_panel, now, now
+                if matters:
+                    self.log("Quest %s hand at the panel (%.0f cm in front): SteamVR laser off, the finger data comes "
+                             "in" % (at_panel[0], 100 * at_panel[1]))
+        else:
+            keep = inside if inside is not None else at_panel
+            if keep is not None:
+                self.in_t = now
+                self.near = keep
+            elif now - self.near_t >= self.HOLD_S and now - self.in_t >= self.AWAY_S:
+                if matters:
+                    self.log("Quest %s hand away from the panel again (after %.1f s)" % (self.near[0], now - self.near_t))
+                self.near = None
+        if self.near is not None:
+            self.want = -1e9
+            self.seen = -1e9          # a laser seen before doesn't bring it back the moment the hand leaves
+        return now - self.want < LASER_OFF_S
 
 
 def stop_requested(started):
@@ -1874,6 +1946,29 @@ def main():
             deck.ui["attached"] = True
             deck.toast("ON FOOT: PANEL ON YOUR ARM")
 
+    def run_self_check():
+        """SELF-CHECK once, a few seconds after the first panel picture: into the log; on the panel only if
+        something doesn't work."""
+        if state.get("self_checked") or not getattr(vr, "uploads", 0):
+            return
+        state["self_t0"] = state.get("self_t0") or time.time()
+        if time.time() - state["self_t0"] < 4.0:
+            return
+        state["self_checked"] = True
+        res = [("panel picture", getattr(vr, "uploads", 0) > 0 and not getattr(vr, "upload_fails", 0),
+                "%d accepted" % getattr(vr, "uploads", 0))]
+        res += vr.self_check()
+        from handdeck import customize as _cz
+        res.append(("Customize editor files", os.path.isfile(os.path.join(_cz.EDITOR_DIR, "index.html")), ""))
+        bad = [r for r in res if not r[1]]
+        log("self-check: %d of %d ok (%s); game: %s; finger data: %s" % (
+            len(res) - len(bad), len(res), ", ".join(r[0] + (" " + r[2] if r[2] and r[1] else "") for r in res if r[1]),
+            tele.status, "ready" if getattr(vr, "inp", None) is not None else "none"))
+        for r in bad:
+            log("self-check: %s FAILED (%s)" % (r[0], r[2]))
+        if bad:
+            deck.toast("SELF-CHECK: %d PROBLEM%s (SEE LOG)" % (len(bad), "" if len(bad) == 1 else "S"), 4)
+
     def offer_calibration():
         """CALIBRATE AT START: the first time the panel shows after the game linked, ASK offers CALIBRATE FINGER
         for 12 seconds (START / LATER), ALWAYS starts it."""
@@ -1883,7 +1978,9 @@ def main():
         if state.get("calib_offered") or not state.get("panel_shown") or vr.dash_mode or mover.on is not None:
             return
         now = time.time()
-        if not vr.bare_hands_tracked(now):      # controllers point with the laser: no calibration to offer
+        # controllers point with the laser: no calibration to offer; a Quest device not sorted out yet doesn't count
+        # (0.9.17 offered it 2 s after the start, while you were still at the desk)
+        if not (vr.bare_hands_tracked(now) and vr.bare_hand_sure()):
             state["bare_since"] = None
             if not state.get("calib_wait_logged"):
                 state["calib_wait_logged"] = True
@@ -1960,7 +2057,7 @@ def main():
             hit = panel.hit_any(x, y, laser=True) if kind != "leave" else None   # the whole header is the handle
             if kind != "leave":
                 # the laser is on the panel; a "leave" doesn't count: turning SteamVR's laser off sends one
-                state["laser_seen"] = time.time()
+                gate.saw_laser(time.time())
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
             elif deck.ui.get("calib"):
@@ -2036,14 +2133,10 @@ def main():
             if psig != state.get("rec_psig") and vr.upload_rec(panel.rec_page(obs.recording, obs.since, obs.status, state.get("rec_hover"))):
                 state["rec_psig"] = psig
 
-    def quest_near(tips, visible):
-        was = state.get("quest_near", False)
-        near = quest_at_panel(vr, tips, visible, was)
-        if near != was:
-            state["quest_near"] = near
-            log("Quest hand at the panel: %s" % ("SteamVR laser off, the finger data comes in" if near else
-                                                 "away again"))
-        return near
+    gate = LaserGate(log)
+    from handdeck import blackbox
+    rec = blackbox.Recorder(os.path.join(HOME, "blackbox"), log, VERSION)
+    tray.save_blackbox = lambda: state.update(bb_save=True)
 
     def two_finger(tips, visible):
         """Two fingers out and together: a laser from them; the thumb pressed down clicks (a finger gun).
@@ -2057,16 +2150,13 @@ def main():
         if vr.dash_mode:
             vr.set_laser_input(True)
             return None
-        # on while a controller is in use or the laser was on the panel in the last 3 s, off only after 1 s without
-        # either: turning it off makes SteamVR send "leave", and a laser that followed the hover blinked on and off
-        if vr.controllers_active(now, rest_s=2.0) or now - state.get("laser_seen", -1e9) < LASER_SEEN_S:
-            state["laser_want"] = now
         # a Quest (Virtual Desktop): hand and controller are one device, and while SteamVR's laser is on the panel
         # SteamVR keeps the finger data back. A Quest hand or controller at touch distance turns it off, so the
-        # fingers are seen again: a hand taken for a controller is a hand again at once
-        if quest_near(tips, visible):
-            state["laser_want"] = -1e9
-        vr.set_laser_input(now - state.get("laser_want", -1e9) < LASER_OFF_S)
+        # fingers are seen again (LaserGate). Not while the panel hangs on the laser (moving it).
+        pts = {} if mover.on else vr.quest_points()
+        ctl = state["ctl_active"] = vr.controllers_active(now, rest_s=2.0)
+        vr.set_laser_input(gate.update(now, ctl, vr.quest_free_hands(), quest_at_panel(vr, pts, visible, False),
+                                       quest_at_panel(vr, pts, visible, True), matters=ctl or not vr.quest_free_hands()))
         if not cfg["two_finger_laser"]:
             return None
         if not visible:              # no panel to point at: no beam in the game
@@ -2438,6 +2528,7 @@ def main():
         state["tele_was"] = tele.status
         seat_or_foot()
         offer_calibration()
+        run_self_check()
         fr_now = tele.frame if tele.status in ("streaming", "connected") else None
         for name in bp.take_events():            # a blueprint arrived: the NEW BLUEPRINT band and the watch
             panel.LAYOUT.bpnew_name = name
@@ -2485,6 +2576,14 @@ def main():
         ghosts.update("off" if vr.dash_mode else cfg["ctl_ghost"])      # CONTROLLER GHOST (SteamVR draws them itself in its dashboard)
         gun = two_finger(tips, visible)
         state["shown"] = bool(visible)
+        # BLACK BOX: the last 2 minutes of tracking; saved when something odd happens or you ask (tray icon)
+        why = rec.add(time.time(), vr, visible, state.get("ctl_active", False), gate.near[0] if gate.near else None)
+        if state.pop("bb_save", None):
+            why = "you asked (tray icon)"
+        if why:
+            name = rec.save(why, cfg)
+            if name and why.startswith("you asked"):
+                deck.toast("SAVED: HANDDECK FOLDER > BLACKBOX", 3)
         if not visible:
             deck.reset_hands()
             if vr.dash_mode:
@@ -2537,14 +2636,33 @@ def main():
             # fingertip marker near the panel, so you can see where HandDeck thinks your finger is
             if nearest and nearest[0] < 0.12:
                 vr.wrist_busy = time.time()        # a hand works on the panel: the arm panel stays
-            show = bool(cfg["finger_dot"] and nearest and nearest[0] < 0.15 and nearest[2])
+            fd = cfg["finger_dot"]
+            show = bool(fd != "off" and nearest and nearest[0] < 0.15 and nearest[2])
             vr.show_dot(nearest[1] if show else None, dim=show and main_hand in ("left", "right") and nearest[3] != main_hand)
+            # FINGER DOT ALWAYS: a dot on each bare hand's fingertip wherever your hands are (gold on the main hand,
+            # faint on the other; with MAIN HAND on BOTH both gold). The one at the panel stays as above.
+            if fd == "always":
+                main = cfg["primary_hand"] if cfg["primary_hand"] in ("left", "right") else None
+                bt = vr.bare_tips()
+                if show:
+                    first = nearest[3]
+                elif main is not None:
+                    first = main if main in bt else None
+                else:
+                    first = "right" if "right" in bt else ("left" if "left" in bt else None)
+                if not show:
+                    vr.show_dot(bt[first] if first else None, facing=True)
+                others = [sd for sd in bt if sd != first]
+                vr.show_dot2(bt[others[0]] if others else None, gold=bool(others) and (main is None or others[0] == main))
+            else:
+                vr.show_dot2(None)
             if state.get("gun_hit") is not None:
                 vr.wrist_busy = time.time()
                 deck.ui["hover"] = state["gun_hit"][0]
                 vr.show_dot(state["gun_hit"][1])
         if mover.on:
             vr.show_dot(None)
+            vr.show_dot2(None)
         draw()
         now = time.time()
         if not args.demo and tele.status in ("no passphrase", "wrong passphrase") and now - state["last_pass_check"] > 10:

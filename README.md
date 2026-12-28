@@ -37,7 +37,8 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   waist for the panel when there is nothing to hang it on; alerts in the panel header when there's no watch.
 - **Meta Quest through Virtual Desktop**: your hands work as bare hands (touch, two-finger laser, watch, no
   controllers drawn over the game), the controllers as controllers once you pick them up (QUEST HANDS in SET);
-  the panel says QUEST: HANDS or QUEST: CONTROLLER. **SHOW HANDS** draws your hands in the game.
+  the panel says QUEST: HANDS or QUEST: CONTROLLER. **SHOW HANDS** draws your hands in the game as an outline
+  (faint glass inside, fading at the wrist), and **FINGER DOT ALWAYS** keeps a dot on your fingertips.
 - **Side pages and size like a window**: pinch the panel's left or right edge and pull, and up to two more pages
   stand beside it (each with its own tabs); pinch a corner to make it bigger or smaller.
 - **Pages and < > arrows**: the tab row shows a group of pages, the arrows page through them (flying, on foot and
@@ -54,6 +55,9 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   editor (where you can also open an exported `.streamDeckProfile`), or a profile file imported at the tray icon
   (right-click › Import Stream Deck profile …). Gauges, warning lights and dial panels are display only.
 - **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
+- **Self-check and black box**: at the start HandDeck checks every way it hands pictures to SteamVR and logs it; the
+  last 2 minutes of tracking are kept in memory and saved to a file when something odd happens or you ask (tray
+  icon), so a problem from a game can be played through HandDeck's code again. Nothing is sent anywhere.
 - **REC** button in the SteamVR dashboard bar: start / stop OBS recording (reads OBS's WebSocket settings itself).
 - RESTART / QUIT from VR: never restart SteamVR (or the game).
 - Switches show the real state of your ship (gear up/down, lights on/off), read from the game.

@@ -141,13 +141,13 @@ class Ghosts:
         if side in self.ov:
             return self.ov[side]
         if self.tex is None:
-            self.tex = {k: (self.vr._tex(a), w, h) for k, (a, w, h) in _textures().items()}
+            self.tex = _textures()
         out = []
         try:
             for i, (part, kind) in enumerate(self.PARTS):
                 o = self.vr.ov.createOverlay("shogy.handdeck.ghost.%s.%d" % (side, i), "HandDeck controller ghost")
-                buf, w, h = self.tex[kind]
-                self.vr.ov.setOverlayRaw(o, buf, w, h, 4)
+                # the picture goes to SteamVR as a file (0.9.17: SteamVR refused it as raw pixels)
+                self.vr.set_tex(o, "ghost_" + kind, self.tex[kind][0])
                 self.vr.ov.setOverlaySortOrder(o, 11)
                 out.append({"o": o, "part": part, "kind": kind, "w": 0.0, "u": 1.0, "a": -1.0, "shown": False})
         except openvr.OpenVRError as e:

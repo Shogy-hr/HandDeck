@@ -14,6 +14,11 @@ On your own PC only:
 - Customize HandDeck (tray icon): the key editor in a window, served by HandDeck to this PC only (127.0.0.1, with
   a random key in the window's address so no web page can use it). What you save there (profiles, deck.json,
   layout.json, your own key pictures) stays in the HandDeck folder; the pictures you add are only drawn on your panel.
+- Black box: HandDeck keeps the last 2 minutes of tracking in memory (where the headset, the panel and your hands or
+  controllers are, how your fingers bend, hand or controller, SteamVR's laser on or off; no picture of the game, no
+  sound, no names). When something odd happens, or when you ask at the tray icon, it writes them to a file in the
+  HandDeck folder (blackbox, the newest 10 are kept). Nothing is sent: you choose whether to send a file with a bug
+  report.
 
 Over the internet, two things:
 - Update check: at start, every 15 minutes and when you open SET HandDeck downloads one small file,

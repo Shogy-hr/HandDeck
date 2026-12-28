@@ -41,7 +41,8 @@ HandDeck version, nothing else is sent). SET > UPDATES = OFF turns it off. For B
 mission table once (shogy-hr.com/handdeck/contracts.json) and reads the game's own log files on your PC (Game.log
 and logbackups): only the "Received Blueprint" lines and the id of the mission you take. Nothing from them leaves
 your PC. CUSTOMIZE HANDDECK's window is served by HandDeck to this PC only (127.0.0.1). It writes a log,
-HandDeck_log.txt, in this folder. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
+HandDeck_log.txt, in this folder, and BLACK BOX files (the last 2 minutes of tracking, see BLACK BOX) in its blackbox
+folder: they stay on your PC unless you send one. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
 
 HAND TRACKING (bare hands)
 Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
@@ -62,8 +63,8 @@ everything else inside, so nothing is downloaded at the first start. Start menu:
 needed), Stop HandDeck, the HandDeck folder (settings and log), Support HandDeck - Buy Me a Coffee and Uninstall.
 Start SteamVR, then HandDeck: it runs without a window (if SteamVR isn't running yet, a message box says it is
 waiting for it). Its icon sits next to the clock: hover for what it is doing; right-click for Restart HandDeck,
-Stop HandDeck, Open HandDeck folder, Customize HandDeck ..., Import Stream Deck profile ..., Check for updates (or
-Install x.y.z) and Support HandDeck - Buy Me a Coffee.
+Stop HandDeck, Open HandDeck folder, Customize HandDeck ..., Import Stream Deck profile ..., Save the last 2 minutes
+for a bug report (BLACK BOX), Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock. Its desktop
@@ -199,10 +200,15 @@ Calibrate the finger again after turning it on. Its < > keys must be held (like 
 switch it; turning it off shows FINGER DATA OFF on the panel.
 
 SHOW HANDS (SET page 7)
-Star Citizen draws no hands in VR. With this on, HandDeck draws your tracked hands in the game: palm, fingers and
-joints, where your real fingers are (SteamVR overlays, drawn over the game). Good with a Meta Quest's hand tracking,
-and for streaming or recording from the PC with OBS (OBS only sees what the PC draws). Only while finger data comes
-in. Off by default: on the Steam Frame its own recorder (for example SFRecorder) already shows the Frame's hands.
+Star Citizen draws no hands in VR. With this on, HandDeck draws your bare hands in the game as an outline: a thin
+bright line round each hand, faint glass inside, a fine line where one finger lies over another, fading out at the
+wrist (in the spirit of a Quest's own hands, but HandDeck's own look). Each hand is one picture drawn from its bones
+as your eyes see them, many times a second, standing where the hand is, so it looks solid. Good with a Meta Quest's
+hand tracking, and for streaming or recording from the PC with OBS (OBS only sees what the PC draws). Only while
+finger data comes in (while SteamVR's laser is on the panel there is none: then FINGER DOT ALWAYS still shows your
+fingertip). No hand is drawn over a controller in your hand. The pictures go to SteamVR as DirectX textures; if that
+can't be done on a PC (the log says so at the start, see SELF-CHECK), through files a few times a second. Off by
+default: on the Steam Frame its own recorder (for example SFRecorder) already shows the Frame's hands.
 
 CONTROLLERS WITHOUT HAND TRACKING
 While you hold and move a controller, SteamVR's laser works on the panel (pull the trigger to press) and SteamVR draws
@@ -228,7 +234,10 @@ down and your hands take over again. The panel says which for a moment: QUEST: H
 How it tells: Virtual Desktop draws a held controller's fingers from its buttons, so they stand perfectly still at 0;
 a real hand's fingers always move a little (an open flat hand too). Until HandDeck is sure a controller is in your
 hand it counts as a hand, and after the tracking drops for a moment it decides again. While SteamVR's laser is on
-the panel SteamVR keeps the finger data back, so a hand at touch distance of the panel (15 cm) turns it off.
+the panel SteamVR keeps the finger data back, so a hand or controller at touch distance of the panel (15 cm) turns
+it off. Where it is is taken from the hand's position, not from the fingers, and it stays "at the panel" at least
+1.5 s, so the laser doesn't blink (0.9.17 could switch it several times a second). When both are hands again (the
+controllers put down), the laser goes off at once.
 If HandDeck ever shows a controller on your bare hand: move your fingers in front of you (or touch the panel) and it
 is a hand again within half a second. SHOW HANDS (SET page 7) draws your hands in the game.
 Virtual Desktop settings, in the headset:
@@ -302,16 +311,39 @@ in config.ini [touch]): FINGER CALIBRATED - PRESS AT N mm. Tap SKIP to keep the 
 CANCEL (bottom left, with a finger, the laser or the finger gun) stops it any time; it stops by itself after 60 s
 (the key counts down). While it runs, nothing else on the panel reacts.
 CALIBRATE AT START: ASK (the default) offers CALIBRATE FINGER? with START and LATER for 12 seconds the first time
-the panel shows after the game links, once HandDeck sees a bare hand (controllers point with the laser and need
-no calibration); ALWAYS starts the calibration then; OFF never asks.
+the panel shows after the game links, once HandDeck is sure it sees a bare hand (controllers point with the laser
+and need no calibration; a Quest's hand counts once HandDeck has told it from a controller); ALWAYS starts the
+calibration then; OFF never asks.
 
 A controller lying on the desk is ignored while you use bare hands (it hasn't moved for 4 s), so the dot no longer
 jumps to it when hand tracking drops for a moment.
 
 FINGER DOT AND FINGER REACH (SET)
-FINGER DOT (off by default) shows a small yellow dot where HandDeck sees your fingertip near the panel. If the dot
-sits short of your real fingertip (hand tracking often does), raise FINGER REACH until the dot is on your
-fingertip. The finger gun's aim point and the calibration dots always show.
+FINGER DOT: OFF (the default), AT THE PANEL (a small dot where HandDeck sees your fingertip, near the panel) or
+ALWAYS (a dot on each bare hand's fingertip wherever your hands are, also while SteamVR holds the finger data back:
+gold on the main hand, faint on the other; with MAIN HAND = BOTH both gold). The dot is where a press counts: the
+key is pressed when the dot reaches the panel.
+FINGER REACH moves the dot (and with it where a press counts) along your index finger, from -3 to +8 cm (default
++3): hand tracking often puts the fingertip short of your real one, so raise it until the dot sits on your
+fingertip; below 0 it goes back towards the hand, if the dot sits beyond your fingertip. It counts for a bare hand
+that isn't calibrated (CALIBRATE FINGER measures it for you). The finger gun's aim point and the calibration dots
+always show.
+
+SELF-CHECK
+A few seconds after the start HandDeck tries each way a picture goes to SteamVR (the panel, pictures through files,
+the alert light, the hand pictures as DirectX textures) on a hidden test overlay, and writes what works to
+HandDeck_log.txt ("self-check: 5 of 5 ok ..."). Only if something doesn't, the panel says SELF-CHECK: 1 PROBLEM (SEE
+LOG). (0.9.17's alert light had been refused for days before anyone saw it.)
+
+BLACK BOX
+HandDeck keeps the last 2 minutes of tracking in memory: where the headset, the panel and your hands or
+controllers are, how your fingers bend, and what HandDeck made of it (hand or controller, SteamVR's laser on or
+off). No picture of the game, no sound, no names. It saves them to a file in the blackbox folder (in the HandDeck
+folder) when something odd happens (SteamVR's laser switching 5 times in 2 s, a Quest hand changing between hand
+and controller 5 times in 10 s; at most once in 5 minutes), or when you ask: tray icon > Save the last 2 minutes
+for a bug report (the panel says SAVED). The newest 10 files are kept. Nothing is sent anywhere: if something went
+wrong, send the newest file with your bug report (shogy-hr.com/handdeck/feedback). The test bench plays such a
+file through HandDeck's own code again, so a problem from a game becomes a test that keeps it from coming back.
 
 RESTART / QUIT
 On the last SET page and in the dashboard tab (tap twice). HandDeck never needs SteamVR (or the game) restarted.

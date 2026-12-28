@@ -37,13 +37,13 @@ ITEMS = [
     ("down_m", "panel", "down_m", "HEIGHT", "num", (-0.50, 0.80, -0.02)),     # + raises the panel
     ("forward_m", "panel", "forward_m", "DISTANCE", "num", (0.15, 1.20, 0.02)),
     ("reset_pos", None, None, "RESET POSITION", "action", None),
-    ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (0.0, 0.08, 0.005)),
+    ("tip_reach_m", "hands", "tip_reach_cm", "FINGER REACH", "num", (-0.03, 0.08, 0.005)),
     ("calibrate", None, None, "CALIBRATE FINGER", "action", None),
     ("calib_start", "hands", "calibrate_at_start", "CALIBRATE AT START", "choice", ("ask", "always", "off")),
     ("show_hands", "hands", "show_hands", "SHOW HANDS", "bool", None),
     ("ctl_ghost", "hands", "controller_ghost", "CONTROLLER GHOST", "choice", ("off", "tip", "full")),
     ("quest_hands", "hands", "quest_hands", "QUEST HANDS", "choice", ("auto", "hands", "controllers")),
-    ("finger_dot", "hands", "finger_dot", "FINGER DOT", "bool", None),
+    ("finger_dot", "hands", "finger_dot", "FINGER DOT", "choice", ("off", "panel", "always")),
     ("umeframe_fingers", "hands", "umeframe_fingers", "UMEFRAME FINGERS", "bool", None),
     ("two_finger_laser", "hands", "two_finger_laser", "TWO-FINGER LASER", "bool", None),
     ("hold_s", "touch", "hold_s", "HOLD TIME", "num", (0.3, 3.0, 0.1)),
@@ -132,13 +132,15 @@ def show(key, value):
     if key == "forward_m":
         return "%d cm" % round(value * 100)
     if key == "tip_reach_m":
-        return "+%.1f cm" % (value * 100)
+        return "%+.1f cm" % (value * 100) if abs(value) >= 0.0005 else "0.0 cm"
     if key == "update":
         return value or "TAP TO CHECK"
     if key == "al_beeps":
         return "ON (GEAR DOWN)" if value else "OFF"
     if key == "al_callouts":
         return "ON (VOICE)" if value else "OFF"
+    if key == "finger_dot":
+        return {"off": "OFF", "panel": "AT THE PANEL", "always": "ALWAYS"}.get(value, str(value).upper())
     if key == "gaze_fade":
         return {"off": "OFF", "light": "LIGHT", "strong": "STRONG"}.get(value, str(value).upper())
     if key == "al_hits":

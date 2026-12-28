@@ -340,11 +340,19 @@ def _():
     return False, "START WITH STEAMVR not found on the SET pages"
 
 
-@test(12, "FINGER DOT is off unless turned on")
+@test(12, "FINGER DOT is off unless turned on; OFF / AT THE PANEL / ALWAYS (0.9.17's 1 = at the panel)")
 def _():
     s = open(os.path.join(os.path.dirname(M.__file__), "main.py"), encoding="utf-8").read()
-    i = s.find("finger_dot = ")
-    return s[i:i + 14].strip().endswith("0"), s[i:i + 14].strip()
+    i = s.find("\nfinger_dot = ")
+    line = s[i + 1:s.find("\n", i + 1)].strip()
+    modes = [M.finger_dot_mode(x) for x in ("0", "1", "off", "panel", "always", "junk")]
+    ok = line == "finger_dot = off" and modes == ["off", "panel", "off", "panel", "always", "off"] and \
+        settings.BY_KEY["finger_dot"][5] == ("off", "panel", "always")
+    i = s.find("\ntip_reach_cm = ")
+    rng_ok = settings.BY_KEY["tip_reach_m"][5][:2] == (-0.03, 0.08) and settings.show("tip_reach_m", -0.015) == "-1.5 cm" \
+        and settings.show("tip_reach_m", 0.03) == "+3.0 cm" and settings.show("tip_reach_m", 0.0) == "0.0 cm" \
+        and "-3 to 8" in s[i - 200:i]
+    return ok and rng_ok, "%s; %s; FINGER REACH -3..+8 cm %s" % (line, modes, "ok" if rng_ok else "WRONG")
 
 
 @test(39, "Stop HandDeck reaches a HandDeck that still waits for SteamVR")
@@ -1127,7 +1135,7 @@ def _():
     fake = types.SimpleNamespace(ov=Ov(), sys=None, poses=poses, hmd_m=lambda: hm, pose_ok=lambda i: True,
                                  device_m=lambda i: dm, ctl_index=lambda side: 4 if side == "right" else None,
                                  ctl_tip_offset=lambda side: np.array([0.0, -0.03, -0.12]),
-                                 _tex=lambda a: a.astype(np.uint8).tobytes())
+                                 _tex=lambda a: a.astype(np.uint8).tobytes(), set_tex=lambda o, name, a: None)
     g = G.Ghosts(fake)
     g.shapes[""] = shp
     g.shape = lambda dev: shp
@@ -1277,7 +1285,8 @@ def _():
         pass
     for name, val in VR.__dict__.items():
         if name.startswith("QUEST_") or name in ("HAND_TYPES", "_scan_hand_devices", "_hand_devices", "quest_hand",
-                                                  "quest_sides", "_q", "_quest_tick", "_quest_seen", "_quest_switch"):
+                                                  "quest_sides", "_q", "_quest_tick", "_quest_seen", "_quest_switch",
+                                                  "bare_hand_sure", "quest_free_hands"):
             setattr(Q, name, val)
     q = Q()
     q.sys, q.cfg, q.log = Sys(), {"quest_hands": "auto"}, LOG.append
@@ -1287,6 +1296,8 @@ def _():
     q._resting = lambda idx, now, rest_s=4.0: q.still.get(idx, False)
     res["UmeFrame's unconnected hands skipped"] = q._hand_devices(0.0) == {"left": 3, "right": 4}
     res["Quest devices found; not sorted out yet = hands"] = q._quest_ctl == {"left": 3, "right": 4}
+    res["not sorted out yet: no calibration offered (0.9.17 offered it at the desk)"] = not q.bare_hand_sure()
+    res["... and no SteamVR laser (both free)"] = q.quest_free_hands()
     rng = np.random.default_rng(7)
     ctl_tips = np.array([[0.02, -0.03, -0.12], [0.01, -0.05, -0.11], [0.0, -0.06, -0.10], [-0.01, -0.07, -0.09]])
     thumb_ctl = 0.135                                     # thumb tip to index tip on a controller (seen 12-14 cm)
@@ -1309,6 +1320,7 @@ def _():
     wobble = lambda t: hand_vals[int(t * 9) % len(hand_vals)]       # noqa: E731
     t = feed([0.02, 0.0, 0.0, 0.0, 0.0], 1.0, 1.0)                  # the controllers in your hand, nothing pressed
     res["controller in the hand: controller after 0.8 s"] = mode() == "ctl" and "left" not in q._hand_devices(t)
+    res["a controller in use: not free hands (SteamVR laser allowed)"] = not q.quest_free_hands()
     res["the panel says QUEST: CONTROLLER"] = q.quest_events == ["QUEST: CONTROLLER"]
     t = feed([0.05, 0.7, 0.0, 0.0, 0.0], t, 1.0)                    # pulling the trigger
     t = feed([0.05, 0.0, 0.6, 0.6, 0.6], t, 1.0)                    # the grip
@@ -1316,6 +1328,7 @@ def _():
     res["trigger and grip pressed: still a controller"] = mode() == "ctl"
     t = feed(wobble, t, 0.6, jitter=0.002, ti=0.08)                 # controllers down, bare hand
     res["controllers down, bare hand: hand"] = mode() == "hand" and q._hand_devices(t).get("left") == 3
+    res["a sure hand: calibration may be offered"] = q.bare_hand_sure()
     res["the panel says QUEST: HANDS"] = q.quest_events[-1:] == ["QUEST: HANDS"]
     t = feed([0.10, 0.0, 0.0, 0.0, 0.0], t, 3.0, jitter=0.0008)     # an open flat hand, thumb out (fingers at 0)
     res["open flat hand (fingers at 0, trembling) stays a hand"] = mode() == "hand"
@@ -1362,20 +1375,80 @@ def _():
         panel_m = np.array([[1.0, 0, 0, 0.0], [0, 1.0, 0, 1.2], [0, 0, 1.0, -1.0]])
         tex_w, tex_h, dash_mode, cfg = 800, 600, False, {"width_m": 0.4, "anchor": "world"}
         main_x0, main_w = 0, None
-    for name in ("near_panel", "width_m", "side_bounds_m", "px_m", "_main_wh"):
+    for name in ("near_panel", "panel_depth", "width_m", "side_bounds_m", "px_m", "_main_wh"):
         setattr(P, name, VR.__dict__[name])
     p = P()
-    p.quest_sides = lambda: {"left": 3}
     at = lambda z: {"left": np.array([0.05, 1.2, -1.0 + z])}        # noqa: E731
-    res["Quest hand 12 cm from the panel: SteamVR laser off"] = M.quest_at_panel(p, at(0.12), True, False)
-    res["... 20 cm: not yet"] = not M.quest_at_panel(p, at(0.20), True, False)
-    res["... once near, stays near till 25 cm"] = M.quest_at_panel(p, at(0.20), True, True) and \
-        not M.quest_at_panel(p, at(0.30), True, True)
-    res["panel not shown: no"] = not M.quest_at_panel(p, at(0.05), False, False)
-    p.quest_sides = lambda: {}
-    res["no Quest: no"] = not M.quest_at_panel(p, at(0.05), True, False)
+    near12 = M.quest_at_panel(p, at(0.12), True, False)
+    res["Quest hand 12 cm from the panel: at the panel (SteamVR laser off)"] = near12 is not None and \
+        near12[0] == "left" and abs(near12[1] - 0.12) < 1e-6
+    res["... 20 cm: not yet"] = M.quest_at_panel(p, at(0.20), True, False) is None
+    res["... once near, stays near till 25 cm"] = M.quest_at_panel(p, at(0.20), True, True) is not None and \
+        M.quest_at_panel(p, at(0.30), True, True) is None
+    res["... a finger pushed 8 cm through the panel is still at it"] = M.quest_at_panel(p, at(-0.08), True, False) is not None
+    res["panel not shown: no"] = M.quest_at_panel(p, at(0.05), False, False) is None
+    res["no Quest: no"] = M.quest_at_panel(p, {}, True, False) is None
     res["SteamVR laser: on 3 s after the panel, off after 1 s more"] = M.LASER_SEEN_S == 3.0 and M.LASER_OFF_S == 1.0
     res["QUEST HANDS in SET"] = settings.BY_KEY["quest_hands"][5] == ("auto", "hands", "controllers")
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("66", "SteamVR laser with a Quest (0.9.17 test): no blinking at the panel, even if the point jumped with the "
+            "laser; at the panel at least 1.5 s; off at once when both are hands again; a controller lying still "
+            "while its laser is on the panel keeps it")
+def _():
+    res = {}
+    rng = np.random.default_rng(3)
+
+    def zone(depth, wider):
+        if depth is None:
+            return None
+        return ("left", depth) if -(0.20 if wider else 0.10) <= depth <= (0.25 if wider else 0.15) else None
+
+    # a controller in use (right); the left hand comes to the panel and stays at the edge of the touch zone. Even
+    # with a point that jumps 6 cm when the laser goes on or off (what blinked in 0.9.17), it can't blink now
+    g = M.LaserGate(LOG.append)
+    on, switches = None, 0
+    for k in range(900):                                    # 10 s at 90 frames a second
+        t = k / 90.0
+        base = 0.15 + 0.012 * np.sin(t * 9) + rng.normal(0, 0.004)
+        d = base + (0.06 if on else 0.0)
+        new = g.update(t, True, False, zone(d, False), zone(d, True))
+        switches += on is not None and new != on
+        on = new
+    res["hand at the edge of the touch zone: %d switch(es) in 10 s (0.9.17: 6 a second)" % switches] = switches <= 3
+    # at the panel for a moment only: the laser stays off 1.5 s, then comes back (the controller is still in use)
+    g = M.LaserGate(LOG.append)
+    seq = {}
+    for k in range(300):
+        t = k / 90.0
+        d = 0.10 if t < 0.2 else 0.60
+        seq[round(t, 2)] = g.update(t, True, False, zone(d, False), zone(d, True))
+    res["a touch: SteamVR laser off at least 1.5 s"] = not seq[0.1] and not seq[1.0] and not seq[1.4]
+    res["... and back on after (the controller is in use)"] = seq[2.5]
+    # the controller put down (0.9.17, 12:50): its laser hovered the panel and kept itself on 10 s
+    g = M.LaserGate(LOG.append)
+    off_at = None
+    on = False
+    for k in range(720):                                    # 8 s
+        t = k / 90.0
+        if on and t < 7.0:
+            g.saw_laser(t)                                  # SteamVR's laser lies on the panel while it is on
+        on = g.update(t, t < 5.0, t >= 5.0, None, None)
+        if t >= 5.0 and not on and off_at is None:
+            off_at = t
+    res["controller down, both Quest devices hands: laser off within 1 s (off at %.1f s)" % (off_at or -1)] = \
+        off_at is not None and off_at <= 6.05
+    # a Quest controller lying still while you read: its laser on the panel keeps it on (as before)
+    g = M.LaserGate(LOG.append)
+    on = False
+    for k in range(450):
+        t = k / 90.0
+        if on:
+            g.saw_laser(t)
+        on = g.update(t, t < 1.0, False, None, None)
+    res["controller still, laser on the panel: stays on"] = on
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
@@ -1734,6 +1807,234 @@ def _():
     bad = [k for k, val in res.items() if not val]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
+
+
+def _hand_bones(center, right=(1.0, 0.0, 0.0), up=(0.0, 1.0, 0.0), toward=(0.0, 0.0, 1.0), point=False):
+    """26 bones of a right hand (back towards you) round center; point: the index finger out, the rest curled."""
+    right, up, toward = (np.array(v, float) for v in (right, up, toward))
+    L = {1: (0, 0), 2: (-0.030, 0.020), 3: (-0.050, 0.048), 4: (-0.062, 0.075), 5: (-0.070, 0.097),
+         6: (-0.012, 0.030), 7: (-0.022, 0.092), 8: (-0.027, 0.136), 9: (-0.030, 0.161), 10: (-0.032, 0.182),
+         11: (0.000, 0.032), 12: (0.000, 0.097), 13: (0.001, 0.145), 14: (0.002, 0.172), 15: (0.002, 0.194),
+         16: (0.012, 0.030), 17: (0.019, 0.093), 18: (0.024, 0.137), 19: (0.027, 0.162), 20: (0.029, 0.182),
+         21: (0.022, 0.026), 22: (0.036, 0.085), 23: (0.045, 0.118), 24: (0.050, 0.138), 25: (0.054, 0.154)}
+    pts = np.zeros((26, 3))
+    pts[0] = center
+    for i, (a, b) in L.items():
+        pts[i] = center + right * a + up * b
+    if point:
+        for base, mid, dist, tip in ((12, 13, 14, 15), (17, 18, 19, 20), (22, 23, 24, 25)):
+            k = pts[base]
+            pts[mid] = k + up * 0.030 - toward * 0.020
+            pts[dist] = k + up * 0.010 - toward * 0.042
+            pts[tip] = k - up * 0.008 - toward * 0.045
+    return pts
+
+
+@test("67", "SHOW HANDS (0.9.18): each hand an outline picture drawn from its bones and facing your eyes (a bright "
+            "line, faint glass inside, fading at the wrist), quick enough every frame; files when DirectX can't be "
+            "used; not over a controller in your hand; the fingertip dot above it; DirectX texture on Windows")
+def _():
+    from handdeck import handpic
+    res = {}
+    eye = np.array([0.0, 1.6, 0.0])
+    pts = _hand_bones(np.array([-0.05, 1.28, -0.42]))
+    pic, m = handpic.render(pts, eye)
+    a = pic[..., 3].astype(float)
+    res["a %dx%d picture, 30 cm" % pic.shape[:2]] = pic.shape == (256, 256, 4) and handpic.SIZE_M == 0.30
+    res["faces the eyes"] = float(m[:, 2] @ ((eye - m[:, 3]) / np.linalg.norm(eye - m[:, 3]))) > 0.999
+    bright = (a > 200).sum()
+    res["a bright outline (%d px)" % bright] = 400 < bright < 12000
+    # the middle of the palm: faint glass; far from the hand: nothing
+    c = m[:, 3]
+    def px(p):
+        x, y = m[:, 0], m[:, 1]
+        return int(((p - c) @ x / 0.30 + 0.5) * 256), int((0.5 - (p - c) @ y / 0.30) * 256)
+    pu, pv = px((pts[11] + pts[12] + pts[16] + pts[17]) / 4)
+    res["palm: faint glass (alpha %d)" % a[pv, pu]] = 10 <= a[pv, pu] <= 90
+    res["outside the hand: clear"] = a[5, 5] == 0 and a[250, 128] < 5
+    wu, wv = px(pts[1])
+    res["fades out at the wrist (alpha %d)" % a[min(wv, 255), wu]] = a[min(wv, 255), wu] < 30
+    import time as _t
+    t0 = _t.perf_counter()
+    for k in range(10):
+        handpic.render(_hand_bones(np.array([-0.05, 1.28, -0.42]) + 0.002 * k, point=k % 2 == 1), eye)
+    ms = (_t.perf_counter() - t0) * 100
+    res["quick: %.1f ms a hand" % ms] = ms < 15.0
+    # draw_hands: DirectX not there (Linux) or refused -> files on two overlays in turn; hidden over a controller
+    class Ov:
+        def __init__(self):
+            self.calls, self.n = [], 0
+        def createOverlay(self, key, name):
+            self.n += 1
+            self.calls.append(("create", key))
+            return self.n
+        def setOverlayWidthInMeters(self, o, w): pass
+        def setOverlaySortOrder(self, o, n):
+            self.calls.append(("sort", o, n))
+        def setOverlayFromFile(self, o, path):
+            self.calls.append(("file", o, path))
+        def setOverlayTransformAbsolute(self, *a): pass
+        def showOverlay(self, o):
+            self.calls.append(("show", o))
+        def hideOverlay(self, o):
+            self.calls.append(("hide", o))
+    class H:
+        pass
+    for name in ("draw_hands", "_hand_slot", "_hand_hide", "_hand_show", "_hand_swap", "HAND_HZ", "HAND_FILE_HZ",
+                 "HAND_FILE_SWAP_S"):
+        setattr(H, name, VR.__dict__[name])
+    h = H()
+    h.ov, h.cfg, h.log = Ov(), {"actions_dir": tempfile.mkdtemp()}, LOG.append
+    h.sys = types.SimpleNamespace(getDXGIOutputInfo=lambda: 0, getOutputDevice=lambda kind: 0)
+    h._d3d, h._d3d_failed, h._hand_pics = None, (os.name != "nt"), {}
+    dm = np.hstack([np.eye(3), np.zeros((3, 1))])
+    h.device_m = lambda idx: dm
+    h._head_frame = lambda: (eye, None, None, None)
+    devs = {"right": 4}
+    h._hand_devices = lambda now: dict(devs)
+    h.hand_bones = {"right": (4, pts, _t.time())}
+    if os.name == "nt":
+        h._d3d_failed = True                         # this part checks the files way
+    for k in range(40):
+        h.hand_bones["right"] = (4, pts, _t.time())
+        h.draw_hands(True)
+        _t.sleep(0.02)
+    files = [cl for cl in h.ov.calls if cl[0] == "file"]
+    shows = [cl for cl in h.ov.calls if cl[0] == "show"]
+    res["files: pictures handed over (%d), shown in turn" % len(files)] = len(files) >= 3 and len(shows) >= 2 and \
+        os.path.exists(files[-1][2]) and len({cl[1] for cl in files}) == 2
+    res["the hand below the fingertip dot (sort 12 < 20)"] = all(cl[2] == 12 for cl in h.ov.calls if cl[0] == "sort")
+    devs.clear()                                     # the controller in that hand now (not a bare hand)
+    n0 = len(h.ov.calls)
+    h.draw_hands(True)
+    res["a controller in the hand: no hand drawn"] = ("hide", 1) in h.ov.calls[n0:] or ("hide", 2) in h.ov.calls[n0:]
+    res["no error logged"] = not [x for x in LOG if "SHOW HANDS: the" in x or "can't draw the right hand" in x]
+    # Windows: the DirectX texture, written and read back (the software renderer, as on the build machine)
+    if os.name == "nt":
+        from handdeck import d3dtex
+        dev = d3dtex.Device(warp=True)
+        tex = dev.texture(handpic.N, handpic.N)
+        dev.update(tex, pic)
+        back = dev.read_back(tex, handpic.N, handpic.N)
+        res["DirectX texture: the picture went in (level %x)" % dev.level] = np.array_equal(back, pic)
+        dev.close()
+        ads = d3dtex.adapters()
+        res["graphics adapters listed (%s)" % "; ".join("%s %d MB%s" % (a[1], a[3] >> 20, " sw" if a[4] else "")
+                                                        for a in ads)] = len(ads) >= 1
+        dev2 = d3dtex.Device(luid=ads[0][2])
+        t2 = dev2.texture(8, 8)
+        dev2.update(t2, np.full((8, 8, 4), 200, np.uint8))
+        res["device on the adapter by its LUID (%s)" % dev2.name] = dev2.name == ads[0][1] and \
+            int(dev2.read_back(t2, 8, 8)[3, 3, 0]) == 200
+        dev2.close()
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("68", "BLACK BOX (0.9.18): the last 2 minutes of tracking in memory, saved to blackbox/ when SteamVR's laser "
+            "blinks or you ask, newest 10 kept, played through HandDeck's own code again (no blinking with the "
+            "0.9.18 laser rule); SELF-CHECK of the ways pictures go to SteamVR")
+def _():
+    from handdeck import blackbox as BB
+    res = {}
+    d = tempfile.mkdtemp()
+    rec = BB.Recorder(os.path.join(d, "blackbox"), LOG.append, "0.9.18")
+    panel_m = np.array([[1.0, 0, 0, 0.0], [0, 1.0, 0, 1.2], [0, 0, 1.0, -0.5]])
+    left = {"m": None}
+
+    class V:
+        _quest_ctl = {"left": 3, "right": 4}
+        _qm = {"left": {"mode": "hand"}, "right": {"mode": "ctl"}}
+        _rec_q, _last, _hands = {}, {}, {"left": 3}
+        def hmd_m(self):
+            return np.array([[1.0, 0, 0, 0.0], [0, 1.0, 0, 1.6], [0, 0, 1.0, 0.0]])
+        def device_m(self, idx):
+            if idx == 3:
+                return left["m"]
+            return np.array([[1.0, 0, 0, 0.25], [0, 1.0, 0, 1.1], [0, 0, 1.0, -0.2]])
+        def pose_ok(self, idx):
+            return True
+    v = V()
+    v.panel_m = panel_m
+    # 0.9.17's blinking: the left hand at the panel, SteamVR's laser on and off several times a second
+    t = 1000.0
+    saved = []
+    for k in range(700):
+        t += 1 / 90.0
+        z = -0.5 + 0.13 + 0.01 * np.sin(k / 9.0)
+        left["m"] = np.array([[1.0, 0, 0, -0.05], [0, 1.0, 0, 1.2], [0, 0, 1.0, z]])
+        v._laser_input = True if k < 360 else (k // 20) % 2 == 0     # steady 4 s, then blinking
+        v._rec_q["left"] = (t, [0.2, 0.1, 0.3, 0.2, 0.1], np.zeros((4, 3)), 0.06)
+        v._last["left"] = (np.array([-0.05, 1.2, z - 0.1]), t, True)
+        why = rec.add(t, v, True, True, "left")
+        if why:
+            saved.append(rec.save(why, {"quest_hands": "auto"}))
+    res["laser blinking: saved by itself once (%s)" % (saved[:1],)] = len(saved) == 1 and saved[0] is not None
+    for k in range(400):                                             # it goes on: no second file within 5 minutes
+        t += 1 / 90.0
+        v._laser_input = (k // 20) % 2 == 0
+        if rec.add(t, v, True, True, "left"):
+            saved.append("again")
+    res["... not again within 5 minutes"] = len(saved) == 1
+    files = sorted(os.listdir(os.path.join(d, "blackbox")))
+    bb = BB.load(os.path.join(d, "blackbox", files[0]))
+    n = len(bb["t"])
+    res["%d frames (30 a second), 2 minutes at most" % n] = 100 <= n <= 30 * 120 and \
+        abs((bb["t"][-1] - bb["t"][0]) * 30 - (n - 1)) < n * 0.2
+    res["what it keeps: headset, panel, hands, fingers, laser"] = bb["hmd"].shape == (n, 3, 4) and \
+        bb["l_m"].shape == (n, 3, 4) and bb["l_curls"].shape == (n, 5) and bb["laser"].dtype == bool and \
+        bb["meta"]["why"].startswith("SteamVR's laser") and bb["meta"]["version"] == "0.9.18"
+    # played through again: the left hand's point from its pose, with 0.9.18's laser rule: no blinking
+    g = M.LaserGate(LOG.append)
+    on, switches = None, 0
+    for i in range(n):
+        lm = bb["l_m"][i]
+        p = lm[:, 3] + lm[:, :3] @ np.array([0.0, 0.0, -0.10])
+        loc = panel_m[:, :3].T @ (p - panel_m[:, 3])
+        def zone(wide):
+            return ("left", float(loc[2])) if -(0.2 if wide else 0.1) <= loc[2] <= (0.25 if wide else 0.15) else None
+        new = g.update(float(bb["t"][i]), bool(bb["ctl"][i]), False, zone(False), zone(True))
+        switches += on is not None and new != on
+        on = new
+    res["played again with the 0.9.18 rule: %d switch(es) (recorded: %d)" % (
+        switches, int(np.abs(np.diff(bb["laser"].astype(int))).sum()))] = switches <= 1
+    # the newest 10 files kept
+    for k in range(13):
+        open(os.path.join(d, "blackbox", "blackbox_2026010%d_%06d.npz" % (k % 9 + 1, k)), "w").close()
+    rec._prune()
+    res["newest 10 kept"] = len(os.listdir(os.path.join(d, "blackbox"))) == 10
+    res["tray icon: Save the last 2 minutes"] = "Save the last 2 minutes for a bug report" in \
+        open(os.path.join(os.path.dirname(M.__file__), "tray.py"), encoding="utf-8").read()
+    # SELF-CHECK: each way a picture goes to SteamVR, on a hidden overlay that is taken away again
+    class Ov:
+        def __init__(self):
+            self.calls = []
+        def createOverlay(self, k, n):
+            return 5
+        def setOverlayFromFile(self, o, p):
+            self.calls.append(("file", p))
+        def setOverlayRaw(self, *a):
+            raise RuntimeError("raw refused")
+        def setOverlayTexture(self, o, t):
+            self.calls.append(("texture",))
+        def destroyOverlay(self, o):
+            self.calls.append(("destroy", o))
+    class S:
+        pass
+    for name in ("self_check", "set_tex", "_edge_set_picture", "edge_picture", "_tex"):
+        setattr(S, name, VR.__dict__[name])
+    sc = S()
+    sc.ov, sc.cfg, sc.log, sc._d3d = Ov(), {"actions_dir": d}, LOG.append, None
+    sc.sys = types.SimpleNamespace(getDXGIOutputInfo=lambda: -1, getOutputDevice=lambda kind: 0)
+    out = sc.self_check()
+    names = [o[0] for o in out]
+    res["self-check: files and alert light ok, overlay taken away"] = names[:2] == ["pictures through files", "alert light picture"] \
+        and out[0][1] and out[1][1] and ("destroy", 5) in sc.ov.calls
+    dx = [o for o in out if o[0].startswith("hand pictures")]
+    res["self-check: DirectX %s here" % ("works" if dx and dx[0][1] else "not available")] = bool(dx) and \
+        (dx[0][1] if os.name == "nt" else (not dx[0][1] and getattr(sc, "_d3d_failed", False)))
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 if __name__ == "__main__":
     bad = 0
