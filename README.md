@@ -4,7 +4,8 @@
 
 **A Star Citizen button panel in VR that you press with your finger.**
 Landing gear, lights, power, quantum, doors and more, right in your cockpit: no hunting for keys with the
-headset on. Made for the Steam Frame (bare-hand tracking or the controllers' finger tracking).
+headset on. Made for the Steam Frame (bare-hand tracking or the controllers' finger tracking); a Meta Quest
+through Virtual Desktop works too (hand tracking or its controllers).
 
 > **Test phase · work in progress (beta 0.1).** Things may not work yet and can change at any time.
 > Please report problems under [Issues](https://github.com/Shogy-hr/HandDeck/issues).
@@ -32,8 +33,10 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
   that glow on their side of your view, HEALTH / OXYGEN, BINGO FUEL, OVERHEAT, QUANTUM READY and more. Female or male
   voice (Windows' own, made on your PC) or your own recordings; sounds can play together.
 - **Controllers without hand tracking**: SteamVR's laser on the panel and SteamVR's own controllers while you use
-  them, gone 2 s after you put them down; the watch on the controller in your hand; a **virtual belt** at your waist
-  for the panel when there is nothing to hang it on; alerts in the panel header when there's no watch.
+  them, gone about 3 s after you put them down; the watch on the controller in your hand; a **virtual belt** at your
+  waist for the panel when there is nothing to hang it on; alerts in the panel header when there's no watch.
+- **Meta Quest through Virtual Desktop**: your hands work as bare hands (touch, two-finger laser, watch, no
+  controllers drawn over the game), the controllers as controllers once you pick them up (QUEST HANDS in SET).
 - **Pages and < > arrows**: the tab row shows a group of pages, the arrows page through them (flying, on foot and
   BLUEPRINTS first), the same in every layout; your own order in config.ini.
 - **Your own keys**: the [key editor](https://shogy-hr.com/handdeck/editor/) is a virtual HandDeck in the browser
@@ -43,8 +46,8 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - **Like your Stream Deck**: SET › LAYOUT › STREAM DECK gives HandDeck the shape and pages of a Stream Deck (+ with
   its touch strip and dial panels, XL, MK.2, Mini, Neo, + XL, Galleon). It reads your own Stream Deck profile from
   the Stream Deck app and follows your changes live, or uses StarDeck's standard pages, or a `deck.json` from the
-  editor (where you can also open an exported `.streamDeckProfile`). Gauges, warning lights and dial panels are
-  display only.
+  editor (where you can also open an exported `.streamDeckProfile`), or a profile file imported at the tray icon
+  (right-click › Import Stream Deck profile …). Gauges, warning lights and dial panels are display only.
 - **11 themes**: HandDeck, Military, Navy, Pirate, Alien, Argo, ArcCorp, Crusader, Hurston, microTech, Greycat.
 - **REC** button in the SteamVR dashboard bar: start / stop OBS recording (reads OBS's WebSocket settings itself).
 - RESTART / QUIT from VR: never restart SteamVR (or the game).

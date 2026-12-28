@@ -42,6 +42,7 @@ ITEMS = [
     ("calib_start", "hands", "calibrate_at_start", "CALIBRATE AT START", "choice", ("ask", "always", "off")),
     ("show_hands", "hands", "show_hands", "HANDS FOR OBS", "bool", None),
     ("ctl_ghost", "hands", "controller_ghost", "CONTROLLER GHOST", "choice", ("off", "tip", "full")),
+    ("quest_hands", "hands", "quest_hands", "QUEST HANDS", "choice", ("auto", "hands", "controllers")),
     ("finger_dot", "hands", "finger_dot", "FINGER DOT", "bool", None),
     ("umeframe_fingers", "hands", "umeframe_fingers", "UMEFRAME FINGERS", "bool", None),
     ("two_finger_laser", "hands", "two_finger_laser", "TWO-FINGER LASER", "bool", None),

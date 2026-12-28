@@ -67,7 +67,9 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "0.9.15"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "0.9.16"      # testers quote it in bug reports; the setup and the update check use it too
+LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
+LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -190,6 +192,10 @@ show_hands = 0
 ; glowing outline of the controller (only while SteamVR doesn't draw the controllers itself); off. It fades when the
 ; controller lies still.
 controller_ghost = off
+; a Meta Quest through Virtual Desktop (its STREAMING tab: Forward tracking data to PC + Emulate Index controllers):
+; auto = your hands work as bare hands while hand tracking drives them, and as controllers once you pick the
+; controllers up; hands = always bare hands; controllers = always controllers
+quest_hands = auto
 ; 1 = a small dot shows where HandDeck sees your fingertip near the panel
 finger_dot = 0
 ; 1 = finger data straight from UmeFrame's driver on this PC (debug_skeleton = 1 in its driver.txt), because SteamVR
@@ -379,6 +385,8 @@ def load_cfg():
         "tip_reach_m": max(0.0, min(0.08, float(g("hands", "tip_reach_cm") or 0) / 100)),
         "show_hands": g("hands", "show_hands") in ("1", "yes", "true"),
         "ctl_ghost": ctlghost_mode(g("hands", "controller_ghost")),
+        "quest_hands": g("hands", "quest_hands").lower() if g("hands", "quest_hands").lower() in
+                       ("auto", "hands", "controllers") else "auto",
         "finger_dot": g("hands", "finger_dot") in ("1", "yes", "true"),
         "umeframe_fingers": g("hands", "umeframe_fingers") not in ("0", "no", "false"),
         "offsets_path": os.path.join(HOME, "hand_offsets.json"),
@@ -1168,6 +1176,48 @@ def main():
 
     load_deck()
     apply_layout()
+    imported = {}
+
+    def import_profile(path):
+        """Tray icon > Import Stream Deck profile ...: the chosen file (a profile exported from the Stream Deck app,
+        or a HandDeck deck.json) becomes deck.json in the HandDeck folder; the panel switches to it (apply_import, on
+        the main loop). Only reads that file."""
+        from handdeck import streamdeck
+        try:
+            d = streamdeck.from_profile_file(path)
+        except Exception as e:
+            log("import: %s could not be read (%r)" % (os.path.basename(path), e))
+            d = None
+        if not d:
+            tray.notify("HandDeck could not read that file as a Stream Deck profile.")
+            return
+        works, foreign = streamdeck.key_counts(d)
+        d["source"] = "imported: %s" % d.get("name", "")
+        with open(os.path.join(HOME, "deck.json"), "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=1)
+        log("import: '%s' (%s, %d pages, %d keys that work, %d of other plugins) saved as deck.json" % (
+            d.get("name"), d.get("deck"), len(d["pages"]), works, foreign))
+        imported["deck"] = (d.get("name") or "profile", len(d["pages"]), works, foreign)
+
+    def apply_import():
+        """Switches the panel to an imported profile (main thread)."""
+        imp = imported.pop("deck", None)
+        if not imp:
+            return
+        for key, val in (("layout", "streamdeck"), ("sd_source", "file")):
+            cfg[key] = deck.ui["values"][key] = val
+            _k, sec, ini_key, _label, _kind, _spec = settings.BY_KEY[key]
+            settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
+        load_deck()
+        apply_layout()
+        name, pages, works, foreign = imp
+        deck.toast("IMPORTED: %s" % name.upper()[:24], 4)
+        if works == 0 and foreign:
+            tray.notify("Imported '%s', but its keys are keyboard shortcuts or other plugins: HandDeck can only press "
+                        "StarDeck keys, so they show greyed out." % name)
+        else:
+            tray.notify("Imported '%s': %d pages, %d keys that work%s. HandDeck shows it now (SET > STREAM DECK: "
+                        "DECK.JSON)." % (name, pages, works, ", %d greyed out (other plugins)" % foreign if foreign else ""))
 
     if args.preview:
         time.sleep(2.0)
@@ -1203,6 +1253,7 @@ def main():
         tray.close()
         os._exit(0)
     tray.restart, tray.stop, tray.leave_for_update = _restart_now, _stop_now, _update_now
+    tray.import_profile = import_profile
     tray.start()
     tray.set_status("waiting for SteamVR")
     vr = None
@@ -1236,6 +1287,7 @@ def main():
                     "appears in front of you, a little below your view.\n\nHandDeck's icon is next to the clock: "
                     "right-click it to restart or stop HandDeck, check for updates or open its folder.",), daemon=True).start()
             for _ in range(10):           # wait 5 s, but close at once if asked to (Stop HandDeck, uninstall)
+                apply_import()
                 if stop_requested(started):
                     log("closed by STOP HANDDECK (was waiting for SteamVR)")
                     try:
@@ -1599,6 +1651,9 @@ def main():
                 log("laser click at (%d, %d)%s" % (x, y, "; window pinned or in dashboard: %s" % (
                     "dashboard open" if vr.dashboard_open() else "dashboard closed") if vr.dash_mode else ""))
             hit = panel.LAYOUT.hit_laser(x, y) if kind != "leave" else None   # the whole header is the handle
+            if kind != "leave":
+                # the laser is on the panel; a "leave" doesn't count: turning SteamVR's laser off sends one
+                state["laser_seen"] = time.time()
             if kind in ("move", "leave"):
                 state["laser_hover"] = hit
             elif mover.on:
@@ -1684,7 +1739,11 @@ def main():
         if vr.dash_mode:
             vr.set_laser_input(True)
             return None
-        vr.set_laser_input(vr.controllers_active(now, rest_s=2.0) or bool(state.get("laser_hover")))
+        # on while a controller is in use or the laser was on the panel in the last 3 s, off only after 1 s without
+        # either: turning it off makes SteamVR send "leave", and a laser that followed the hover blinked on and off
+        if vr.controllers_active(now, rest_s=2.0) or now - state.get("laser_seen", -1e9) < LASER_SEEN_S:
+            state["laser_want"] = now
+        vr.set_laser_input(now - state.get("laser_want", -1e9) < LASER_OFF_S)
         if not cfg["two_finger_laser"]:
             return None
         if not visible:              # no panel to point at: no beam in the game
@@ -1979,6 +2038,7 @@ def main():
         if vr.dash_mode and vr.panel_m is None:
             visible = False          # window closed: nothing to press with a finger
         deck.follow_context()
+        apply_import()            # a profile imported from the tray icon
         # sync: follow the Stream Deck profile live (a change in the Stream Deck app shows here within 2 s)
         if cfg["sd_source"] == "sync" and now - sd["checked"] > 2:
             sd["checked"] = now

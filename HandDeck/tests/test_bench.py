@@ -1246,6 +1246,129 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
+
+@test("60", "Quest through Virtual Desktop: hands work as bare hands, controllers as controllers (from the finger "
+            "data); UmeFrame's unconnected hands are skipped; SteamVR laser timing")
+def _():
+    import openvr
+    res = {}
+
+    class Sys:
+        dev = {1: ("fht_hand", "fht", 1, False), 2: ("fht_hand", "fht", 2, False),
+               3: ("knuckles", "oculus", 1, True), 4: ("knuckles", "oculus", 2, True)}
+        def getTrackedDeviceClass(self, i):
+            return openvr.TrackedDeviceClass_Controller if i in self.dev else openvr.TrackedDeviceClass_Invalid
+        def isTrackedDeviceConnected(self, i):
+            return self.dev[i][3]
+        def getStringTrackedDeviceProperty(self, i, prop):
+            if prop == openvr.Prop_ControllerType_String:
+                return self.dev[i][0]
+            if prop == openvr.Prop_TrackingSystemName_String:
+                return self.dev[i][1]
+            return ""
+        def getInt32TrackedDeviceProperty(self, i, prop):
+            return self.dev[i][2]
+
+    class Q:
+        pass
+    for name in ("HAND_TYPES", "QUEST_SYSTEMS", "QUEST_FLAT", "QUEST_TO_CTL_S", "QUEST_SPREAD", "QUEST_TO_HAND_S",
+                 "_scan_hand_devices", "_hand_devices", "quest_hand", "_quest_seen", "_quest_switch"):
+        setattr(Q, name, VR.__dict__[name])
+    q = Q()
+    q.sys, q.cfg, q.log = Sys(), {"quest_hands": "auto"}, LOG.append
+    q._hands_static, q._quest_ctl, q._qm = {}, {}, {}
+    res["UmeFrame's unconnected hands skipped"] = q._hand_devices(0.0) == {}
+    res["Quest devices found"] = q._quest_ctl == {"left": 3, "right": 4}
+
+    def feed(curls, t0, secs, side="left"):
+        t = t0
+        while t < t0 + secs:
+            c = curls(t) if callable(curls) else curls
+            q._quest_seen(side, c, t)
+            t += 1 / 90.0
+        return t
+    # numbers from the Quest test (Virtual Desktop 1.34, Emulate Index controllers)
+    hand_vals = [[0.26, 0.32, 0.03, 0.05, 0.11], [0.17, 0.04, 0.02, 0.04, 0.04], [0.30, 0.66, 0.08, 0.05, 0.07],
+                 [0.22, 0.15, 0.02, 0.04, 0.08], [0.37, 0.66, 0.27, 0.21, 0.11], [0.26, 0.60, 0.10, 0.05, 0.02]]
+    wobble = lambda t: hand_vals[int(t * 9) % len(hand_vals)]       # noqa: E731
+    t = feed([0.02, 0.0, 0.0, 0.0, 0.0], 1.0, 1.0)                  # the controllers in your hand, nothing pressed
+    res["controllers at rest: controller"] = q._qm["left"]["mode"] == "ctl" and q._hand_devices(t) == {}
+    t = feed(wobble, t, 0.6)
+    res["controllers down, bare hand: hand (device 3)"] = q._qm["left"]["mode"] == "hand" and q._hand_devices(t) == {"left": 3}
+    t = feed([0.27, 0.27, 0.0, 0.0, 0.0], t, 0.6)                   # an open hand: three fingers at 0
+    res["open hand stays a hand"] = q._qm["left"]["mode"] == "hand"
+    t = feed([0.62, 0.09, 1.0, 1.0, 1.0], t, 2.0)                   # pointing (three fingers in, clamped at 1)
+    res["pointing stays a hand"] = q._qm["left"]["mode"] == "hand"
+    t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 0.5)
+    res["picked up: not yet after 0.5 s"] = q._qm["left"]["mode"] == "hand"
+    t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 0.4)
+    res["picked up: controller after 0.8 s"] = q._qm["left"]["mode"] == "ctl" and q._hand_devices(t) == {}
+    t = feed([0.05, 0.7, 0.0, 0.0, 0.0], t, 2.0)                    # pulling the trigger
+    t = feed([0.05, 0.0, 0.6, 0.6, 0.6], t, 2.0)                    # the grip
+    res["trigger and grip pressed: still a controller"] = q._qm["left"]["mode"] == "ctl"
+    t = feed([0.62, 0.09, 1.0, 1.0, 1.0], t, 0.6)                   # controllers down, pointing straight away
+    res["pointing: back to a hand"] = q._qm["left"]["mode"] == "hand"
+    res["no finger data for 1 s: not a hand"] = not q.quest_hand("left", t + 1.2)
+    q.cfg["quest_hands"] = "hands"
+    hands_mode = q.quest_hand("right", t) and q._hand_devices(t) == {"left": 3, "right": 4}
+    q.cfg["quest_hands"] = "controllers"
+    res["QUEST HANDS = HANDS / CONTROLLERS"] = hands_mode and q._hand_devices(t) == {}
+    res["SteamVR laser: on 3 s after the panel, off after 1 s more"] = M.LASER_SEEN_S == 3.0 and M.LASER_OFF_S == 1.0
+    res["QUEST HANDS in SET"] = settings.BY_KEY["quest_hands"][5] == ("auto", "hands", "controllers")
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test("61", "Import Stream Deck profile (tray icon): a .streamDeckProfile read straight from the zip, the same as "
+            "the Stream Deck app's folder; deck.json too; other files refused")
+def _():
+    import zipfile
+    from handdeck import streamdeck as S
+    res = {}
+    d = tempfile.mkdtemp()
+    prof = "1A2B3C4D-0000-4000-8000-00000000000A.sdProfile"
+    top = {"Name": "My test deck", "Device": {"Model": "20GBD9901"}, "Pages": {"Pages": ["aaaa1111-0000-4000-8000-000000000001"]},
+           "Version": "3.0"}
+    page = {"Name": "Flight", "Controllers": [{"Type": "Keypad", "Actions": {
+        "0,0": {"UUID": "com.cloudimperiumgames.stardeck.trigger", "Settings": {"action_name": "v_toggle_landing_system"},
+                "States": [{"Title": "GEAR"}]},
+        "1,0": {"UUID": "com.elgato.streamdeck.system.hotkey", "Settings": {}, "States": [{"Title": "N"}]}}}]}
+    os.makedirs(os.path.join(d, prof, "Profiles", "AAAA1111-0000-4000-8000-000000000001"))
+    with open(os.path.join(d, prof, "manifest.json"), "w") as f:
+        json.dump(top, f)
+    with open(os.path.join(d, prof, "Profiles", "AAAA1111-0000-4000-8000-000000000001", "manifest.json"), "w") as f:
+        json.dump(page, f)
+    zp = os.path.join(d, "My test deck.streamDeckProfile")
+    with zipfile.ZipFile(zp, "w") as z:
+        for root, _dirs, files in os.walk(os.path.join(d, prof)):
+            for fn in files:
+                full = os.path.join(root, fn)
+                z.write(full, os.path.relpath(full, d))
+    a = S.from_profile_file(zp)
+    b = S.clean(S.from_profile_dir(os.path.join(d, prof)))
+    res["read from the zip"] = bool(a) and a["deck"] == "plus" and a["cols"] == 4 and len(a["pages"]) == 1
+    res["same as the folder"] = json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    res["1 key works, 1 greyed out (hotkey)"] = S.key_counts(a) == (1, 1)
+    jp = os.path.join(d, "deck.json")
+    with open(jp, "w") as f:
+        json.dump(a, f)
+    res["deck.json too"] = json.dumps(S.from_profile_file(jp), sort_keys=True) == json.dumps(a, sort_keys=True)
+    other = os.path.join(d, "other.zip")
+    with zipfile.ZipFile(other, "w") as z:
+        z.writestr("readme.txt", "not a profile")
+    res["a zip without a profile: refused"] = S.from_profile_file(other) is None
+    junk = os.path.join(d, "junk.streamDeckProfile")
+    with open(junk, "wb") as f:
+        f.write(b"not a zip")
+    try:
+        S.from_profile_file(junk)
+        res["a broken file: an error HandDeck catches"] = False
+    except zipfile.BadZipFile:
+        res["a broken file: an error HandDeck catches"] = True
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

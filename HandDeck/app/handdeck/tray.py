@@ -1,7 +1,8 @@
 """The HandDeck icon next to the clock (Windows notification area).
 
 It shows that HandDeck is running and what it is doing (hover over it), and its right-click menu has
-Restart, Stop, Open HandDeck folder, Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
+Restart, Stop, Open HandDeck folder, Import Stream Deck profile ..., Check for updates (or Install x.y.z) and
+Support HandDeck - Buy Me a Coffee.
 HandDeck works the same without it: if the icon can't be made, it is simply not there.
 """
 import os
@@ -20,6 +21,7 @@ class Tray:
         self.restart = lambda: None
         self.stop = lambda: os._exit(0)
         self.leave_for_update = lambda: os._exit(0)
+        self.import_profile = lambda path: None     # main() sets it: the chosen file becomes HandDeck's pages
 
     # --- icon ------------------------------------------------------------------------------------
     def start(self):
@@ -43,6 +45,7 @@ class Tray:
             I("Restart HandDeck", self._do(lambda: self.restart())),
             I("Stop HandDeck", self._do(lambda: self.stop())),
             I("Open HandDeck folder", self._do(lambda: os.startfile(self.home))),
+            I("Import Stream Deck profile ...", self._do(self._import)),
             M.SEPARATOR,
             I(lambda item: self._update_text(), self._do(self._update_action)),
             M.SEPARATOR,
@@ -89,6 +92,28 @@ class Tray:
                 self.icon.stop()
             except Exception:
                 pass
+
+    # --- import a Stream Deck profile -------------------------------------------------------------
+    def _import(self):
+        if getattr(self, "_picking", False):
+            return
+        self._picking = True
+        threading.Thread(target=self._import_run, name="import", daemon=True).start()
+
+    def _import_run(self):
+        try:
+            from . import filedialog
+            start = os.path.join(os.path.expanduser("~"), "Downloads")
+            path = filedialog.pick_file("Import a Stream Deck profile into HandDeck",
+                                        [("Stream Deck profile or HandDeck deck (*.streamDeckProfile; *.json)",
+                                          "*.streamDeckProfile;*.json"), ("All files", "*.*")], start)
+            if path:
+                self.log("import: %s chosen" % os.path.basename(path))       # the name only (no user folder in the log)
+                self.import_profile(path)
+        except Exception as e:
+            self.log("import: %r" % e)
+        finally:
+            self._picking = False
 
     # --- updates -------------------------------------------------------------------------------
     def _update_text(self):

@@ -9,7 +9,8 @@ A "deck" is HandDeck's own description of a Stream Deck profile:
 It comes from one of three places:
   * StarDeck's standard profile for that model (decks/<id>.json, built from CIG's StarDeck profiles)
   * the user's own Stream Deck: the Stream Deck app's profile folder on this PC, read live (sync)
-  * a deck.json made with the HandDeck editor (also from an uploaded .streamDeckProfile)
+  * a deck.json made with the HandDeck editor (also from an uploaded .streamDeckProfile), or a profile file
+    imported from the tray icon (right-click > Import Stream Deck profile ...)
 
 Only StarDeck's keys (CIG's Star Citizen plugin) can be mirrored: they talk to the game through its telemetry,
 like HandDeck. Keys of other plugins show their title, greyed out, and do nothing.
@@ -251,6 +252,63 @@ def from_profile_dir(folder):
     if not m:
         return None
     return from_manifests(m, lambda pid: _read(_page_path(folder, pid)), os.path.basename(folder))
+
+
+def from_profile_file(path):
+    """A file you choose: a profile exported from the Stream Deck app (*.streamDeckProfile, a zip of the profile's
+    *.sdProfile folder, read straight from the zip) or a HandDeck deck.json -> a checked deck, or None."""
+    if path.lower().endswith(".json"):
+        d = _read(path)
+        return clean(d) if isinstance(d, dict) else None
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        names = {n.replace("\\", "/"): n for n in z.namelist() if not n.endswith("/")}
+        lower = {k.lower(): v for k, v in names.items()}
+
+        def rd(name):
+            try:
+                info = z.getinfo(name)
+                if info.file_size > 4 * 1024 * 1024:       # a page manifest is a few kB
+                    return None
+                return json.loads(z.read(name).decode("utf-8-sig"))
+            except (KeyError, ValueError, OSError, zipfile.BadZipFile):
+                return None
+        # the profile's own manifest.json (it lists the pages): the one nearest the top
+        top = topm = None
+        for k in sorted((k for k in lower if k.endswith("manifest.json")), key=len)[:50]:
+            m = rd(lower[k])
+            if isinstance(m, dict) and ("Pages" in m or "Device" in m) and "Controllers" not in m:
+                top, topm = k, m
+                break
+        if top is None:
+            return None
+        base = top[:-len("manifest.json")]
+        pref = base + "profiles/"
+
+        def read_page(pid):
+            exact = pref + pid.lower() + "/manifest.json"
+            if exact in lower:
+                return rd(lower[exact])
+            for k, n in lower.items():         # ProfilesV2 spells the page folder differently
+                if k.startswith(pref) and k.endswith("/manifest.json") and k[len(pref):].startswith(pid.lower()[:8]):
+                    return rd(n)
+            return None
+        d = from_manifests(topm, read_page, os.path.splitext(os.path.basename(path))[0])
+    return clean(d) if d else None
+
+
+def key_counts(deck):
+    """(keys that work in HandDeck, keys of other plugins or Stream Deck's own hotkeys, which show greyed out)."""
+    works = foreign = 0
+    for p in (deck or {}).get("pages") or []:
+        for k in (p.get("keys") or []) + (p.get("dials") or []):
+            if not k:
+                continue
+            if k.get("kind") == "foreign":
+                foreign += 1
+            elif k.get("kind") not in ("goto", "back", "pageinfo"):
+                works += 1
+    return works, foreign
 
 
 def _page_path(folder, pid):

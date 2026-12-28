@@ -9,6 +9,8 @@ On your own PC only:
 - BLUEPRINTS: Star Citizen's own log files (Game.log and logbackups). HandDeck reads only the "Received
   Blueprint" lines and the id of the mission you take, and keeps its list in the HandDeck folder
   (blueprints_LIVE.json / blueprints_PTU.json). Nothing from the logs is sent anywhere.
+- Import Stream Deck profile (tray icon): HandDeck reads only the file you pick and saves it as deck.json in the
+  HandDeck folder.
 
 Over the internet, two things:
 - Update check: at start, every 15 minutes and when you open SET HandDeck downloads one small file,

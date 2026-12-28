@@ -61,7 +61,8 @@ everything else inside, so nothing is downloaded at the first start. Start menu:
 needed), Stop HandDeck, the HandDeck folder (settings and log), Support HandDeck - Buy Me a Coffee and Uninstall.
 Start SteamVR, then HandDeck: it runs without a window (if SteamVR isn't running yet, a message box says it is
 waiting for it). Its icon sits next to the clock: hover for what it is doing; right-click for Restart HandDeck,
-Stop HandDeck, Open HandDeck folder, Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
+Stop HandDeck, Open HandDeck folder, Import Stream Deck profile ..., Check for updates (or Install x.y.z) and
+Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock. Its desktop
@@ -119,7 +120,11 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
                   StarDeck keys, or [streamdeck] profile = its name) and follows every change you make there.
                   Only StarDeck's keys can be mirrored; keys of other plugins show greyed out.
   DECK.JSON       a deck.json in this folder, made in the editor (pick Deck at the top, or open your own
-                  exported .streamDeckProfile there and change it as you like)
+                  exported .streamDeckProfile there and change it as you like), or imported at the tray icon:
+                  right-click > Import Stream Deck profile ... and pick a .streamDeckProfile (in the Stream Deck
+                  app: the profile's menu > Export) or a deck.json. HandDeck reads only that file, saves it as
+                  deck.json and shows it at once (LAYOUT: STREAM DECK, STREAM DECK: DECK.JSON). Only StarDeck's
+                  keys work; keyboard shortcuts and keys of other plugins show greyed out.
   STANDARD ...    StarDeck's own pages for that Stream Deck model
 
 PANEL ON YOUR ARM
@@ -187,9 +192,9 @@ recording already shows the Frame's own hands, so leave it off.
 
 CONTROLLERS WITHOUT HAND TRACKING
 While you hold and move a controller, SteamVR's laser works on the panel (pull the trigger to press) and SteamVR draws
-your controllers over the game. Put the controllers down for 2 s and HandDeck turns the laser off: SteamVR stops
-drawing them (no controllers lying on the desk in your cockpit) and the game gets the controllers' input again. Pick
-one up and it is all back at once.
+your controllers over the game. Put the controllers down and after about 3 s HandDeck turns the laser off (it stays on
+while you point it at the panel, and for 4 s after): SteamVR stops drawing them (no controllers lying on the desk in
+your cockpit) and the game gets the controllers' input again. Pick one up and it is all back at once.
 The gold point a little in front of a controller presses the keys too. CALIBRATE FINGER with a controller in your
 hand: put the front of the controller on each gold dot (where you want it to press) and hold it still for 1.5 s.
 The watch sits on your wrist behind the controller while you hold it. With no watch to show (no hand tracking, no
@@ -201,7 +206,22 @@ CONTROLLER GHOST (SET): OFF (default) / TIP ONLY / FULL. TIP ONLY: a thin gold l
 the gold point that presses. FULL: also a glowing outline of the controller (from SteamVR's own model of it), shown
 only while SteamVR doesn't draw the controllers itself.
 
-ALERTS (SET pages 9 to 16)
+META QUEST (VIRTUAL DESKTOP)
+With a Quest through Virtual Desktop your hands work like bare hands: touch the keys with a finger, the two-finger
+laser, the watch on your wrist. SteamVR's laser stays off, so no controllers are drawn over the game. Pick the
+controllers up and HandDeck notices it within a second: they work as controllers (laser, the gold point). Put them
+down and your hands take over again.
+Virtual Desktop settings, in the headset:
+  STREAMING  Forward tracking data to PC, and under it Emulate Index controllers (without it SteamVR gets hardly any
+             finger data). Track controllers in PCVR games stays on. Restart SteamVR after changing them.
+  INPUT      Hand tracking on.
+and on the PC, Virtual Desktop Streamer > OPTIONS: OpenXR Runtime = SteamVR (with VDXR the game goes past SteamVR
+and HandDeck can't show in it).
+QUEST HANDS (SET page 7): AUTO (default) / HANDS / CONTROLLERS. AUTO tells hands from controllers by the finger data
+(from the controllers, Virtual Desktop bends the middle, ring and little finger together); choose HANDS or CONTROLLERS
+if AUTO ever gets it wrong.
+
+ALERTS (SET pages 10 to 16)
 Small warnings on the watch (or the band) and as sounds, so you don't have to look at the panel. They come from
 what the game reports (radar altitude, vertical speed, gear, landed, coupled, doors, health, oxygen, hull, shields,
 fuel, the warning lights, quantum drive); nothing is sent to the game. Each one is OFF, LIGHT (the watch shows it)

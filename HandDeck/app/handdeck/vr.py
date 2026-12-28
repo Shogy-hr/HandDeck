@@ -182,6 +182,7 @@ class VR:
         self.dot_dim = False
         self._hand_src, self._last = {}, {}
         self._live, self._filt, self._pending = {}, {}, {}
+        self._hands_static, self._quest_ctl, self._qm = {}, {}, {}
         self.learnt, self._learn_saved = {}, 0.0
         try:
             with open(cfg["offsets_path"]) as f:
@@ -972,20 +973,35 @@ class VR:
     # --- fingertips -----------------------------------------------------------------------------
     HAND_TYPES = ("fht_hand", "frame_hand", "steam_frame_hand", "hand_tracking")
 
-    def _hand_devices(self, now):
-        """{side: device index} of bare-hand tracking devices (UmeFrame's fht_hand and similar). Refreshed every 2 s."""
-        if now - getattr(self, "_hands_t", 0) < 2.0:
-            return self._hands
-        self._hands_t, found = now, {}
+    # Virtual Desktop (and Meta's own link) pass a Quest's hands and its controllers on as the same controllers
+    # (Index controllers with STREAMING > Emulate Index controllers, else Quest controllers), tracking system "oculus"
+    QUEST_SYSTEMS = ("oculus",)
+
+    def _scan_hand_devices(self, now):
+        """Looks for hand devices (every 2 s): bare-hand tracking devices (UmeFrame's fht_hand and similar) that are
+        connected, and a Quest's controllers (whose finger data then says hand or controller, see _quest_seen)."""
+        self._hands_t, found, quest = now, {}, {}
+        connected = getattr(self.sys, "isTrackedDeviceConnected", None)
         for i in range(1, openvr.k_unMaxTrackedDeviceCount):
             if self.sys.getTrackedDeviceClass(i) != openvr.TrackedDeviceClass_Controller:
                 continue
             try:
+                if connected is not None and not connected(i):
+                    continue          # UmeFrame's hands stay in SteamVR, not connected, while the Frame isn't used
+            except Exception:
+                pass
+            try:
                 ct = self.sys.getStringTrackedDeviceProperty(i, openvr.Prop_ControllerType_String).lower()
             except Exception:
                 continue
-            if not any(h in ct for h in self.HAND_TYPES):
-                continue
+            hand = any(h in ct for h in self.HAND_TYPES)
+            if not hand:
+                try:
+                    ts = self.sys.getStringTrackedDeviceProperty(i, openvr.Prop_TrackingSystemName_String).lower()
+                except Exception:
+                    ts = ""
+                if not any(q in ts for q in self.QUEST_SYSTEMS):
+                    continue
             side = None
             try:
                 hint = self.sys.getInt32TrackedDeviceProperty(i, openvr.Prop_ControllerRoleHint_Int32)
@@ -999,12 +1015,76 @@ class VR:
                 except Exception:
                     name = ""
                 side = "left" if "left" in name else "right" if "right" in name else None
-            if side and side not in found:
-                found[side] = i
+            target = found if hand else quest
+            if side and side not in target:
+                target[side] = i
+        if quest != getattr(self, "_quest_ctl", {}):
+            self.log("Quest hands / controllers (Virtual Desktop): %s" % (
+                ", ".join("%s = device %d" % kv for kv in sorted(quest.items())) or "none"))
+        self._hands_static, self._quest_ctl = found, quest
+
+    def _hand_devices(self, now):
+        """{side: device index} of bare hands: hand-tracking devices, and a Quest's hand while hand tracking (not the
+        controller) drives it (QUEST HANDS in SET: auto, hands or controllers)."""
+        if now - getattr(self, "_hands_t", -1e9) >= 2.0:
+            self._scan_hand_devices(now)
+        found = dict(self._hands_static)
+        for side, idx in self._quest_ctl.items():
+            if side not in found and self.quest_hand(side, now):
+                found[side] = idx
         if found != getattr(self, "_hands", None):
             self.log("tracked hands found: %s" % (", ".join("%s = device %d" % kv for kv in sorted(found.items())) or "none"))
         self._hands = found
         return found
+
+    def quest_hand(self, side, now=None):
+        """True while that Quest hand counts as a bare hand."""
+        mode = self.cfg.get("quest_hands", "auto")
+        if mode == "hands":
+            return True
+        if mode == "controllers":
+            return False
+        q = self._qm.get(side)
+        return bool(q and q["mode"] == "hand" and (now or time.time()) - q["t"] < 1.0)
+
+    QUEST_FLAT = 0.012       # finger curl: "lying at 0" (the controllers' fingers when no button is touched)
+    QUEST_TO_CTL_S = 0.8     # this long flat (and the same on three fingers): you hold the controller
+    QUEST_SPREAD = 0.03      # middle, ring and little finger this far apart: a real hand
+    QUEST_TO_HAND_S = 0.4    # ... seen this long: the controller is down, the hand drives it
+
+    def _quest_seen(self, side, c, now):
+        """Hand or controller, from a Quest's finger curls c (thumb, index, middle, ring, little; 0 = straight).
+        Driven by the controller's buttons, the middle, ring and little finger always bend together (one grip
+        value) and at rest all four fingers lie at 0; a real hand's fingers differ. Starts as a controller."""
+        q = self._qm.setdefault(side, {"mode": "ctl", "t": now, "flat": None, "live": None, "n": 0, "last": -1e9})
+        q["t"] = now
+        mrp = c[2:5]
+        spread = max(mrp) - min(mrp)
+        flat = max(c[1:5]) <= self.QUEST_FLAT and spread <= 0.002 and c[0] <= 0.2
+        pointing = c[0] >= 0.45 and c[1] <= 0.35 and min(mrp) >= 0.9      # thumb tucked, the index finger out
+        handlike = spread >= self.QUEST_SPREAD or pointing
+        if q["mode"] == "hand":
+            if flat:
+                q["flat"] = q["flat"] or now
+                if now - q["flat"] >= self.QUEST_TO_CTL_S:
+                    self._quest_switch(side, q, "ctl")
+            else:
+                q["flat"] = None
+            return
+        if handlike:
+            if q["live"] is None or now - q["last"] > 0.3:
+                q["live"], q["n"] = now, 0
+            q["n"] += 1
+            q["last"] = now
+            if now - q["live"] >= self.QUEST_TO_HAND_S and q["n"] >= 6:
+                self._quest_switch(side, q, "hand")
+        elif now - q["last"] > 0.3:
+            q["live"] = None
+
+    def _quest_switch(self, side, q, mode):
+        q["mode"], q["flat"], q["live"], q["n"] = mode, None, None, 0
+        self.log("%s hand: %s" % (side, "Quest hand tracking: works as a bare hand" if mode == "hand" else
+                                  "Quest controller in your hand: works as a controller"))
 
     def pose_ok(self, idx):
         if idx is None or idx >= openvr.k_unMaxTrackedDeviceCount:
@@ -1069,6 +1149,12 @@ class VR:
                     self.inp.getSkeletalBoneData(act, openvr.VRSkeletalTransformSpace_Model,
                                                  openvr.VRSkeletalMotionRange_WithoutController, self.bones)
                     dev = info.trackedDeviceIndex
+                    if dev == self._quest_ctl.get(side):       # a Quest: hand or controller? (from the finger curls)
+                        try:
+                            sm = self.inp.getSkeletalSummaryData(act, openvr.VRSummaryType_FromDevice)
+                            self._quest_seen(side, [float(sm.flFingerCurl[k]) for k in range(5)], now)
+                        except Exception:
+                            pass
                     if dev in hand_idx or not self._resting(dev, now):     # no hand drawn on a controller on the desk
                         self.hand_bones[side] = (dev,
                                                  np.array([[b.position.v[0], b.position.v[1], b.position.v[2]] for b in self.bones[:26]]),
