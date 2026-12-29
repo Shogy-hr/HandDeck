@@ -124,7 +124,9 @@ HandDeck keeps a log, `HandDeck_log.txt`, in its folder.
 Valve's Steam Frame has no bare-hand tracking of its own yet. `SC-HANDDECK-SETUP.bat` installs
 [UmeFrame](https://github.com/Minty245/UmeFrame) (MIT, by Minty and Lumince) with UmeFrame's own installer;
 it builds Meta's public UmeTrack model on your PC (CC BY-NC 4.0, non-commercial). Without it, HandDeck works
-with the Frame controllers' finger tracking.
+with the Frame controllers' finger tracking. Recommended for bare hands: the **Arcturus Vision Camera** on the
+Frame's front port (an add-on made by Arcturus Vision, not by HandDeck or Valve); in our tests hand tracking worked
+better with it on. HandDeck works without it too.
 
 ## Running from source
 

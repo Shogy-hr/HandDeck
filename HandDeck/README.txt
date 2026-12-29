@@ -59,6 +59,8 @@ and this PC with UmeFrame's own installer. Before it: on the Frame, Settings > S
 and Settings > Developer > Set User Password. Without it, HandDeck works with the Frame controllers'
 finger tracking (point your index finger off the controller).
 A hand seen by hand tracking always wins over a controller lying on the desk.
+Recommended for bare hands: the Arcturus Vision Camera on the Frame's front port (an add-on made by Arcturus Vision,
+not by HandDeck or Valve); in our tests hand tracking worked better with it on. HandDeck works without it too.
 
 MAIN HAND
 The right hand is the main hand: when it is at the panel, only it presses (gold fingertip dot). The left hand
