@@ -328,16 +328,29 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             app._watchers = max(0, app._watchers - 1)
 
-    def _body(self, limit=4096):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n <= 0 or n > limit:
-            return None
+    def _raw_body(self, limit=4096):
+        """What the request sent, read whole even when it isn't used: closing with it unread makes Windows reset the
+        connection, and the phone never gets the answer. None when there is nothing (or too much: not read)."""
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8"))
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n <= 0:
+            return None
+        if n > limit:
+            self.close_connection = True
+            return None
+        return self.rfile.read(n)
+
+    @staticmethod
+    def _json(raw):
+        try:
+            return json.loads(raw.decode("utf-8")) if raw else None
         except (ValueError, UnicodeDecodeError):
             return None
 
     def do_POST(self):
+        raw = self._raw_body()
         if not self._allowed():
             return
         path = self.path.split("?", 1)[0]
@@ -348,7 +361,8 @@ class Handler(BaseHTTPRequestHandler):
             if n >= 10 and time.time() - since < 600:
                 self._send(429, "text/plain", b"Too many wrong codes: wait 10 minutes.")
                 return
-            d = self._body() or {}
+            d = self._json(raw)
+            d = d if isinstance(d, dict) else {}
             code = str(d.get("code", "")).strip().upper().replace("-", "")
             if code and hmac.compare_digest(code, app.code):
                 app._fails.pop(ip, None)
@@ -364,9 +378,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401, "text/plain", b"")
             return
         if path == "/touch":
-            d = self._body()
+            d = self._json(raw)
             pic = app._pic
-            if not d or pic is None:
+            if not isinstance(d, dict) or pic is None:
                 self._send(400, "text/plain", b"")
                 return
             kind = d.get("k")
