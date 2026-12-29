@@ -13,10 +13,20 @@
 <style>
 html,body{margin:0;height:100%;background:#071413;color:#d5ece8;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
   overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
-#p{display:block;max-width:100vw;max-height:100vh;max-height:100dvh;width:auto;height:auto;touch-action:none}
+#wrap{position:fixed;inset:0;overflow:hidden}
+#p{position:absolute;left:50%;top:50%;display:block;width:96vw;height:auto;transform:translate(-50%,-50%);touch-action:none}
+#p:not([src]){visibility:hidden}
+#bar{position:fixed;display:flex;gap:10px;z-index:2}
+#bar.off{visibility:hidden}
+#bar.b{bottom:max(8px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);flex-direction:row}
+#bar.r{right:max(8px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);flex-direction:column}
+#bar button{width:44px;height:44px;border-radius:50%;border:1px solid #2b5550;background:rgba(11,31,30,.85);color:#9fd3cb;
+  padding:0;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+#bar button:active{background:#1d4743}
+#bar button[hidden]{display:none}
+#bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;
-  background:rgba(7,20,19,.92)}
+  background:rgba(7,20,19,.92);z-index:5}
 #msg[hidden]{display:none}
 #msg div{max-width:420px}
 #msg b{display:block;font-size:22px;letter-spacing:.08em;color:#e2cf78;margin-bottom:8px}
@@ -26,12 +36,16 @@ html,body{margin:0;height:100%;background:#071413;color:#d5ece8;font:16px/1.45 s
   background:#e2cf78;color:#1b1406}
 #msg small{display:block;margin-top:12px;color:#7fa7a2}
 #off{position:fixed;top:8px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:12px;background:#4a1d14;
-  color:#ffb4a8;font-size:13px;letter-spacing:.06em}
+  color:#ffb4a8;font-size:13px;letter-spacing:.06em;z-index:6}
 #off[hidden]{display:none}
 </style>
 </head>
 <body>
 <div id="wrap"><img id="p" alt="The HandDeck panel" draggable="false"></div>
+<div id="bar" class="b">
+  <button id="fs" type="button" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  <button id="rot" type="button" aria-label="Turn the panel" title="Turn the panel"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
+</div>
 <div id="off" hidden>RECONNECTING…</div>
 <div id="msg"><div><b>HANDDECK</b><span id="mt">Connecting…</span><div id="pair" hidden>
   <input id="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345"><br>
@@ -41,17 +55,18 @@ html,body{margin:0;height:100%;background:#071413;color:#d5ece8;font:16px/1.45 s
 <script>
 {
 const img = document.getElementById('p'), msg = document.getElementById('msg'), mt = document.getElementById('mt');
+const bar = document.getElementById('bar');
 const pairBox = document.getElementById('pair'), off = document.getElementById('off');
 let want = -1, loading = false, es = null, down = false, lastMove = 0, lastBeat = Date.now();
 
-function say(text, askCode) { mt.textContent = text; pairBox.hidden = !askCode; msg.hidden = false; }
+function say(text, askCode) { mt.textContent = text; pairBox.hidden = !askCode; msg.hidden = false; bar.classList.add('off'); }
 
 function load(s) {
   want = s;
   if (loading) return;
   loading = true;
   const im = new Image();
-  im.onload = () => { img.src = im.src; loading = false; msg.hidden = true; if (want !== s) load(want); };
+  im.onload = () => { img.src = im.src; loading = false; msg.hidden = true; bar.classList.remove('off'); if (want !== s) load(want); };
   im.onerror = () => { loading = false; };
   im.src = '/panel.png?s=' + s;
 }
@@ -98,10 +113,62 @@ document.getElementById('go').addEventListener('click', async () => {
   if (await pair(c)) { say('Connecting…', false); watch(); } else { say('That code did not work. Check it and try again.', true); }
 });
 
+// the panel as big as it fits, turned the way you hold the phone (FULL SCREEN and TURN, bottom or side)
+const fsBtn = document.getElementById('fs'), rotBtn = document.getElementById('rot');
+let rot = 0, shown = {w: 0, h: 0};
+try { rot = (parseInt(localStorage.getItem('hd_rot') || '0', 10) || 0) % 360; } catch (x) {}
+function view() {
+  const v = window.visualViewport;
+  return v ? {w: v.width, h: v.height} : {w: window.innerWidth, h: window.innerHeight};
+}
+function fit() {
+  const W = img.naturalWidth || 1462, H = img.naturalHeight || 1008, vp = view();
+  const side = rot % 180 !== 0;
+  const dw = side ? H : W, dh = side ? W : H;              // the picture's size on the screen, turned
+  const room = 56;                                           // the two buttons, beside the panel (never over it)
+  const sBelow = Math.min(vp.w / dw, (vp.h - room) / dh), sSide = Math.min((vp.w - room) / dw, vp.h / dh);
+  const below = sBelow >= sSide, s = Math.max(0.05, below ? sBelow : sSide);
+  shown = {w: W * s, h: H * s};
+  img.style.width = shown.w + 'px';
+  img.style.height = shown.h + 'px';
+  // in the middle when the buttons still fit beside it, else moved over to make room for them
+  const free = below ? vp.h - dh * s : vp.w - dw * s;
+  const cx = below || free >= 2 * room ? vp.w / 2 : (vp.w - room) / 2;
+  const cy = !below || free >= 2 * room ? vp.h / 2 : (vp.h - room) / 2;
+  img.style.left = cx + 'px';
+  img.style.top = cy + 'px';
+  img.style.transform = 'translate(-50%,-50%) rotate(' + rot + 'deg)';
+  bar.classList.toggle('b', below);
+  bar.classList.toggle('r', !below);
+}
+const fsEl = document.documentElement;
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+fsBtn.hidden = !(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);   // iPhone: add the page to the home screen
+fsBtn.addEventListener('click', () => {
+  try {
+    if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else Promise.resolve((fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, {navigationUI: 'hide'})).catch(() => {});
+  } catch (x) {}
+});
+rotBtn.addEventListener('click', () => {
+  rot = (rot + 90) % 360;
+  try { localStorage.setItem('hd_rot', String(rot)); } catch (x) {}
+  fit();
+});
+for (const ev of ['resize', 'orientationchange', 'fullscreenchange', 'webkitfullscreenchange']) window.addEventListener(ev, () => setTimeout(fit, 50));
+document.addEventListener('fullscreenchange', () => setTimeout(fit, 50));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+img.addEventListener('load', fit);
+fit();
+
 function send(k, e) {
   const r = img.getBoundingClientRect();
-  if (!r.width) return;
-  const body = JSON.stringify({k, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height});
+  if (!r.width || !shown.w) return;
+  // where on the panel itself: from the middle of the turned picture, turned back
+  const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const a = rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const lx = dx * c + dy * s, ly = -dx * s + dy * c;
+  const body = JSON.stringify({k, x: 0.5 + lx / shown.w, y: 0.5 + ly / shown.h});
   fetch('/touch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body, keepalive: true}).catch(() => {});
 }
 img.addEventListener('pointerdown', e => {

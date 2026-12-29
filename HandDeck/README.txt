@@ -125,8 +125,10 @@ doesn't use.
 PHONE OR TABLET
 SET > PHONE / TABLET: ON (or right-click HandDeck's icon > Connect a phone or tablet ...): HandDeck shows a QR code.
 Scan it with the phone's camera (on the same Wi-Fi as the PC) and the panel opens in the phone's browser, no app
-needed: the same picture as on the panel, live, touch a key to press it, hold the red-edged ones. Add the page to the
-phone's home screen to use it full screen next time. Windows asks once whether HandDeck (Python) may use the
+needed: the same picture as on the panel, live, touch a key to press it, hold the red-edged ones. The two round buttons
+beside the panel: FULL SCREEN (on an iPhone: add the page to the home screen instead), and TURN, a quarter turn each
+tap, so the panel can lie sideways (bigger) while the phone stays upright; the phone remembers it. Add the page to the
+phone's home screen to open it straight away next time. Windows asks once whether HandDeck (Python) may use the
 network: allow it on private networks. SET > SHOW PHONE CODE shows the code again; NEW PHONE CODE (hold) makes a new
 one and every phone must scan again. The phone gets in only with that code, and only in your home network.
 

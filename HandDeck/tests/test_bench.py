@@ -2345,7 +2345,10 @@ def _():
     res["not paired yet"] = st == 200 and json.loads(body)["paired"] is False
     res["no picture, no touches without the code"] = req("GET", "/panel.png")[0] == 401 and \
         req("POST", "/touch", {"k": "down", "x": 0.5, "y": 0.5})[0] == 401
-    res["the page itself is served"] = b"HandDeck" in req("GET", "/")[2]
+    page0 = req("GET", "/")[2]
+    res["the page itself is served"] = b"HandDeck" in page0
+    res["... with FULL SCREEN and TURN (a touch turned back to the panel's own place)"] = b'id="fs"' in page0 and \
+        b'id="rot"' in page0 and b"rotate(" in page0 and b"lx / shown.w" in page0
     res["a web page elsewhere can't reach it by name"] = req("GET", "/status", host="evil.example:80")[0] == 403
     t0 = time.time()
     res["a wrong code is refused, slowly"] = req("POST", "/pair", {"code": "WRONGWRO"})[0] == 403 and time.time() - t0 >= 0.9
