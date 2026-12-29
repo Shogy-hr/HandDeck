@@ -75,6 +75,15 @@ ITEMS = [
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
     ("update_check", "app", "update_check", "UPDATES", "bool", None),
     ("update", None, None, "CHECK FOR UPDATES", "action", None),
+    # the panel without VR: on the desktop (over the game, or a window) and on a phone or a tablet
+    ("desk_mode", "desktop", "panel", "DESKTOP PANEL", "choice", ("overlay", "window", "off")),
+    ("desk_key", "desktop", "overlay_key", "OVERLAY KEY", "learn", None),
+    ("desk_hold", "desktop", "overlay_mode", "OVERLAY KEY MODE", "choice", ("toggle", "hold")),
+    ("desk_scale", "desktop", "size", "DESKTOP SIZE", "num", (0.3, 2.5, 0.1)),
+    ("nav", None, None, "HAT NAVIGATION", "learn", None),
+    ("phone", "phone", "phone", "PHONE / TABLET", "bool", None),
+    ("phone_show", None, None, "SHOW PHONE CODE", "action", None),
+    ("phone_new", None, None, "NEW PHONE CODE", "action", None),
     # SteamVR's own setting (kept by SteamVR, not in config.ini)
     ("ctl_off_s", None, None, "CONTROLLERS OFF AFTER", "choice", (15, 30, 60, 120, 300, 600)),
     ("side_pages", None, None, "SIDE PAGES", "choice", (0, 1, 2)),   # pages beside the panel (or pull its edge)
@@ -89,10 +98,28 @@ BY_KEY = {it[0]: it for it in ITEMS}
 LAST_PAGE = ("window", "restart", "quit")
 
 
-def set_list(rows=3):
-    rest = [it for it in ITEMS if it[0] not in LAST_PAGE]
+# settings that only mean something in VR: SET leaves them out while HandDeck runs without SteamVR
+VR_ONLY = {"anchor", "auto_place", "arm_style", "wrist_look", "beam", "gaze_fade", "width_m", "tilt_deg", "down_m",
+           "forward_m", "tip_reach_m", "calibrate", "calib_start", "show_hands", "ctl_ghost", "quest_hands",
+           "finger_dot", "umeframe_fingers", "two_finger_laser", "primary_hand", "edge_glow", "autostart",
+           "ctl_off_s", "window", "locked", "local_addon"}
+
+
+# without SteamVR the desktop and phone settings come first; in VR only HAT NAVIGATION of them (the rest is for
+# the desktop panel and the phone, set while HandDeck runs without SteamVR, or in config.ini)
+DESK_FIRST = ("desk_mode", "desk_key", "desk_hold", "desk_scale", "nav", "phone", "phone_show", "phone_new")
+DESK_ONLY = set(DESK_FIRST) - {"nav"}
+
+
+def set_list(rows=3, desk=False):
+    """The SET rows, page by page. desk: without SteamVR (no VR-only settings, the desktop ones first)."""
+    keep = lambda k: not (k in VR_ONLY if desk else k in DESK_ONLY)        # noqa: E731
+    rest = [it for it in ITEMS if it[0] not in LAST_PAGE and keep(it[0])]
+    if desk:
+        rest = [BY_KEY[k] for k in DESK_FIRST] + [it for it in rest if it[0] not in DESK_FIRST]
     rest += [None] * (-len(rest) % rows)
-    return rest + [BY_KEY[k] for k in LAST_PAGE if k in BY_KEY]
+    last = [BY_KEY[k] for k in LAST_PAGE if k in BY_KEY and keep(k)]
+    return rest + last + [None] * (-len(last) % rows)
 
 
 SET_LIST = set_list()
@@ -110,7 +137,7 @@ DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 
 # settings whose < > keys must be held (like EXIT SEAT), so a stray tap or laser click can't change them
-HOLD_KEYS = {"window", "autostart", "umeframe_fingers"}   # UMEFRAME FINGERS off = no finger data at all
+HOLD_KEYS = {"window", "autostart", "umeframe_fingers", "phone_new"}   # UMEFRAME FINGERS off = no finger data at all
 # settings chosen with one key per value on the SET page (left key, the two middle cells, right key)
 DIRECT = {"anchor": ("left", None, None, "right")}   # the middle only shows where the panel is
 
@@ -135,6 +162,18 @@ def show(key, value):
         return "%+.1f cm" % (value * 100) if abs(value) >= 0.0005 else "0.0 cm"
     if key == "update":
         return value or "TAP TO CHECK"
+    if key == "desk_mode":
+        return {"overlay": "OVER THE GAME", "window": "WINDOW", "off": "OFF"}.get(value, str(value).upper())
+    if key == "desk_hold":
+        return "HOLD TO SHOW" if value == "hold" else "PRESS: OPEN / CLOSE"
+    if key == "desk_scale":
+        return "AUTO" if not value else "%d %%" % round(value * 100)
+    if kind == "learn":
+        return value or "OFF"
+    if key == "phone_show":
+        return value or "PHONE IS OFF"
+    if key == "phone_new":
+        return "LOCKS PHONES OUT"
     if key == "al_beeps":
         return "ON (GEAR DOWN)" if value else "OFF"
     if key == "al_callouts":
@@ -204,7 +243,7 @@ def step(key, value, direction):
     if kind == "choice":
         i = spec.index(value) if value in spec else 0
         return spec[(i + direction) % len(spec)]
-    if kind == "action":
+    if kind in ("action", "learn"):
         return value
     lo, hi, st = spec
     v = round((value + direction * st) / st) * st
@@ -219,6 +258,8 @@ def ini_text(key, value):
         return "%.2f" % value
     if key == "tip_reach_m":
         return "%g" % round(value * 100, 1)
+    if key == "desk_scale":
+        return "%.3f" % value
     if kind == "num":
         return ("%g" % round(value, 3))
     return str(value)

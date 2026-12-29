@@ -50,7 +50,7 @@ jobs:
       - name: Check the staged Python (every package and HandDeck itself import)
         shell: pwsh
         run: |
-          & build\stage\py\python.exe -c "import numpy, PIL, openvr, grpc, google.protobuf, pystray; import handdeck.main, handdeck.vr, handdeck.tray, handdeck.updater; print('staged Python ok')"
+          & build\stage\py\python.exe -c "import numpy, PIL, openvr, grpc, google.protobuf, pystray, qrcodegen; import handdeck.main, handdeck.vr, handdeck.tray, handdeck.updater, handdeck.desktop, handdeck.desk, handdeck.inputs, handdeck.phone; print('staged Python ok')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build the setup (Inno Setup 6)

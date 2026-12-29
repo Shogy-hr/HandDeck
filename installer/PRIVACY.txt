@@ -19,6 +19,17 @@ On your own PC only:
   sound, no names). When something odd happens, or when you ask at the tray icon, it writes them to a file in the
   HandDeck folder (blackbox, the newest 10 are kept). Nothing is sent: you choose whether to send a file with a bug
   report.
+- OVERLAY KEY and HAT NAVIGATION (the panel on the desktop): HandDeck reads only the keys, mouse buttons and the
+  game controllers' buttons and hats you set (all of them only for the few seconds while you set one). Nothing is
+  recorded or sent, and HandDeck never sends a key, a click or a button to the game or to any other program. To
+  warn you about a key the game also uses, it reads your own Star Citizen binds (actionmaps.xml); it never changes
+  them.
+
+In your home network, only if you turn it on (SET > PHONE / TABLET, off by default):
+- The panel on a phone or a tablet: HandDeck serves one page and the panel picture to devices in your home network
+  (private addresses only; nothing from the internet), and only to a device that has the secret code from the QR
+  code (it keeps a cookie instead; NEW PHONE CODE locks every device out). It sends the panel picture and takes where
+  you touch, nothing else. Nothing goes over the internet.
 
 Over the internet, two things:
 - Update check: at start, every 15 minutes and when you open SET HandDeck downloads one small file,

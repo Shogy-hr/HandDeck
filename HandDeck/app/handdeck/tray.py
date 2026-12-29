@@ -2,8 +2,8 @@
 
 It shows that HandDeck is running and what it is doing (hover over it), and its right-click menu has
 Restart, Stop, Open HandDeck folder, Customize HandDeck ... (the key editor in a window), Import Stream Deck
-profile ..., Save the last 2 minutes for a bug report (BLACK BOX), Check for updates (or Install x.y.z) and
-Support HandDeck - Buy Me a Coffee.
+profile ..., Show the panel on the desktop, Connect a phone or tablet ..., Save the last 2 minutes for a bug report
+(BLACK BOX), Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 HandDeck works the same without it: if the icon can't be made, it is simply not there.
 """
 import os
@@ -25,6 +25,8 @@ class Tray:
         self.import_profile = lambda path: None     # main() sets it: the chosen file becomes HandDeck's pages
         self.customize = lambda: None               # main() sets it: opens the editor window (CUSTOMIZE HANDDECK)
         self.save_blackbox = lambda: None           # main() sets it: BLACK BOX, the last 2 minutes to a file
+        self.show_desktop = lambda: None            # main() sets it: the panel on the desktop (show / hide)
+        self.connect_phone = lambda: None           # main() sets it: the QR code for a phone or a tablet
 
     # --- icon ------------------------------------------------------------------------------------
     def start(self):
@@ -50,6 +52,8 @@ class Tray:
             I("Open HandDeck folder", self._do(lambda: os.startfile(self.home))),
             I("Customize HandDeck ...", self._do(lambda: self.customize())),
             I("Import Stream Deck profile ...", self._do(self._import)),
+            I("Show the panel on the desktop", self._do(lambda: self.show_desktop())),
+            I("Connect a phone or tablet ...", self._do(lambda: self.connect_phone())),
             I("Save the last 2 minutes for a bug report", self._do(lambda: self.save_blackbox())),
             M.SEPARATOR,
             I(lambda item: self._update_text(), self._do(self._update_action)),

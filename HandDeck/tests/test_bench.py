@@ -2036,6 +2036,417 @@ def _():
     bad = [k for k, val in res.items() if not val]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
+
+@test(69, "the overlay key and hat navigation: keys, mouse buttons, stick buttons and hats, read only")
+def _():
+    from handdeck import inputs as I
+    res = {}
+    res["a combination is always written the same way"] = I.join({"mouse2", "key:LSHIFT", "key:LCONTROL"}) == \
+        "key:LCONTROL+key:LSHIFT+mouse2"
+    res["left click alone can't be the overlay key, with Ctrl it can"] = not I.valid("mouse1") and \
+        I.valid("key:LCONTROL+mouse1") and I.valid("joy:231D-0200-1:button5") and \
+        I.valid("joy:231D-0200-2:hat1_up") and not I.valid("foo") and not I.valid("mouse2+mouse3+mouse4+mouse5+key:A")
+    devs = {"joy:231D-0200-1": "VKBsim Gladiator EVO R"}
+    res["shown as words: %s" % I.describe("key:LCONTROL+key:LSHIFT+mouse2")] = \
+        I.describe("key:LCONTROL+key:LSHIFT+mouse2") == "LEFT CTRL + LEFT SHIFT + RIGHT CLICK"
+    two = I.describe("joy:231D-0200-1:button5+joy:231D-0200-1:hat1_up", devs)
+    res["one stick named once: %s" % two] = two == "VKBSIM GLADIATOR EVO R: BUTTON 5 + HAT 1 UP"
+    res["the second of two identical sticks: %s" % I.label("joy:231D-0200-2:button3", devs)] = \
+        I.label("joy:231D-0200-2:button3", devs).startswith("STICK 231D:0200 2")
+    res["hat: 8 positions, centred, 1-based, 4 positions"] = I.hat_dirs(0, 0, 7) == {"up"} and \
+        I.hat_dirs(1, 0, 7) == {"up", "right"} and I.hat_dirs(8, 0, 7) == set() and I.hat_dirs(15, 0, 7) == set() \
+        and I.hat_dirs(2, 1, 8) == {"up", "right"} and I.hat_dirs(0, 1, 8) == set() and I.hat_dirs(1, 0, 3) == {"right"}
+    paths = [r"\\?\HID#VID_231D&PID_0200#9&b", r"\\?\HID#VID_231D&PID_0200#8&a", r"\\?\HID#VID_3344&PID_43F4#1"]
+    res["HOSAS: two identical sticks are -1 and -2"] = I.device_key(paths[1], paths) == "joy:231D-0200-1" and \
+        I.device_key(paths[0], paths) == "joy:231D-0200-2" and I.device_key(paths[2], paths) == "joy:3344-43F4-1"
+    xml = """<ActionMaps><ActionProfiles profileName="default">
+      <options type="joystick" instance="1" Product=" VKBsim Gladiator EVO R    {0200231D-0000-0000-0000-504944564944}"/>
+      <actionmap name="spaceship_weapons"><action name="v_attack1"><rebind input="js1_button5"/></action></actionmap>
+      <actionmap name="spaceship_movement"><action name="v_ifcs_toggle_vector_decoupling"><rebind input="kb1_lalt+c"/></action>
+      <action name="v_toggle_landing_system"><rebind input="js1_ "/></action></actionmap>
+      <actionmap name="player"><action name="foo_mouse"><rebind input="mo1_mouse4"/></action></actionmap>
+    </ActionProfiles></ActionMaps>"""
+    res["your SC binds: js1_button5 is the stick's button 5"] = I.conflicts("joy:231D-0200-1:button5", xml) == [("v_attack1", "js1_button5")]
+    res["... MOUSE 4, C with Alt, nothing for button 6"] = I.conflicts("mouse4", xml) == [("foo_mouse", "mo1_mouse4")] and \
+        I.conflicts("key:C", xml) == [("v_ifcs_toggle_vector_decoupling", "kb1_lalt+c")] and \
+        I.conflicts("joy:231D-0200-1:button6", xml) == []
+    # setting a key: first everything up (the click that started it), then what is held together
+    inp = I.Inputs(LOG.append)
+    inp.learn("desk_key")
+    for down in ({"mouse1"}, {"mouse1"}, set(), {"key:LCONTROL"}, {"key:LCONTROL", "mouse4"}, {"mouse4"}, set()):
+        inp._update(down)
+    ev = inp.events()
+    res["set: Ctrl + MOUSE 4 (%s)" % ev] = ev == [("learned", "desk_key", "key:LCONTROL+mouse4")]
+    inp.learn("desk_key")
+    for down in (set(), {"mouse1"}, set(), {"escape"}):
+        inp._update(down)
+    ev = inp.events()
+    res["left click alone is refused, ESC cancels"] = ev[0][0] == "learn_hint" and ev[-1] == ("learn_failed", "desk_key", "cancelled")
+    inp.learn("nav_up", single=True)
+    for down in (set(), {"joy:231D-0200-1:hat1_up"}, {"joy:231D-0200-1:hat1_up", "joy:231D-0200-1:hat1_right"}):
+        inp._update(down)
+    res["one direction: the first that went down"] = inp.events() == [("learned", "nav_up", "joy:231D-0200-1:hat1_up")]
+    inp.bind("overlay", "key:LCONTROL+mouse4")
+    for down in ({"key:LCONTROL"}, {"key:LCONTROL", "mouse4", "key:W"}, {"key:LCONTROL", "mouse4"}, {"mouse4"}):
+        inp._update(down)
+    res["a binding goes on once (W held for flying too) and off once"] = inp.events() == [("down", "overlay"), ("up", "overlay")]
+    src = open(os.path.join(os.path.dirname(I.__file__), "inputs.py"), encoding="utf-8").read()
+    res["nothing is ever sent (no SendInput, keybd_event, mouse_event)"] = not any(
+        w in src for w in ("SendInput(", "keybd_event(", "mouse_event(", "SetWindowsHookEx"))
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+class _FakeBox:
+    """A pretend desktop window or phone: events go in, what HandDeck asked for is written down."""
+    def __init__(self, visible=True):
+        self.q, self.calls, self.visible, self.shown, self.mode = [], [], visible, False, "overlay"
+        self.scale, self.paired_at, self.port, self.url, self.error = 1.0, 0.0, 8642, "http://192.168.1.9:8642/", ""
+    def events(self):
+        out, self.q = self.q, []
+        return out
+    def set_shown(self, v):
+        self.shown = v
+        self.calls.append(("shown", v))
+    def configure(self, *a):
+        self.calls.append(("configure",) + a)
+    def start_drag(self):
+        self.calls.append(("drag",))
+    def picture(self, img):
+        self.calls.append(("picture",))
+    def clients(self):
+        return 0
+    def close(self):
+        pass
+    def stop(self):
+        pass
+
+
+def _extras():
+    from handdeck import desktop as D
+    pressed = []
+
+    class Dk:
+        ui = {"values": {}, "hover": None, "pressed": None, "hold": None, "page": "PILOT"}
+        def press(self, t, held):
+            pressed.append((t, held))
+            return "hold" if (t == ("btn", 3) and not held) else "done"
+        def hold_for(self, t):
+            return 1.5
+    saved, said = [], []
+    cfg = {"desk_mode": "overlay", "desk_key": "mouse4", "desk_hold": "toggle", "desk_scale": 1.0, "desk_x": 10,
+           "desk_y": 20, "opacity": 1.0, "phone": False, "phone_code": "", "nav_up": "", "nav_down": "", "nav_left": "",
+           "nav_right": "", "nav_press": ""}
+    ex = D.Extras(cfg, LOG.append, "0.9.19", Dk(), lambda: pressed.append("click"),
+                  lambda sec, k, v: saved.append((sec, k, v)), lambda t, secs=2.0: said.append(t))
+
+    class Inp:
+        def __init__(self):
+            self.q, self.devices, self.bound, self.learnt = [], {}, {}, []
+        def events(self):
+            out, self.q = self.q, []
+            return out
+        def bind(self, n, b):
+            self.bound[n] = b
+        def learn(self, n, single=False):
+            self.learnt.append((n, single))
+        def close(self):
+            pass
+    ex.inp, ex.desk = Inp(), _FakeBox()
+    return ex, pressed, saved, said, cfg
+
+
+@test(70, "the panel on the desktop and a phone: clicks, holds, the overlay key, hat navigation")
+def _():
+    from handdeck import desktop as D, panel
+    res = {}
+    cells = [(c * 100, 100 + r * 100, c * 100 + 90, 190 + r * 100) for r in range(4) for c in range(4)]
+    tabs = {"PILOT": (0, 0, 190, 60), "SHIP": (200, 0, 390, 60)}
+    res["hat: right, down, from the top row up to a tab, nothing further left"] = \
+        D.nav_step(("btn", 5), "right", cells, tabs) == ("btn", 6) and D.nav_step(("btn", 5), "down", cells, tabs) == ("btn", 9) \
+        and D.nav_step(("btn", 0), "up", cells, tabs) == ("tab", "PILOT") and D.nav_step(("btn", 4), "left", cells, tabs) == ("btn", 4)
+    ex, pressed, saved, said, cfg = _extras()
+    ex.apply()
+    res["MOUSE 4 is bound as the overlay key"] = ex.inp.bound.get("overlay") == "mouse4"
+    ex.inp.q = [("down", "overlay")]
+    ex.service(100.0)
+    ex.inp.q = [("up", "overlay"), ("down", "overlay")]
+    ex.service(100.1)
+    res["TOGGLE: press once to open, once to close"] = ex.desk.calls[-2:] == [("shown", True), ("shown", False)]
+    cfg["desk_hold"] = "hold"
+    ex.inp.q = [("down", "overlay")]
+    ex.service(100.2)
+    ex.inp.q = [("up", "overlay")]
+    ex.service(100.3)
+    res["HOLD: shown while held"] = ex.desk.calls[-2:] == [("shown", True), ("shown", False)]
+    lay = panel.LAYOUT
+    hx, hy = (lay.handle[0] + lay.handle[2]) / 2, (lay.handle[1] + lay.handle[3]) / 2
+    ex.desk.q = [("down", hx, hy), ("up", hx, hy)]
+    ex.service(101.0)
+    res["the top bar drags the desktop panel (no key pressed)"] = ("drag",) in ex.desk.calls and not pressed
+    c0 = lay.cells[0]
+    ex.desk.q = [("down", (c0[0] + c0[2]) / 2, (c0[1] + c0[3]) / 2), ("up", (c0[0] + c0[2]) / 2, (c0[1] + c0[3]) / 2)]
+    ex.service(102.0)
+    res["a click presses the key at once, with the click sound"] = pressed[:2] == [(("btn", 0), False), "click"]
+    del pressed[:]
+    c3 = lay.cells[3]
+    mid3 = ((c3[0] + c3[2]) / 2, (c3[1] + c3[3]) / 2)
+    ex.phone = _FakeBox()
+    ex.phone.q = [("down",) + mid3]
+    ex.service(103.0)
+    ex.service(104.0)
+    early = list(pressed)
+    ex.service(104.6)
+    res["a touch held on a red-edged key fires after HOLD TIME (%s)" % pressed] = \
+        early == [(("btn", 3), False)] and pressed[-2:] == [(("btn", 3), True), "click"]
+    del pressed[:]
+    ex.phone.q = [("down",) + mid3, ("move", mid3[0] + 400, mid3[1]), ("up", mid3[0] + 400, mid3[1])]
+    ex.service(110.0)
+    ex.service(112.0)
+    res["sliding off a held key: nothing happens"] = pressed == [(("btn", 3), False)]
+    ex.phone.q = [("down", hx, hy)]
+    del pressed[:]
+    ex.service(113.0)
+    res["the top bar does nothing on a phone"] = not pressed
+    ex.phone = None
+    # hat navigation: set by pushing the hat once (all four directions), then the button
+    ex.setting("nav", 1)
+    ex.inp.q = [("learned", "nav_up", "joy:231D-0200-1:hat1_up")]
+    ex.service(120.0)
+    res["one push of the hat sets all four directions"] = cfg["nav_down"] == "joy:231D-0200-1:hat1_down" and \
+        cfg["nav_left"] == "joy:231D-0200-1:hat1_left" and ex.inp.learnt[-1] == ("nav_press", True)
+    ex.inp.q = [("learned", "nav_press", "joy:231D-0200-1:button3")]
+    ex.service(120.1)
+    res["... then the button (%s)" % ex.deck.ui["values"].get("nav")] = cfg["nav_press"] == "joy:231D-0200-1:button3" \
+        and ex.learning is None and ex.deck.ui["values"]["nav"].endswith("HAT 1 + BUTTON 3")
+    del pressed[:]
+    ex.desk.visible = True
+    ex.inp.q = [("down", "nav_press")]                      # the first press only shows where you are
+    ex.service(121.0)
+    first = ex.nav
+    ex.inp.q = [("down", "nav_right"), ("up", "nav_right"), ("down", "nav_press")]
+    ex.service(121.2)
+    res["hat moves the gold frame, the button presses that key (%s -> %s)" % (first, ex.nav)] = \
+        first is not None and ex.nav != first and pressed and pressed[0][0] == ex.nav
+    ex.inp.q = [("down", "nav_down")]
+    ex.service(122.0)
+    n1 = ex.nav
+    ex.service(122.5)
+    res["a held direction moves again"] = ex.nav != n1
+    ex.inp.q = [("up", "nav_down")]
+    ex.service(122.6)
+    ex.desk.visible = False
+    before = ex.nav
+    ex.inp.q = [("down", "nav_left")]
+    ex.service(123.0)
+    res["not while the panel is hidden"] = ex.nav == before
+    # the overlay key set by pressing it
+    ex.setting("desk_key", 1)
+    ex.inp.q = [("learned", "desk_key", "key:F10")]
+    ex.service(124.0)
+    res["OVERLAY KEY set to F10 and saved"] = cfg["desk_key"] == "key:F10" and ("desktop", "overlay_key", "key:F10") in saved \
+        and ex.inp.bound["overlay"] == "key:F10" and any(t.startswith("OVERLAY KEY: F10") for t in said)
+    ex.setting("desk_key", -1)
+    res["< puts MOUSE 4 back"] = cfg["desk_key"] == "mouse4"
+    ex.desk.q = [("placed", 300, 200, 0.8)]
+    ex.service(130.0)
+    ex.service(130.5)
+    early = ("desktop", "x", "300") in saved
+    ex.service(131.2)
+    res["moved or resized: saved a moment later"] = not early and ("desktop", "x", "300") in saved and \
+        ("desktop", "size", "0.800") in saved and cfg["desk_scale"] == 0.8
+    # SET without SteamVR: no VR-only rows, the desktop ones first
+    dl = settings.set_list(desk=True)
+    keys = [it[0] for it in dl if it]
+    res["SET without VR: %d rows, desktop first, no VR-only ones" % len(keys)] = keys[:3] == ["desk_mode", "desk_key", "desk_hold"] \
+        and not (set(keys) & settings.VR_ONLY) and keys[-2:] == ["restart", "quit"] and len(dl) % 3 == 0
+    res["the new rows read well"] = settings.show("desk_mode", "overlay") == "OVER THE GAME" and \
+        settings.show("desk_scale", 0.0) == "AUTO" and settings.show("desk_scale", 0.8) == "80 %" and \
+        settings.show("nav", "") == "OFF" and settings.show("phone_new", None) == "LOCKS PHONES OUT"
+    # config.ini: the new settings with their defaults
+    old_home = M.HOME
+    try:
+        M.HOME = tempfile.mkdtemp()
+        cfg2 = M.load_cfg()
+    finally:
+        M.HOME = old_home
+    res["config.ini: overlay, MOUSE 4, toggle, phone off"] = cfg2["desk_mode"] == "overlay" and cfg2["desk_key"] == "mouse4" \
+        and cfg2["desk_hold"] == "toggle" and cfg2["phone"] is False and cfg2["desk_x"] == -1 and cfg2["nav_up"] == ""
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(71, "the phone: home network only, the secret code, the live picture, touches")
+def _():
+    import http.client
+    import socket as so
+    from handdeck import phone as P
+    from PIL import Image
+    res = {}
+    s0 = so.socket()
+    s0.bind(("127.0.0.1", 0))
+    port = s0.getsockname()[1]
+    s0.close()
+    ph = P.Phone(LOG.append, "ABCDEFGH", port, "0.9.19")
+    ph.start()
+    for _ in range(100):
+        if ph._srv:
+            break
+        time.sleep(0.05)
+    res["listening"] = ph._srv is not None
+
+    def req(method, path, body=None, cookie=None, host=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        h = {"Host": host or "127.0.0.1:%d" % port}
+        if cookie:
+            h["Cookie"] = cookie
+        if body is not None:
+            body = json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        out = (r.status, dict(r.getheaders()), data)
+        c.close()
+        return out
+    st, _h, body = req("GET", "/status")
+    res["not paired yet"] = st == 200 and json.loads(body)["paired"] is False
+    res["no picture, no touches without the code"] = req("GET", "/panel.png")[0] == 401 and \
+        req("POST", "/touch", {"k": "down", "x": 0.5, "y": 0.5})[0] == 401
+    res["the page itself is served"] = b"HandDeck" in req("GET", "/")[2]
+    res["a web page elsewhere can't reach it by name"] = req("GET", "/status", host="evil.example:80")[0] == 403
+    t0 = time.time()
+    res["a wrong code is refused, slowly"] = req("POST", "/pair", {"code": "WRONGWRO"})[0] == 403 and time.time() - t0 >= 0.9
+    st, hd, _b = req("POST", "/pair", {"code": "abcd-efgh"})
+    ck = (hd.get("Set-Cookie") or "").split(";")[0]
+    res["the right code gives a cookie (HttpOnly, SameSite)"] = st == 200 and ck.startswith("hd=") and \
+        "HttpOnly" in hd.get("Set-Cookie", "") and "SameSite=Strict" in hd.get("Set-Cookie", "")
+    res["no picture yet: 503"] = req("GET", "/panel.png", cookie=ck)[0] == 503
+    ph.picture(Image.new("RGBA", (200, 100), (10, 20, 30, 255)))
+    st, hd, data = req("GET", "/panel.png", cookie=ck)
+    res["the panel picture (PNG)"] = st == 200 and data[:8] == b"\x89PNG\r\n\x1a\n" and hd.get("X-Sig") == "1"
+    st = req("POST", "/touch", {"k": "down", "x": 0.25, "y": 0.5}, cookie=ck)[0]
+    ev = ph.events()
+    res["a touch arrives in picture pixels (%s)" % ev] = st == 204 and ev == [("down", 50.0, 50.0)]
+    req("POST", "/touch", {"k": "fire", "x": 0.25, "y": 0.5}, cookie=ck)
+    req("POST", "/touch", {"k": "down", "x": 9, "y": 0.5}, cookie=ck)
+    res["anything else is ignored"] = ph.events() == []
+    # live: the page hears about each new picture
+    c = so.create_connection(("127.0.0.1", port), timeout=5)
+    c.sendall(("GET /events HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nCookie: %s\r\n\r\n" % (port, ck)).encode())
+    buf = b""
+    t0 = time.time()
+    while b"event: pic" not in buf and time.time() - t0 < 3:
+        buf += c.recv(4096)
+    ph.picture(Image.new("RGBA", (200, 100), (200, 20, 30, 255)))
+    t0 = time.time()
+    while b"data: 2," not in buf and time.time() - t0 < 3:
+        buf += c.recv(4096)
+    c.close()
+    res["live: an event for each new picture"] = b"data: 1,200,100" in buf and b"data: 2,200,100" in buf
+    st, _h, page = req("GET", "/connect")
+    res["the code page on this PC shows the QR code"] = st == 200 and b"<svg" in page and b"ABCD-EFGH" in page
+    ph.new_code("ZZZZ2222")
+    res["NEW CODE: the old cookie no longer works"] = req("GET", "/panel.png", cookie=ck)[0] == 401
+    res["only home-network addresses"] = P.private("192.168.1.5") and P.private("10.0.0.2") and P.private("172.20.1.1") \
+        and P.private("127.0.0.1") and not P.private("8.8.8.8") and not P.private("100.64.0.1")
+    q = P.qr_image("http://192.168.1.9:8642/#ABCDEFGH", 300)
+    res["QR code picture for the panel"] = q.size == (300, 300)
+    ph.stop()
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(72, "the desktop window (Windows): over the game without taking its focus, clicks come through")
+def _():
+    if os.name != "nt":
+        return True, "Windows only: not run here"
+    import ctypes
+    from handdeck import desk as DK
+    from PIL import Image
+    res = {}
+    u = ctypes.windll.user32
+    u.GetWindowLongW.restype = ctypes.c_long
+    d = DK.DeskPanel(LOG.append)
+    d.start()
+    res["window made"] = bool(d.hwnd) and d.ok
+    d.configure("window", 1.0, 100, 120, 1.0)
+    d.picture(Image.new("RGBA", (200, 150), (30, 80, 70, 255)))
+    time.sleep(0.5)
+    res["shown"] = bool(u.IsWindowVisible(d.hwnd))
+    ex = u.GetWindowLongW(d.hwnd, -20)
+    res["layered, never takes the focus, not in the taskbar"] = bool(ex & DK.WS_EX_LAYERED) and bool(ex & DK.WS_EX_NOACTIVATE) \
+        and bool(ex & DK.WS_EX_TOOLWINDOW)
+    res["a click doesn't activate it"] = u.SendMessageW(d.hwnd, DK.WM_MOUSEACTIVATE, 0, 0) == DK.MA_NOACTIVATE
+    lp = (40 << 16) | 50
+    u.SendMessageW(d.hwnd, DK.WM_LBUTTONDOWN, 1, lp)
+    u.SendMessageW(d.hwnd, DK.WM_LBUTTONUP, 0, lp)
+    ev = [e for e in d.events() if e[0] in ("down", "up")]
+    res["clicks come through in panel pixels (%s)" % ev] = ev == [("down", 50.0, 40.0), ("up", 50.0, 40.0)]
+    d.configure("overlay", 2.0, 100, 120, 1.0)
+    d.set_shown(True)
+    time.sleep(0.5)
+    ex = u.GetWindowLongW(d.hwnd, -20)
+    res["OVER THE GAME: topmost"] = bool(ex & DK.WS_EX_TOPMOST) and bool(u.IsWindowVisible(d.hwnd))
+    u.SendMessageW(d.hwnd, DK.WM_LBUTTONDOWN, 1, lp)
+    u.SendMessageW(d.hwnd, DK.WM_LBUTTONUP, 0, lp)
+    ev = [e for e in d.events() if e[0] == "down"]
+    res["twice the size: the same key under the mouse"] = ev == [("down", 25.0, 20.0)]
+    d.set_shown(False)
+    time.sleep(0.3)
+    res["hidden again"] = not u.IsWindowVisible(d.hwnd)
+    d.close()
+    from handdeck import inputs as I
+    inp = I.Inputs(LOG.append)
+    inp.start()
+    time.sleep(0.5)
+    inp.bind("x", "key:F24")
+    inp.learn("y")
+    time.sleep(0.3)
+    inp.cancel_learn()
+    time.sleep(0.2)
+    res["inputs: reads in the background (game controllers: %s)" % (", ".join(inp.devices.values()) or "none")] = inp.ok
+    inp.close()
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(73, "without SteamVR: HandDeck runs on the desktop and closes cleanly (Windows)")
+def _():
+    if os.name != "nt":
+        return True, "Windows only: not run here"
+    import subprocess
+    home = os.path.dirname(os.path.dirname(M.__file__))
+    home = os.path.dirname(home)
+    logp = os.path.join(home, "HandDeck_log.txt")
+    size0 = os.path.getsize(logp) if os.path.exists(logp) else 0
+    main_py = os.path.join(os.path.dirname(M.__file__), "main.py")
+    p = subprocess.Popen([sys.executable, main_py, "--demo"], cwd=home)
+    text = ""
+    t0 = time.time()
+    while time.time() - t0 < 40 and "runs without VR" not in text:
+        time.sleep(1)
+        try:
+            with open(logp, encoding="utf-8", errors="replace") as f:
+                f.seek(size0)
+                text = f.read()
+        except OSError:
+            pass
+    res = {"it says it runs without VR": "runs without VR" in text}
+    time.sleep(3)
+    subprocess.call([sys.executable, main_py, "--stop"], cwd=home, timeout=30)
+    try:
+        p.wait(20)
+    except subprocess.TimeoutExpired:
+        p.kill()
+    with open(logp, encoding="utf-8", errors="replace") as f:
+        f.seek(size0)
+        text = f.read()
+    res["closed by STOP HANDDECK"] = "closed by STOP HANDDECK" in text and p.returncode is not None
+    res["no errors"] = "Traceback" not in text and "desktop panel: no window" not in text
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad) + " | " + text[-600:].replace("\n", " / ")
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

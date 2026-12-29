@@ -1,8 +1,8 @@
-HandDeck - Star Citizen finger panel for SteamVR (ShoGy-HR)
-=========================================================
+HandDeck - Star Citizen finger panel for SteamVR, the desktop and your phone (ShoGy-HR)
+=====================================================================================
 
 Unofficial fan project. Not made, endorsed or supported by Cloud Imperium Games or Roberts Space Industries.
-Free and non-commercial. Version 0.1 (beta).
+Free and non-commercial. Test version: things can still change between versions.
 
 WHAT IT DOES
 A panel of buttons floats in your cockpit in VR. Touch a button with your index finger (Steam Frame hand
@@ -11,6 +11,8 @@ lights, VTOL, decoupled, cruise, power, quantum drive, NAV/SCM, doors, ATC, ping
 Switches show the real state of the ship (gear up/down, lights on/off ...). The page changes by itself:
 PILOT when you sit in the pilot seat, SHIP in a crew/gunner seat, FOOT when you walk. Red-edged buttons
 (eject, exit seat) and RECENTER must be held for 1.5 s.
+Without VR the same panel is on your screen, over the game or in a window, and on a phone or tablet (see WITHOUT
+VR: THE PANEL ON THE DESKTOP and PHONE OR TABLET).
 
 PAGES AND THE < > ARROWS
 The tab row shows a group of pages at a time, between an orange < and > (with 1/2, 2/2 ... under them). The arrows
@@ -42,7 +44,12 @@ mission table once (shogy-hr.com/handdeck/contracts.json) and reads the game's o
 and logbackups): only the "Received Blueprint" lines and the id of the mission you take. Nothing from them leaves
 your PC. CUSTOMIZE HANDDECK's window is served by HandDeck to this PC only (127.0.0.1). It writes a log,
 HandDeck_log.txt, in this folder, and BLACK BOX files (the last 2 minutes of tracking, see BLACK BOX) in its blackbox
-folder: they stay on your PC unless you send one. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
+folder: they stay on your PC unless you send one.
+OVERLAY KEY and HAT NAVIGATION: HandDeck only reads the keys, mouse buttons and stick buttons you set (all of them
+only for the few seconds while you set one); it never sends a key or a click to the game or anywhere else.
+PHONE / TABLET (off by default): HandDeck then serves the panel picture in your home network only (private addresses,
+nothing from the internet), and only to a phone that has the secret code from the QR code. It sends the picture and
+takes where you touch, nothing else. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
 
 HAND TRACKING (bare hands)
 Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
@@ -61,10 +68,11 @@ INSTALL AND START
 Setup: run HandDeck-Setup.exe. It installs for your Windows user only (no administrator rights), with Python and
 everything else inside, so nothing is downloaded at the first start. Start menu: HandDeck, HandDeck demo (no game
 needed), Stop HandDeck, the HandDeck folder (settings and log), Support HandDeck - Buy Me a Coffee and Uninstall.
-Start SteamVR, then HandDeck: it runs without a window (if SteamVR isn't running yet, a message box says it is
-waiting for it). Its icon sits next to the clock: hover for what it is doing; right-click for Restart HandDeck,
-Stop HandDeck, Open HandDeck folder, Customize HandDeck ..., Import Stream Deck profile ..., Save the last 2 minutes
-for a bug report (BLACK BOX), Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
+Start SteamVR, then HandDeck: it runs without a window. Started without SteamVR, it runs on the desktop (see
+WITHOUT VR) and switches to VR by itself when SteamVR starts. Its icon sits next to the clock: hover for what it is
+doing; right-click for Restart HandDeck, Stop HandDeck, Open HandDeck folder, Customize HandDeck ..., Import Stream
+Deck profile ..., Show the panel on the desktop, Connect a phone or tablet ..., Save the last 2 minutes for a bug
+report (BLACK BOX), Check for updates (or Install x.y.z) and Support HandDeck - Buy Me a Coffee.
 Windows may show "Windows protected your PC" for a new program from a small project: More info > Run anyway.
 Zip instead of the setup: double-click SC-HANDDECK.bat (SC-HANDDECK-DEMO.bat works without the game). Its window
 closes after the start; HandDeck then runs without a window too, with the icon next to the clock. Its desktop
@@ -80,6 +88,46 @@ SteamVR and the game keep running. Nothing is ever installed without your taps. 
 INSTALL x.y.z (SETUP): it downloads and checks the setup the same way and opens it with its pages, so you move
 from the zip to the installed HandDeck (the tray menu has "Install HandDeck x (setup)" too). UPDATES = OFF: no
 checking at all.
+
+WITHOUT VR: THE PANEL ON THE DESKTOP
+Start HandDeck without SteamVR (Start menu or the SC HandDeck shortcut) and it runs on the desktop: the same panel,
+pages, themes, Stream Deck layouts, alerts with their voices, updates and CUSTOMIZE HANDDECK, only without the VR
+parts (SET leaves those out and shows the desktop settings first). When SteamVR starts, HandDeck switches to VR by
+itself (only HandDeck starts again for a moment; SteamVR and the game keep running).
+DESKTOP PANEL (SET, config.ini [desktop] panel):
+  OVER THE GAME  the panel over the game, shown and hidden with the OVERLAY KEY (it shows once at the start, so you
+                 see where it is)
+  WINDOW         always there: on a second screen, or a touch screen (touch it like the panel in VR)
+  OFF
+Either way the panel never takes the focus from the game: clicking or touching it doesn't stop your flight input.
+Star Citizen must run in Borderless or Windowed mode (Graphics > Window Mode): nothing can be shown over a game in
+exclusive Fullscreen. Click a key to press it; hold the red-edged keys as in VR. Drag the top bar to move the
+panel; the mouse wheel over it makes it bigger or smaller (or SET > DESKTOP SIZE). RESET POSITION puts it back.
+While you fly, Star Citizen keeps the mouse for itself, so a click may only reach the panel while the game shows a
+mouse pointer (interaction mode, mobiGlas, menus). Then use HAT NAVIGATION, a touch screen or a phone.
+
+OVERLAY KEY (SET)
+What shows and hides the panel over the game. MOUSE 4 at first. Set your own: SET > OVERLAY KEY >, then press it: a
+key, a mouse button, a button or a hat direction of a joystick, HOTAS, HOSAS or gamepad, or up to four of them held
+together (Ctrl + Shift + Alt + right click, a modifier button + a stick button ...). ESC cancels; < puts MOUSE 4
+back. The left mouse button alone can't be used (every click would open the panel). OVERLAY KEY MODE: PRESS (once to
+open, once to close) or HOLD TO SHOW. If the same input is in your own Star Citizen binds (actionmaps.xml, only read),
+HandDeck says so: the game also gets that key, so pick one the game doesn't use.
+
+HAT NAVIGATION (SET)
+Keys pressed without the mouse, hands on the sticks: a hat moves a gold frame over the keys, a button presses the
+key it is on (hold it for red-edged keys). On the desktop panel while it is shown, and on the VR panel too. Set it:
+SET > HAT NAVIGATION >, push the hat up once (its four directions are taken together; or four buttons in turn),
+then press the button that presses keys. < turns it off. The game still sees that hat and button too: use ones it
+doesn't use.
+
+PHONE OR TABLET
+SET > PHONE / TABLET: ON (or right-click HandDeck's icon > Connect a phone or tablet ...): HandDeck shows a QR code.
+Scan it with the phone's camera (on the same Wi-Fi as the PC) and the panel opens in the phone's browser, no app
+needed: the same picture as on the panel, live, touch a key to press it, hold the red-edged ones. Add the page to the
+phone's home screen to use it full screen next time. Windows asks once whether HandDeck (Python) may use the
+network: allow it on private networks. SET > SHOW PHONE CODE shows the code again; NEW PHONE CODE (hold) makes a new
+one and every phone must scan again. The phone gets in only with that code, and only in your home network.
 
 ONE WINDOW
 The HandDeck panel is the only window: press its buttons with your finger, or with the controller laser (or
@@ -366,7 +414,7 @@ and gold handles show. Pinch one (thumb and index finger together on it) and pul
                 tap its tabs to change the page it shows) and its keys work like the panel's.
   a corner      the panel gets bigger or smaller (the same as SET > SIZE), the opposite corner stays where it is.
 Open your fingers to let go; HandDeck keeps it (config.ini [panel] side_left, side_right, width_m). Without hand
-tracking: SET > SIDE PAGES (page 18) adds or takes away side pages on the right. On the arm the side pages wait and
+tracking: SET > SIDE PAGES (page 18 in VR) adds or takes away side pages on the right. On the arm the side pages wait and
 come back when the panel is in front of you again.
 
 MOVING THE PANEL
@@ -403,7 +451,8 @@ Clicking into the black HandDeck window no longer pauses it.
 
 LIMITS (preview)
 Hand tracking quality depends on the headset and the light. The panel is drawn on top of the game.
-Pages: pilot, ship, on foot. Copilot/turret/FPS/mining pages come later.
+Without VR: the game must run in Borderless or Windowed mode for the panel over the game; in flight a mouse click
+may not reach it (use HAT NAVIGATION, a touch screen or a phone).
 
 Support and privacy questions: https://github.com/Shogy-hr/HandDeck/issues (ShoGy-HR, https://shogy-hr.com/handdeck/)
 Uses CIG's telemetry protocol definitions under the Star Citizen Developer Terms and Licence.

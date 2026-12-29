@@ -502,7 +502,9 @@ def render(ui, frame, allowed, status):
     """ui: dict(page, hover, pressed, hold, toast, toast_until). Returns an RGBA Image: the panel, with its side
     pages beside it when there are any (pulled out at an edge)."""
     img = _render(ui, frame, allowed, status)
-    if ui.get("moving"):
+    if ui.get("phone_qr"):
+        _phone_overlay(img, ui["phone_qr"])
+    elif ui.get("moving"):
         _moving_overlay(img, ui)
     elif LAYOUT.offer_box() and not ui.get("calib"):
         _offer_overlay(img, ui)
@@ -530,6 +532,24 @@ def render(ui, frame, allowed, status):
             num += 1
     _draw_handles(out, ui, x_main)
     return out
+
+
+def _phone_overlay(img, qr):
+    """SHOW PHONE CODE: the QR code to scan with the phone, the address and the code to type; a tap closes it."""
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((PAD, PAD, W - PAD, H - PAD), radius=18, fill=(4, 14, 13, 245), outline=GOLD, width=3)
+    _center(d, (PAD, PAD + 16, W - PAD, PAD + 56), "SCAN WITH YOUR PHONE", font(30), GOLD)
+    side = min(W, H) - 2 * PAD - 210
+    try:
+        from handdeck import phone
+        q = phone.qr_image(qr["url"], side)
+        img.alpha_composite(q, ((W - side) // 2, PAD + 66))
+    except Exception:
+        _center(d, (PAD, H // 2 - 20, W - PAD, H // 2 + 20), "QR CODE NOT AVAILABLE", font(26), INK)
+    y = PAD + 76 + side
+    _center(d, (PAD, y, W - PAD, y + 34), qr["addr"].replace("http://", "").rstrip("/"), font(26), INK)
+    _center(d, (PAD, y + 34, W - PAD, y + 70), "CODE  " + qr["code"], font(30), GOLD)
+    _center(d, (PAD, y + 72, W - PAD, y + 100), "SAME WI-FI AS THIS PC  ·  TAP TO CLOSE", font(18), DIM)
 
 
 def _offer_overlay(img, ui):
@@ -1569,7 +1589,7 @@ def _render_set(d, img, ui):
 
 # --- SteamVR dashboard page -------------------------------------------------------------------------
 DW = 1024
-DH = 230 + 60 * sum(1 for it in settings.ITEMS if it[0] != "reset_pos")
+DH = 230 + 60 * sum(1 for it in settings.ITEMS if it[0] != "reset_pos" and it[0] not in settings.DESK_ONLY)
 
 
 class DashLayout:
@@ -1580,8 +1600,8 @@ class DashLayout:
         self.rows = []
         y = 220
         for it in settings.ITEMS:
-            if it[0] == "reset_pos":
-                continue          # it has its own button at the top
+            if it[0] == "reset_pos" or it[0] in settings.DESK_ONLY:
+                continue          # RESET POSITION has its own button at the top; the desktop ones aren't for VR
             if it[4] == "info":    # shows only
                 self.rows.append((it[0], y, (0, 0, -1, -1), (0, 0, -1, -1)))
             else:

@@ -11,6 +11,7 @@ import io
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -21,7 +22,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from handdeck import alerts, model, panel, settings  # noqa: E402
+from handdeck import alerts, inputs, model, panel, settings  # noqa: E402
 from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa: E402
 
 HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
@@ -228,6 +229,36 @@ autostart = 0
 ; nothing is sent); installing one is always your choice: SET > UPDATE, tap twice
 update_check = 1
 
+[desktop]
+; the panel without VR (HandDeck started without SteamVR), or beside VR on a second screen:
+; overlay = over the game, shown and hidden with overlay_key; window = always there (a second screen, a touch
+; screen); off. The game must run in Borderless or Windowed mode. The panel never takes the focus from the game.
+panel = overlay
+; what opens it: a key, a mouse button, or a button or hat of a joystick, HOTAS or gamepad, alone or together
+; (SET > OVERLAY KEY: press it). Examples: mouse4, key:F10, key:LCONTROL+key:LSHIFT+mouse2, joy:231D-0200-1:button5
+overlay_key = mouse4
+; toggle = press once to open, once to close; hold = shown while you hold it
+overlay_mode = toggle
+; its size (1 = the panel picture's own size) and place on the screen; 0 and -1 = HandDeck picks them
+size = 0
+x = -1
+y = -1
+; HAT NAVIGATION: a hat (or four buttons) moves a gold frame over the keys, nav_press presses the key it is on,
+; on the desktop panel and on the VR panel; empty = off (SET > HAT NAVIGATION: push the hat, then the button)
+nav_up =
+nav_down =
+nav_left =
+nav_right =
+nav_press =
+
+[phone]
+; 1 = the panel on a phone or a tablet in its browser, in your home network only (SET > SHOW PHONE CODE, or
+; right-click HandDeck's icon > Connect a phone or tablet: scan the code)
+phone = 0
+port = 8642
+; the secret a phone needs (made by HandDeck; SET > NEW PHONE CODE makes a new one and locks every phone out)
+code =
+
 [streamdeck]
 ; where the Stream Deck pages come from (layout = streamdeck):
 ;   sync = your own Stream Deck: HandDeck reads the Stream Deck app's profile and follows every change you make there
@@ -410,7 +441,24 @@ def load_cfg():
         "address": g("game", "address") or DEFAULT_ADDR, "passphrase": g("game", "passphrase"),
         "game_dirs": [d.strip() for d in g("game", "game_dirs").split(";") if d.strip()],
         "actions_dir": os.path.join(ROOT, "input"),
+        "desk_mode": g("desktop", "panel").lower() if g("desktop", "panel").lower() in ("overlay", "window", "off") else "overlay",
+        "desk_key": g("desktop", "overlay_key") if inputs.valid(g("desktop", "overlay_key")) else "mouse4",
+        "desk_hold": "hold" if g("desktop", "overlay_mode").lower() == "hold" else "toggle",
+        "desk_scale": _num(g("desktop", "size"), 0.0),
+        "desk_x": int(_num(g("desktop", "x"), -1)), "desk_y": int(_num(g("desktop", "y"), -1)),
+        **{k: (g("desktop", k) if inputs.valid(g("desktop", k)) else "")
+           for k in ("nav_up", "nav_down", "nav_left", "nav_right", "nav_press")},
+        "phone": g("phone", "phone") in ("1", "yes", "true", "on"),
+        "phone_port": int(_num(g("phone", "port"), 8642)),
+        "phone_code": g("phone", "code").upper() if re.fullmatch(r"[A-Z2-9]{8}", g("phone", "code").upper()) else "",
     }
+
+
+def _num(text, default):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return default
 
 
 def game_roots(extra):
@@ -568,6 +616,9 @@ class Deck:
 
     def press(self, target, held):
         """A deliberate finger press on target. held: True once a hold button has been held long enough."""
+        if self.ui.get("phone_qr"):                 # the phone code on the panel: a tap anywhere closes it
+            self.ui.pop("phone_qr", None)
+            return "done"
         if target and target[0] == "side":          # a key or a tab on a side page
             return self._on_side(target[1], lambda: self.press(target[2], held))
         kind, val = target
@@ -866,7 +917,7 @@ class Deck:
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
                 self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups),
-                self.ui.get("hdr_alert"))
+                self.ui.get("hdr_alert"), (self.ui.get("phone_qr") or {}).get("url"))
 
 
 class Resizer:
@@ -1330,6 +1381,86 @@ class LaserGate:
         return now - self.want < LASER_OFF_S
 
 
+DESK_MUTEX = "Local\\ShoGyHandDeckDesktop"     # held while a HandDeck runs without VR
+
+
+def _kernel32():
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.restype = k.OpenMutexW.restype = k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    return k
+
+
+def instance_hold(name):
+    """A named mutex this HandDeck holds while it runs without VR, so a new one can find it."""
+    return _kernel32().CreateMutexW(None, False, name) if sys.platform == "win32" else None
+
+
+def instance_release(h):
+    if h and sys.platform == "win32":
+        _kernel32().CloseHandle(h)
+
+
+def instance_other(name):
+    """True when another HandDeck holds that mutex."""
+    if sys.platform != "win32":
+        return False
+    k = _kernel32()
+    h = k.OpenMutexW(0x00100000, False, name)        # SYNCHRONIZE: only to see whether it is there
+    if h:
+        k.CloseHandle(h)
+        return True
+    return False
+
+
+def instance_wait(name, restarted):
+    """Another HandDeck runs without VR: ask it to close (not the one that just restarted us: it closes by itself)
+    and wait until it has, up to 6 s. True when there was one."""
+    if not instance_other(name):
+        return False
+    if not restarted:
+        try:
+            with open(TAKEOVER, "w") as f:
+                f.write(str(os.getpid()))
+        except OSError:
+            pass
+    for _ in range(60):
+        time.sleep(0.1)
+        if not instance_other(name):
+            break
+    return True
+
+
+def steamvr_running():
+    """Is SteamVR's server running? Looked up in the process list: cheap, and it never starts SteamVR."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    import ctypes.wintypes as wt
+
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wt.DWORD), ("cntThreads", wt.DWORD),
+                    ("th32ParentProcessID", wt.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wt.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+    k = _kernel32()
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return True
+    try:
+        pe = PE()
+        pe.dwSize = ctypes.sizeof(PE)
+        ok = k.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(pe))
+        while ok:
+            if pe.szExeFile.lower() == "vrserver.exe":
+                return True
+            ok = k.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(pe))
+        return False
+    finally:
+        k.CloseHandle(snap)
+
+
 def stop_requested(started):
     """STOP HANDDECK (tray icon of another copy, Start menu, uninstaller) asked every HandDeck to close."""
     try:
@@ -1604,16 +1735,301 @@ def main():
     tray.customize = cz.open_window
     tray.start()
     tray.set_status("waiting for SteamVR")
-    vr = None
     takeover = TAKEOVER
     started = time.time()
+    alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch (or the panel's header), and their sounds
+    from handdeck import mixer as mixermod
+    SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
+    SOUNDS.together = cfg["mix_sounds"]
+    try:
+        SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
+        SOUNDS.add({"click": deck.click})
+    except OSError as e:
+        log("alert sounds: %r" % e)
+    from handdeck import voices
+
+    def _voices_ready(have):
+        SOUNDS.add(have)
+        if "v_pullup" in have:                     # PULL UP is said again as soon as it has been said
+            alerter.repeat["pull_up"] = voices.duration(have["v_pullup"]) + 0.1
+        if "v_missile" in have:
+            alerter.repeat["missile"] = max(1.2, voices.duration(have["v_missile"]) + 0.3)
+
+    def reload_voices():
+        v = cfg.get("voice") or "female"
+        voices.make(os.path.join(ROOT, "input"), log, _voices_ready, gender=v if v in voices.GENDERS else "female",
+                    pack=None if v in voices.GENDERS else v, home=HOME, radio_fx=cfg["radio_fx"])
+    reload_voices()
+    # BLUEPRINTS: your list from the game's logs, and what the tracked mission can give (display only)
+    from handdeck import bpstore
+    bp = bpstore.Blueprints(HOME, lambda: game_roots(cfg["game_dirs"]), log, VERSION)
+    panel.BP = bp
+    bp.start()
+    deck.ui["version"] = VERSION
+
+    def alert_sounds(now):
+        """The alerts' sounds, and a new blueprint's band (with SteamVR and without)."""
+        fr_now = tele.frame if tele.status in ("streaming", "connected") else None
+        for name in bp.take_events():            # a blueprint arrived: the NEW BLUEPRINT band and the watch
+            panel.LAYOUT.bpnew_name = name
+            panel.LAYOUT.bpnew_until = now + 20
+            alerter.push("blueprint", 6.0, now)
+        for kind in alerter.update(fr_now):
+            SOUNDS.play(alerter.sound_name(kind, SOUNDS.have), PRIO.get(kind, 50))
+        co = alerter.callout(fr_now)             # GEAR CALLOUTS: "gear going down" / "gear going up"
+        if co:
+            SOUNDS.play("v_" + co, PRIO[co])
+        pip = alerter.beep(fr_now)               # LANDING BEEPS (gear down): faster and faster down to the ground
+        if pip:
+            SOUNDS.play(pip, PRIO["beep"])
+
+    def sd_sync(now):
+        """sync: follow the Stream Deck profile live (a change in the Stream Deck app shows here within 2 s)."""
+        if cfg["sd_source"] == "sync" and now - sd["checked"] > 2:
+            sd["checked"] = now
+            if sd["folder"]:
+                from handdeck import streamdeck
+                st = streamdeck.stamp(sd["folder"])
+                if st and st != sd["stamp"]:
+                    log("the Stream Deck profile changed: reading it again")
+                    load_deck(toast=True)
+                    if cfg["layout"] == "streamdeck":
+                        apply_layout()
+
+    # --- the panel away from VR: the desktop (over the game or a window), a phone or a tablet, HAT NAVIGATION ---
+    from handdeck import desktop
+    if instance_wait(DESK_MUTEX, args.restarted):
+        log("another HandDeck was running without VR: it closed")
+    ex = desktop.Extras(cfg, log, VERSION, deck, lambda: play(deck.click, cfg["click"]),
+                        lambda sec, key, text: settings.save(cfg["cfg_path"], sec, key, text),
+                        lambda text, secs=2.0: deck.toast(text, secs), lambda: game_roots(cfg["game_dirs"]))
+    ex.start()
+    tray.show_desktop = lambda: state_q.append("desk_show")
+    tray.connect_phone = lambda: state_q.append("phone")
+    state_q = []                                  # wishes from the tray icon's thread, done on the main loop
+    dstate = {"confirm": None, "confirm_t": 0.0, "leave": None, "last_sig": None, "last_draw": 0.0, "since": None,
+              "tray_t": 0.0, "flag_check": 0.0, "pass_check": time.time(), "tele_was": None, "mutex": None}
+
+    def tray_wishes():
+        while state_q:
+            w = state_q.pop(0)
+            if w == "desk_show" and ex.desk is not None:
+                if cfg["desk_mode"] == "off":
+                    cfg["desk_mode"] = deck.ui["values"]["desk_mode"] = "window"
+                    settings.save(cfg["cfg_path"], "desktop", "panel", "window")
+                    ex.apply()
+                ex.desk.set_shown(not ex.desk.shown if cfg["desk_mode"] == "overlay" else True)
+            elif w == "phone":
+                if not cfg["phone"]:
+                    cfg["phone"] = deck.ui["values"]["phone"] = True
+                    settings.save(cfg["cfg_path"], "phone", "phone", "1")
+                    ex.apply()
+                if ex.phone is not None and ex.phone.url:
+                    import webbrowser
+                    webbrowser.open("http://127.0.0.1:%d/connect" % ex.phone.port)
+                    ex.show_code()
+
+    def desk_setting(key, direction):
+        """A SET key while HandDeck runs without SteamVR; with SteamVR, on_setting hands the desktop and phone keys
+        to here too."""
+        if key in desktop.OWN_KEYS:
+            ex.setting(key, direction)
+            return
+        it = settings.BY_KEY.get(key)
+        if it is None or it[4] == "info":
+            return
+        if key in settings.VR_ONLY:
+            deck.toast("IN VR ONLY")
+            return
+        if key == "reset_pos":
+            ex.reset_place()
+            deck.toast("POSITION RESET")
+            return
+        if key == "side_pages":
+            want = settings.step(key, panel.side_count(), direction)
+            while panel.side_count() < want and panel.side_add("right", deck.ui["page"]):
+                pass
+            while panel.side_count() > want:
+                panel.side_remove("right" if panel.SIDES["right"] else "left")
+            save_sides()
+            log("side pages: %d (SET)" % panel.side_count())
+            return
+        if key == "update":
+            if upd.state == "available" and upd.can_install():
+                if dstate["confirm"] == key and time.time() - dstate["confirm_t"] < 3:
+                    dstate["confirm"] = None
+                    upd.install(lambda: dstate.update(leave="update"))
+                    deck.toast("DOWNLOADING HANDDECK %s" % upd.info["version"], 3)
+                    log("update to %s chosen on the panel" % upd.info["version"])
+                else:
+                    dstate["confirm"], dstate["confirm_t"] = key, time.time()
+                    deck.toast("TAP AGAIN TO INSTALL %s" % upd.info["version"], 3)
+            elif upd.state == "available":
+                deck.toast("NEW HANDDECK: SHOGY-HR.COM/HANDDECK", 4)
+            elif upd.state in ("downloading", "starting", "checking"):
+                deck.toast(upd.text(), 2)
+            else:
+                upd.on = True
+                upd.check()
+                deck.toast("CHECKING FOR A NEW HANDDECK", 2)
+            return
+        if key in ("restart", "quit"):
+            if dstate["confirm"] == key and time.time() - dstate["confirm_t"] < 3:
+                dstate["confirm"] = None
+                dstate["leave"] = key
+                deck.toast("RESTARTING" if key == "restart" else "BYE")
+            else:
+                dstate["confirm"], dstate["confirm_t"] = key, time.time()
+                deck.toast("TAP AGAIN TO " + ("RESTART" if key == "restart" else "QUIT"), 3)
+            return
+        old = cfg[key]
+        if key == "desk_scale" and not old:
+            old = (ex.desk.scale if ex.desk is not None and ex.desk.scale else 1.0)
+        val = settings.step(key, old, direction)
+        if key == "sd_source" and val == "file" and not os.path.exists(os.path.join(HOME, "deck.json")):
+            val = settings.step(key, val, direction)     # no deck.json (made in the editor) here: skip "file"
+        if key == "update_check":
+            upd.on = bool(val)
+            if val:
+                upd.check()
+        cfg[key] = val
+        if key in ("voice", "radio_fx"):
+            reload_voices()
+        if key == "mix_sounds":
+            SOUNDS.together = bool(val)
+        _k, sec, ini_key, label, _kind, _spec = it
+        settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
+        if key == "theme":
+            panel.apply_theme(val)
+        elif key == "layout":
+            apply_layout()
+        elif key == "sd_source":
+            load_deck()
+            apply_layout()
+        if key in ("desk_mode", "desk_hold", "desk_scale", "opacity", "phone"):
+            ex.apply()
+        deck.ui["values"][key] = val
+        if key == "phone" and val:
+            ex.show_code()                       # the code at once, to scan
+        deck.toast("%s: %s" % (label, settings.show(key, val)))
+        log("setting: %s = %s" % (ini_key, settings.ini_text(key, val)))
+
+    def desk_pass():
+        """One pass without SteamVR: the game, alerts, updates, the desktop panel and the phone. False = close."""
+        now = time.time()
+        if dstate.get("leave"):
+            return False
+        if now - dstate["tray_t"] > 2:
+            dstate["tray_t"] = now
+            tray.set_status("running without VR, demo game" if args.demo else
+                            "running without VR, game linked" if tele.status in ("streaming", "connected") else
+                            "running without VR, waiting for the game")
+        upd.tick(now)
+        if deck.ui["page"] == "SET" and not dstate.get("in_set") and upd.on and now - upd.last > 60:
+            upd.check()
+        dstate["in_set"] = deck.ui["page"] == "SET"
+        ut = upd.text()
+        if deck.ui["values"].get("update") != ut:
+            deck.ui["values"]["update"] = ut
+        if upd.news:
+            upd.news = False
+            deck.toast("NEW HANDDECK %s: SET > CHECK FOR UPDATES" % upd.info["version"], 5)
+            tray.notify("HandDeck %s is out. Install it on the panel (SET > CHECK FOR UPDATES) or right-click this icon."
+                        % upd.info["version"] if upd.can_install() else
+                        "HandDeck %s is out: shogy-hr.com/handdeck" % upd.info["version"])
+        if now - dstate["flag_check"] > 1:
+            dstate["flag_check"] = now
+            if stop_requested(started):
+                dstate["leave"] = "stop"
+                return False
+            try:
+                if os.path.getmtime(takeover) > started and open(takeover).read().strip() != str(os.getpid()):
+                    dstate["leave"] = "takeover"
+                    return False
+            except OSError:
+                pass
+        tray_wishes()
+        deck.follow_context()
+        apply_import()
+        apply_customize()
+        sd_sync(now)
+        if tele.status == "streaming" and dstate["tele_was"] != "streaming":
+            deck.ui["linked_at"] = now
+            log("connection established")
+        dstate["tele_was"] = tele.status
+        alert_sounds(now)
+        deck.ui["hdr_alert"] = alerter.top()      # no watch without VR: the panel's header shows the alerts
+        deck.ui["update_to"] = upd.info["version"] if upd.state == "available" and upd.info else None
+        deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
+        if ex.service(now) == "recenter":
+            deck.toast("RECENTER: IN VR")
+        ex.ui_overlay()
+        if ex.wants_picture() or ex.force:
+            sig = deck.signature()
+            if (sig != dstate["last_sig"] or ex.force) and now - dstate["last_draw"] > 0.05:
+                dstate["last_draw"], dstate["last_sig"] = now, sig
+                ex.force = False
+                ex.picture(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
+        if not args.demo and tele.status in ("no passphrase", "wrong passphrase") and now - dstate["pass_check"] > 10:
+            dstate["pass_check"] = now
+            p = cfg["passphrase"] or find_passphrase(game_roots(cfg["game_dirs"]), lambda m: None)
+            if p and p != tele.passphrase:
+                log("new passphrase found in the game profile")
+                tele.passphrase = p
+        return True
+
+    def desk_leave():
+        why = dstate.get("leave") or "?"
+        log({"restart": "restarting HandDeck", "update": "closing for the update (the setup starts the new HandDeck)",
+             "quit": "closed from the panel (QUIT HANDDECK)", "stop": "closed by STOP HANDDECK",
+             "takeover": "another HandDeck was started: this one closes"}.get(why, "closing (%s)" % why))
+        ex.close()
+        tele.stop()
+        bp.close()
+        if why == "restart":
+            import subprocess
+            argv = [sys.executable] + [a for a in sys.argv if a != "--restarted"] + ["--restarted"]
+            subprocess.Popen(argv, cwd=HOME, close_fds=True)
+        if why == "stop":
+            try:
+                with open(TAKEOVER, "w") as f:
+                    f.write("stopped")
+            except OSError:
+                pass
+        log("=== HandDeck stop ===")
+        tray.close()
+        os._exit(0)
+
+    def desk_mode_on():
+        """SteamVR isn't there: HandDeck runs without VR until it comes (then it switches to VR by itself)."""
+        dstate["since"] = time.time()
+        dstate["mutex"] = instance_hold(DESK_MUTEX)
+        settings.SET_LIST[:] = settings.set_list(desk=True)
+        deck.ui["set_page"] = 0
+        panel.SIDES_ON = True
+        deck.on_setting = desk_setting
+        tray.set_status("running without VR")
+        log("SteamVR is not running: HandDeck runs without VR (desktop panel: %s, overlay key: %s, phone: %s); it "
+            "switches to VR when SteamVR starts" % (settings.show("desk_mode", cfg["desk_mode"]),
+                                                    inputs.describe(cfg["desk_key"], ex.inp.devices), "on" if cfg["phone"] else "off"))
+        if not args.restarted:
+            tray.notify("HandDeck runs without VR. %s, or start SteamVR to use it in VR." % (
+                "Press %s for the panel over the game" % inputs.describe(cfg["desk_key"], ex.inp.devices).title()
+                if cfg["desk_mode"] == "overlay" else "The panel is on your desktop"))
+            if cfg["desk_mode"] == "overlay":
+                ex.desk.set_shown(True)            # once at the start: so you see where it is
+
+    vr = None
     tries = 0
-    boxed = False
     while vr is None:
         try:
             vr = VR(cfg, log)
         except AlreadyRunning:
             # one started by SteamVR stays; one started by hand asks the running one to close and takes its place
+            if dstate["since"] is not None:
+                log("HandDeck runs in VR now (SteamVR started it): this copy closes")
+                dstate["leave"] = "takeover"
+                desk_leave()
             tries += 1
             if args.restarted and tries <= 20:
                 time.sleep(1)             # the copy that restarted us is still closing
@@ -1627,13 +2043,22 @@ def main():
                     f.write(str(os.getpid()))
             time.sleep(1)
         except openvr.OpenVRError as e:
+            if not args.steamvr:
+                if dstate["since"] is None:
+                    desk_mode_on()
+                t0 = time.time()
+                look = t0 + 5
+                while True:                       # until SteamVR is there (or a minute: then try once anyway)
+                    if not desk_pass():
+                        desk_leave()
+                    time.sleep(1 / 60)
+                    tn = time.time()
+                    if tn >= look:
+                        look = tn + 2
+                        if steamvr_running() or tn - t0 > 60:
+                            break
+                continue
             log("SteamVR is not running yet (%r); trying again in 5 s" % e)
-            if not boxed and not args.steamvr and not args.restarted and sys.executable.lower().endswith("pythonw.exe"):
-                boxed = True        # once: started from the shortcut without a window, so say it in a box
-                threading.Thread(target=_msgbox, args=(
-                    "HandDeck is running and waits for SteamVR.\n\nStart SteamVR and put on your headset: the panel "
-                    "appears in front of you, a little below your view.\n\nHandDeck's icon is next to the clock: "
-                    "right-click it to restart or stop HandDeck, check for updates or open its folder.",), daemon=True).start()
             for _ in range(10):           # wait 5 s, but close at once if asked to (Stop HandDeck, uninstall)
                 apply_import()
                 if stop_requested(started):
@@ -1646,6 +2071,14 @@ def main():
                     tray.close()
                     os._exit(0)
                 time.sleep(0.5)
+    if dstate["since"] is not None:              # from the desktop to VR: the VR settings come back to SET
+        log("SteamVR started: HandDeck switches to VR")
+        instance_release(dstate.pop("mutex", None))
+        settings.SET_LIST[:] = settings.set_list()
+        deck.ui["set_page"] = 0
+        ex.desk.set_shown(False)
+    elif instance_wait(DESK_MUTEX, False):
+        log("a HandDeck without VR was running: it closed")
     from handdeck.obs import OBS
     obs = OBS(log)
     vr.make_rec(panel.rec_thumb(False))
@@ -1722,6 +2155,8 @@ def main():
         """A setting changed in VR: use it now and write it to config.ini."""
         if settings.BY_KEY.get(key, (0, 0, 0, 0, ""))[4] == "info":
             return                                 # shows only (ARM PANEL)
+        if key in desktop.OWN_KEYS or key in ("desk_mode", "desk_hold", "desk_scale", "phone"):
+            return desk_setting(key, direction)    # the desktop panel and the phone: the same as without VR
         if key == "reset_pos":
             reset_position()
             return
@@ -1810,6 +2245,7 @@ def main():
         settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
         if key == "opacity":
             vr.set_alpha(val)
+            ex.apply()
         elif key == "width_m":
             vr.set_width(val)
         elif key == "tilt_deg":
@@ -1862,38 +2298,9 @@ def main():
     mover.on_start = _detach
     from handdeck import watch as watchmod
     wwatch = watchmod.Watch(vr, cfg, log)
-    alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch, and their sounds (display only)
     from handdeck import ctlghost
     ghosts = ctlghost.Ghosts(vr, log)            # CONTROLLER GHOST: an outline of each controller you hold
     vr.ctl_shape = ghosts.shape                  # the controller's size (from SteamVR's model) for the watch on it
-    from handdeck import mixer as mixermod
-    SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
-    SOUNDS.together = cfg["mix_sounds"]
-    try:
-        SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
-        SOUNDS.add({"click": deck.click})
-    except OSError as e:
-        log("alert sounds: %r" % e)
-    from handdeck import voices
-
-    def _voices_ready(have):
-        SOUNDS.add(have)
-        if "v_pullup" in have:                     # PULL UP is said again as soon as it has been said
-            alerter.repeat["pull_up"] = voices.duration(have["v_pullup"]) + 0.1
-        if "v_missile" in have:
-            alerter.repeat["missile"] = max(1.2, voices.duration(have["v_missile"]) + 0.3)
-
-    def reload_voices():
-        v = cfg.get("voice") or "female"
-        voices.make(os.path.join(ROOT, "input"), log, _voices_ready, gender=v if v in voices.GENDERS else "female",
-                    pack=None if v in voices.GENDERS else v, home=HOME, radio_fx=cfg["radio_fx"])
-    reload_voices()
-    # BLUEPRINTS: your list from the game's logs, and what the tracked mission can give (display only)
-    from handdeck import bpstore
-    bp = bpstore.Blueprints(HOME, lambda: game_roots(cfg["game_dirs"]), log, VERSION)
-    panel.BP = bp
-    bp.start()
-    deck.ui["version"] = VERSION
 
     def _snap_test(pt):
         near = (cfg["anchor"] == "world" or state.get("detached")) and wwatch.near(pt)
@@ -2400,10 +2807,25 @@ def main():
     def draw():
         sig = deck.signature()
         now = time.time()
-        if sig != state["last_sig"] and now - state["last_draw"] > 0.066:     # at most 15 pictures a second
+        if (sig != state["last_sig"] or ex.force) and now - state["last_draw"] > 0.066:     # at most 15 a second
             state["last_draw"] = now
-            if vr.upload_panel(panel.render(deck.ui, tele.frame, tele.allowed, tele.status), (panel.main_x0(), panel.W)):
+            img = panel.render(deck.ui, tele.frame, tele.allowed, tele.status)
+            if ex.wants_picture() or ex.force:   # the desktop panel or a phone shows the same picture
+                ex.force = False
+                ex.picture(img)
+                state["ex_sig"] = sig
+            if vr.upload_panel(img, (panel.main_x0(), panel.W)):
                 state["last_sig"] = sig          # on a refusal, draw again next time
+
+    def ex_draw():
+        """The panel hidden in VR, but shown on the desktop or a phone: their picture only."""
+        sig = deck.signature()
+        now = time.time()
+        if (ex.wants_picture() and sig != state.get("ex_sig")) or ex.force:
+            if now - state["last_draw"] > 0.066:
+                state["last_draw"], state["ex_sig"] = now, sig
+                ex.force = False
+                ex.picture(panel.render(deck.ui, tele.frame, tele.allowed, tele.status))
 
     # the tray icon's menu now goes through the running loop (closes the panel cleanly)
     tray.restart = lambda: state.update(leave="restart")
@@ -2459,6 +2881,9 @@ def main():
             except OSError:
                 pass
         vr.update_poses()
+        tray_wishes()
+        if ex.service(now, bool(state.get("panel_shown"))) == "recenter":
+            recenter()
         dashboard()
         if not state["placed"]:
             state["placed"] = vr.place_panel()
@@ -2511,17 +2936,7 @@ def main():
             if ev != state.get("quest_toast") or now - state.get("quest_toast_t", 0) > 3:
                 deck.toast(ev, 1.5)
                 state["quest_toast"], state["quest_toast_t"] = ev, now
-        # sync: follow the Stream Deck profile live (a change in the Stream Deck app shows here within 2 s)
-        if cfg["sd_source"] == "sync" and now - sd["checked"] > 2:
-            sd["checked"] = now
-            if sd["folder"]:
-                from handdeck import streamdeck
-                st = streamdeck.stamp(sd["folder"])
-                if st and st != sd["stamp"]:
-                    log("the Stream Deck profile changed: reading it again")
-                    load_deck(toast=True)
-                    if cfg["layout"] == "streamdeck":
-                        apply_layout()
+        sd_sync(now)
         if tele.status == "streaming" and state.get("tele_was") != "streaming":
             deck.ui["linked_at"] = time.time()
             log("connection established")
@@ -2529,19 +2944,7 @@ def main():
         seat_or_foot()
         offer_calibration()
         run_self_check()
-        fr_now = tele.frame if tele.status in ("streaming", "connected") else None
-        for name in bp.take_events():            # a blueprint arrived: the NEW BLUEPRINT band and the watch
-            panel.LAYOUT.bpnew_name = name
-            panel.LAYOUT.bpnew_until = now + 20
-            alerter.push("blueprint", 6.0, now)
-        for kind in alerter.update(fr_now):
-            SOUNDS.play(alerter.sound_name(kind, SOUNDS.have), PRIO.get(kind, 50))
-        co = alerter.callout(fr_now)             # GEAR CALLOUTS: "gear going down" / "gear going up"
-        if co:
-            SOUNDS.play("v_" + co, PRIO[co])
-        pip = alerter.beep(fr_now)               # LANDING BEEPS (gear down): faster and faster down to the ground
-        if pip:
-            SOUNDS.play(pip, PRIO["beep"])
+        alert_sounds(now)
         deck.ui["update_to"] = upd.info["version"] if upd.state == "available" and upd.info else None
         if not vr.dash_mode:                     # hits glow on their side; red alerts all round with EDGE GLOW
             vr.edge_glow(*alerter.edge(red=bool(cfg.get("edge_glow"))))
@@ -2589,7 +2992,11 @@ def main():
             if vr.dash_mode:
                 deck.ui["hover"] = state["laser_hover"]
                 deck.ui["pressed"] = None
+                ex.ui_overlay()
                 draw()
+            else:
+                ex.ui_overlay()
+                ex_draw()
             time.sleep(1 / 30)
             return True
         if not vr.dash_mode and (mover.on or mover.try_pinch(vr)):
@@ -2663,6 +3070,7 @@ def main():
         if mover.on:
             vr.show_dot(None)
             vr.show_dot2(None)
+        ex.ui_overlay()
         draw()
         now = time.time()
         if not args.demo and tele.status in ("no passphrase", "wrong passphrase") and now - state["last_pass_check"] > 10:
@@ -2713,6 +3121,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        ex.close()
         tele.stop()
         bp.close()
         try:
