@@ -2,7 +2,8 @@ HandDeck - Star Citizen finger panel for SteamVR, the desktop and your phone (Sh
 =====================================================================================
 
 Unofficial fan project. Not made, endorsed or supported by Cloud Imperium Games or Roberts Space Industries.
-Free and non-commercial. Test version: things can still change between versions.
+Free and non-commercial. HandDeck 1.0. Tested with the Steam Frame and a Meta Quest through Virtual Desktop; other
+SteamVR headsets should work through SteamVR, but they haven't been tested yet.
 
 WHAT IT DOES
 A panel of buttons floats in your cockpit in VR. Touch a button with your index finger (Steam Frame hand
@@ -467,7 +468,7 @@ still HandDeck_log.txt) and the panel shows only while Star Citizen is running.
 Settings (panel position, size, press depth, main hand): HandDeck\config.ini, created on the first start.
 Clicking into the black HandDeck window no longer pauses it.
 
-LIMITS (preview)
+LIMITS
 Hand tracking quality depends on the headset and the light. The panel is drawn on top of the game.
 Without VR: the game must run in Borderless or Windowed mode for the panel over the game; in flight a mouse click
 may not reach it (use HAT NAVIGATION, a touch screen or a phone).

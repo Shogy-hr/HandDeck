@@ -5,14 +5,15 @@
 **A Star Citizen button panel in VR that you press with your finger.**
 Landing gear, lights, power, quantum, doors and more, right in your cockpit: no hunting for keys with the
 headset on. Made for the Steam Frame (bare-hand tracking or the controllers' finger tracking); a Meta Quest
-through Virtual Desktop works too (hand tracking or its controllers).
+through Virtual Desktop works too (hand tracking or its controllers). Without VR the same panel is on your screen,
+over the game (**HandDeck Overlay**), and on your phone or tablet (**HandDeck Mobile**).
 
-> **Test phase · work in progress (beta 0.1).** Things may not work yet and can change at any time.
-> Please report problems under [Issues](https://github.com/Shogy-hr/HandDeck/issues).
+> **HandDeck 1.0.** Tested with the Steam Frame and a Meta Quest through Virtual Desktop. Other SteamVR headsets
+> should work through SteamVR, but they haven't been tested yet.
+> Please report problems under [Issues](https://github.com/Shogy-hr/HandDeck/issues) or on the
+> [feedback page](https://shogy-hr.com/handdeck/feedback/).
 
 **Download and setup:** <https://shogy-hr.com/handdeck/>
-
-Made for the Steam Frame; it should work with any headset that runs Star Citizen through SteamVR.
 
 HandDeck is a free, non-commercial, **unofficial** fan tool. It is not made, endorsed or supported by
 Cloud Imperium Games, Roberts Space Industries or Valve.
@@ -24,6 +25,16 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - Pages like CIG's StarDeck: **PILOT**, **SHIP**, **WORK** (mining, salvage, scanning), **FOOT** and **SOCIAL**
   (34 emotes). They switch by themselves with your seat and job.
 - In front of you, or on your **forearm** (raise the arm, press with the other hand).
+- **HandDeck Overlay (no VR)**: the same panel on your screen, over the game (MOUSE 4 or a key of your own shows it;
+  the game runs in Borderless or Windowed mode) or in a window of its own for a second screen or a touch screen.
+  Clicking it never takes the focus from the game; **HAT NAVIGATION** moves through the keys with a stick's hat.
+  HandDeck never starts SteamVR by itself: without SteamVR it runs on the desktop and switches to VR when SteamVR
+  is ready.
+- **HandDeck Mobile**: the panel live on a phone or tablet in your home network (scan the QR code, type the code
+  once), with FULL SCREEN and TURN. Off until you switch it on; nothing goes through the internet.
+- **Settings in a window**: right-click the tray icon › Customize HandDeck … › **SETTINGS** has every SET setting
+  in pages, each with a line on what it does, plus **SOUND OUTPUT** (HandDeck's sounds on the output you choose,
+  even when Windows changes its default) and **VOLUME**.
 - **INFO page**: health, oxygen, shields, hull, fuel, HIT / PROX / MISL lights, quantum ETA, location and mission.
 - **Blueprints**: the MISSION panel shows which blueprints your tracked mission can give (NOT YET / OWNED), a
   NEW BLUEPRINT message with a chime when you receive one, and HandDeck's own list (read from your game logs,
@@ -100,7 +111,8 @@ neither collect nor endorse them. Donors get nothing extra: no early access, no 
 
 ## Data and privacy
 
-Telemetry stays on your PC. Internet use: the update check (at start, every 15 minutes and when you open SET HandDeck downloads
+Telemetry stays on your PC. HandDeck Mobile (off until you switch it on) serves the panel to your home network
+only, to a phone that typed the code. Internet use: the update check (at start, every 15 minutes and when you open SET HandDeck downloads
 `https://shogy-hr.com/handdeck/version.json`; SET › UPDATES = OFF turns it off) and, for blueprints, the mission
 table `https://shogy-hr.com/handdeck/contracts.json`. Nothing is sent (the site sees the IP address and the
 HandDeck version). For blueprints HandDeck reads only the "Received Blueprint" lines and mission ids from the
