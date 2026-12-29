@@ -1258,7 +1258,8 @@ def _():
 
 
 
-@test("60", "Quest through Virtual Desktop: a controller only when its fingers are drawn (frozen at 0) and it moves; "
+@test("60", "Quest through Virtual Desktop: a controller only when its fingers are drawn from the buttons (one grip "
+            "value, the index at 0 or on the trigger) and it moves; a hand the Quest lost (frozen) stays a hand; "
             "an open hand, a lost hand and the HOTAS stay hands; moving fingers or a lost track end a controller; "
             "no finger data = controller; the panel says which; SteamVR laser off at touch distance")
 def _():
@@ -1340,11 +1341,42 @@ def _():
     res["picked up: not yet after 0.5 s"] = mode() == "hand"
     t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 0.4)
     res["picked up: controller after 0.8 s"] = mode() == "ctl"
-    t = feed([0.10, 0.0, 0.0, 0.0, 0.0], t, 0.6, jitter=0.0015)     # taken for a controller, but the fingers live
-    res["fingers at 0 but moving: back to a hand"] = mode() == "hand"
+    t = feed([0.10, 0.0, 0.0, 0.0, 0.0], t, 0.6, jitter=0.0015)     # the drawn fingertips move with the controller
+    res["fingers at 0, the drawn fingertips moving: still a controller (0.9.18: a hand)"] = mode() == "ctl"
+    t = feed([0.12, 0.06, 0.25, 0.30, 0.36], t, 0.6, jitter=0.0015)  # a finger bends on its own
+    res["a finger bends on its own: back to a hand"] = mode() == "hand"
     t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 1.0)
     t = feed([0.62, 0.09, 1.0, 1.0, 1.0], t, 0.6, jitter=0.001, ti=0.04)    # controllers down, pointing at once
     res["pointing: back to a hand"] = mode() == "hand"
+    # 0.9.18 Quest test (black box): the Quest loses the hand; Virtual Desktop straightens the fingers and holds the
+    # hand where it was (it moved 3 mm on the way). 0.9.18 took that for a controller and switched the laser on
+    t = feed(wobble, t, 0.6, jitter=0.002, ti=0.08)
+    k0 = t
+    while t < k0 + 3.0:
+        pos = np.array([0.2, 1.0, -0.3 + 0.003 * min(1.0, (t - k0) / 0.1)])
+        q._quest_seen("left", [0.111, 0.0, 0.0, 0.0, 0.0], t, ti=0.13, tips4=ctl_tips + 0.05, pos=pos, ok=True)
+        t += 1 / 90.0
+    res["the Quest loses the hand (fingers straightened, frozen where it was): still a hand"] = mode() == "hand"
+    # a controller picked up: Virtual Desktop draws the fingers from its buttons (index on the trigger 0.2, thumb on
+    # the stick 0.766); it moves fast, and SteamVR's drawn fingertips jitter a few mm with it
+    t = feed([0.766, 0.2, 0.0, 0.0, 0.0], t, 1.0, jitter=0.002, move=0.05)
+    res["a controller in the hand (index 0.2 on the trigger, moving fast): controller"] = mode() == "ctl"
+    t = feed([0.017, 0.0, 0.0, 0.0, 0.0], t, 1.0, tips=ctl_tips + np.array([0.05, -0.06, -0.08]), jitter=0.002,
+             move=0.05)
+    res["... the index finger off the trigger, the drawn fingertip jumps 8 cm: still a controller (0.9.18: a hand)"] = \
+        mode() == "ctl"
+    t = feed([0.766, 0.0, 1.0, 1.0, 1.0], t, 1.0, jitter=0.001, move=0.03)
+    res["... grip held, thumb on the stick: still a controller (0.9.18: pointing, a hand)"] = mode() == "ctl"
+    t = feed([0.766, 0.6, 0.0, 0.0, 0.0], t, 0.5, move=0.03)
+    res["... the trigger pulled: still a controller"] = mode() == "ctl"
+    # the Quest menu (or a controller the Quest lost): Virtual Desktop holds the pose; frozen 0.5 s = sorted out again
+    q.device_m = lambda idx: np.array([[1.0, 0, 0, 0.2], [0, 1.0, 0, 1.0], [0, 0, 1.0, -0.3]])
+    for k in range(60):
+        q._quest_tick(t + k / 90.0)
+    del q.device_m
+    t += 60 / 90.0
+    res["a controller frozen where it was for 0.5 s: sorted out again (as a hand)"] = mode() == "unknown"
+    t = feed([0.766, 0.2, 0.0, 0.0, 0.0], t, 1.0, jitter=0.002, move=0.05)
     t = feed([0.05, 0.0, 0.0, 0.0, 0.0], t, 1.0)
     q.tracked[3] = False
     for k in range(60):                                             # the controller's tracking lost for 0.66 s
@@ -2353,6 +2385,111 @@ def _():
     q = P.qr_image("http://192.168.1.9:8642/#ABCDEFGH", 300)
     res["QR code picture for the panel"] = q.size == (300, 300)
     ph.stop()
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(74, "panel picture (0.9.19): a DirectX texture; refused 3 s: the other way; still refused: HandDeck starts "
+            "again (the 0.9.18 Quest test showed an old picture for 5 minutes)")
+def _():
+    import openvr
+    from PIL import Image
+    res = {}
+    refuse = {"tex": False, "file": False}
+
+    class Ov:
+        def __init__(self):
+            self.calls = []
+        def setOverlayTexture(self, o, vt):
+            self.calls.append(("tex", o, vt.eType))
+            if refuse["tex"]:
+                raise openvr.error_code.OverlayError_RequestFailed(23)
+        def setOverlayFromFile(self, o, path):
+            self.calls.append(("file", o, os.path.basename(path)))
+            if refuse["file"]:
+                raise openvr.error_code.OverlayError_RequestFailed(23)
+        def hideOverlay(self, o):
+            self.calls.append(("hide", o))
+
+    class D3D:
+        name, level = "test card", 0xb000
+        def __init__(self):
+            self.made, self.updates, self.released = [], 0, 0
+        def texture(self, w, h):
+            t = types.SimpleNamespace(value=1000 + len(self.made))
+            self.made.append((w, h))
+            return t
+        def update(self, tex, a):
+            assert a.flags["C_CONTIGUOUS"] and a.dtype == np.uint8 and a.shape[2] == 4
+            self.updates += 1
+        def release(self, tex):
+            self.released += 1
+
+    class P:
+        pass
+    for name in ("upload_panel", "_panel_dx", "_panel_dx_put", "_heal", "upload_way", "REFUSED_S"):
+        setattr(P, name, VR.__dict__[name])
+    p = P()
+    p.ov, p.log, p.cfg = Ov(), LOG.append, {"upload": "auto", "actions_dir": tempfile.mkdtemp()}
+    p.panel, p.back, p._swap_at, p._queued, p._buf = 1, 2, 0.0, None, None
+    p._ov_size, p.main_x0, p.main_w, p.tex_w, p.tex_h = (400, 300), 0, 400, 400, 300
+    p._resized = lambda w, h: None
+    p._apply_ov = lambda: None
+    p.width_m = lambda: 0.4
+    p._d3d, p._d3d_failed = D3D(), False
+    p._ptex, p._panel_dx_failed = None, False
+    p.upload_fails, p._refused_t0, p._heal_step, p.heal = 0, None, 0, None
+    img = Image.new("RGBA", (400, 300), (10, 20, 30, 255))
+    ok = p.upload_panel(img, (0, 400))
+    res["a DirectX texture by default (%s)" % p.upload_way()] = ok and p.ov.calls[-1] == ("tex", 1, openvr.TextureType_DirectX) \
+        and p._d3d.made == [(400, 300)] and p._d3d.updates == 1
+    p.upload_panel(img, (0, 400))
+    res["the same texture again (no new one per picture)"] = p._d3d.made == [(400, 300)] and p._d3d.updates == 2
+    p._ov_size = (600, 300)
+    p.upload_panel(Image.new("RGBA", (600, 300)), (100, 400))
+    res["another size (side pages): a new texture, the old one let go"] = p._d3d.made[-1] == (600, 300) and \
+        p._d3d.released == 1
+    # SteamVR refuses it: 3 s later through files, 3 s more and HandDeck asks to start again
+    refuse["tex"] = refuse["file"] = True
+    t0 = time.time()
+    real_time = time.time
+    clock = [t0]
+    time.time = lambda: clock[0]
+    try:
+        for k in range(40):                     # 15 pictures a second for 2.6 s
+            clock[0] = t0 + k / 15.0
+            p.upload_panel(img, (100, 400))
+        res["refused under 3 s: still trying the DirectX way"] = p.upload_way() == "DirectX texture" and p.heal is None
+        for k in range(40, 50):
+            clock[0] = t0 + k / 15.0
+            p.upload_panel(img, (100, 400))
+        res["refused 3 s: through files now"] = p.upload_way() == "files" and p._panel_dx_failed and \
+            p.ov.calls[-1][0] == "file" and p.heal is None
+        for k in range(50, 110):
+            clock[0] = t0 + k / 15.0
+            p.upload_panel(img, (100, 400))
+        res["refused that way too: HandDeck starts again"] = p.heal == "restart"
+        refuse["file"] = False
+        clock[0] += 1
+        res["accepted again: counted, logged"] = p.upload_panel(img, (100, 400)) and p.upload_fails == 0 and \
+            any("accepted again after" in x for x in LOG[-5:])
+    finally:
+        time.time = real_time
+    res["each step in the log"] = any("refuses it as DirectX texture" in x for x in LOG) and \
+        any("keeps refusing it" in x for x in LOG)
+    # main: only once in 10 minutes (the new HandDeck knows from HANDDECK_HEALED); old configs' upload = file
+    src = open(os.path.join(os.path.dirname(M.__file__), "main.py"), encoding="utf-8").read()
+    res["main starts again once in 10 minutes, then says restart SteamVR"] = 'vr.heal == "restart"' in src and \
+        "HANDDECK_HEALED" in src and "time.time() - int(healed) > 600" in src
+    d = tempfile.mkdtemp()
+    old_home = M.HOME
+    try:
+        M.HOME = d
+        with open(os.path.join(d, "config.ini"), "w", encoding="utf-8") as f:
+            f.write("[panel]\nupload = file\n")
+        res["config.ini upload = file (0.9.18's default): auto now"] = M.load_cfg()["upload"] == "auto"
+    finally:
+        M.HOME = old_home
     bad = [k for k, val in res.items() if not val]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 

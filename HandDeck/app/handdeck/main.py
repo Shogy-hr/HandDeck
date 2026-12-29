@@ -102,8 +102,8 @@ width_m = 0.34
 ; each shows (tap its tabs to change it); only while the panel is in front of you, 3 pages in all
 side_left =
 side_right =
-; how the panel picture reaches SteamVR: file (default) or raw
-upload = file
+; how the panel picture reaches SteamVR: auto (a DirectX texture, else files; the default) or raw
+upload = auto
 ; 0.3 (see-through) to 1.0 (solid)
 opacity = 1.0
 ; the panel in front of you fades while you look away, and comes back when you look at it (the watch never fades):
@@ -380,7 +380,7 @@ def load_cfg():
         "width_m": float(g("panel", "width_m")),
         "side_left": [x.strip().upper() for x in g("panel", "side_left").split(",") if x.strip()][:2],
         "side_right": [x.strip().upper() for x in g("panel", "side_right").split(",") if x.strip()][:2],
-        "upload": "raw" if g("panel", "upload").lower() == "raw" else "file",
+        "upload": "raw" if g("panel", "upload").lower().strip() == "raw" else "auto",    # "file" (until 0.9.18) = auto
         "opacity": min(1.0, max(0.3, float(g("panel", "opacity") or 1))),
         "theme": g("panel", "theme").lower() if g("panel", "theme").lower() in settings.THEMES else "handdeck",
         "layout": "streamdeck" if g("panel", "layout").lower() == "streamdeck" else "handdeck",
@@ -2849,6 +2849,18 @@ def main():
         if vr.quit_requested():
             log("SteamVR is closing")
             return False
+        if vr.heal == "restart" and not state.get("leave"):
+            vr.heal = "asked"
+            healed = os.environ.get("HANDDECK_HEALED", "")
+            if not healed.isdigit() or time.time() - int(healed) > 600:
+                # the panel picture refused for long: a new start always got it back (SteamVR keeps running)
+                os.environ["HANDDECK_HEALED"] = str(int(time.time()))       # the new HandDeck inherits it
+                state["leave"] = "restart"
+            else:
+                log("SteamVR keeps refusing the panel picture, also after HandDeck started again: restart SteamVR "
+                    "when you can; HandDeck keeps trying")
+                tray.notify("SteamVR shows an old picture of the HandDeck panel (it refuses new ones). Restart "
+                            "SteamVR when you can; HandDeck keeps trying.")
         if state.get("leave"):
             draw()
             if state["leave"] == "restart":

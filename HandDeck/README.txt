@@ -280,9 +280,12 @@ With a Quest through Virtual Desktop your hands work like bare hands: touch the 
 laser, the watch on your wrist. SteamVR's laser stays off, so no controllers are drawn over the game. Pick the
 controllers up and HandDeck notices it within a second: they work as controllers (laser, the gold point). Put them
 down and your hands take over again. The panel says which for a moment: QUEST: HANDS or QUEST: CONTROLLER.
-How it tells: Virtual Desktop draws a held controller's fingers from its buttons, so they stand perfectly still at 0;
-a real hand's fingers always move a little (an open flat hand too). Until HandDeck is sure a controller is in your
-hand it counts as a hand, and after the tracking drops for a moment it decides again. While SteamVR's laser is on
+How it tells: Virtual Desktop draws a held controller's fingers from its buttons: the middle, ring and little finger
+always have exactly the same value (the grip), the index finger sits at exactly 0 or on the trigger, and the
+controller itself never stands quite still in your hand. A real hand's fingers move on their own. When the Quest
+loses a hand for a moment, Virtual Desktop holds it frozen where it was: that stays a hand (no SteamVR laser). Until
+HandDeck is sure a controller is in your hand it counts as a hand, and after the tracking drops (or freezes) for a
+moment it decides again. While SteamVR's laser is on
 the panel SteamVR keeps the finger data back, so a hand or controller at touch distance of the panel (15 cm) turns
 it off. Where it is is taken from the hand's position, not from the fingers, and it stays "at the panel" at least
 1.5 s, so the laser doesn't blink (0.9.17 could switch it several times a second). When both are hands again (the

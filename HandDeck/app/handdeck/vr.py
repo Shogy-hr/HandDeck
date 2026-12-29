@@ -3,6 +3,7 @@
 The fingertip comes from SteamVR's skeletal input (the same API the Steam Frame uses for hand and
 finger tracking). If a hand has no skeleton, the hand's own pose plus a fixed offset stands in.
 """
+import collections
 import ctypes
 import json
 import math
@@ -197,6 +198,9 @@ class VR:
         self.main_x0, self.main_w = 0, None     # SIDE PAGES: where the panel itself sits in the panel picture
         self._buf = None
         self.hand_bones, self._hand_pics, self._d3d = {}, {}, None
+        self._ptex, self._panel_dx_failed = None, False     # the panel picture as a DirectX texture
+        self.upload_fails, self._refused_t0, self._heal_step = 0, None, 0
+        self.heal = None                                     # "restart": SteamVR keeps refusing the panel picture
         self._rec_q = {}
         self.raw_tip, self._moved = {}, {}
         self._gun, self._fist = {}, {}
@@ -916,8 +920,11 @@ class VR:
 
     # --- textures -------------------------------------------------------------------------------
     def upload_panel(self, img, main=None):
-        """Gives SteamVR the panel picture. Default: through a PNG file (SteamVR loads it itself). Raw pixel
-        uploads ([panel] upload = raw) were refused by SteamVR after a few hundred updates on the Steam Frame.
+        """Gives SteamVR the panel picture. Default (upload = auto): as a DirectX texture that SteamVR copies each
+        time, else through a PNG file (SteamVR loads it itself). In the 0.9.18 Quest test SteamVR refused pictures
+        from files after half a minute and showed the old one for 5 minutes, while the hand pictures (DirectX) went
+        on; raw pixel uploads ([panel] upload = raw) were refused after a few hundred updates on the Steam Frame.
+        Refused for 3 s: the other way; still refused: HandDeck starts again (self.heal), as RESTART HANDDECK did.
         main = (x, width) of the panel itself in the picture when side pages stand beside it."""
         w, h = img.size
         mx, mw = main or (0, w)
@@ -933,8 +940,11 @@ class VR:
             self._ov_size = (w, h)
             self._apply_ov()
         self.tex_w, self.tex_h = w, h
+        how = self.cfg.get("upload", "auto")
         try:
-            if self.cfg.get("upload", "file") == "raw":
+            if how in ("auto", "dx") and not self._panel_dx_failed and self._panel_dx(img):
+                pass
+            elif how == "raw":
                 raw = img.tobytes()
                 if self._buf is None or len(self._buf) != len(raw):
                     self._buf = (ctypes.c_ubyte * len(raw))()
@@ -956,14 +966,94 @@ class VR:
                 self.ov.setOverlayFromFile(self.panel, path)
         except (openvr.OpenVRError, OSError) as e:
             # skip this picture and try the next one; never take the panel away
-            self.upload_fails = getattr(self, "upload_fails", 0) + 1
+            self.upload_fails += 1
+            now = time.time()
+            self._refused_t0 = self._refused_t0 or now
             if self.upload_fails in (1, 10) or self.upload_fails % 100 == 0:
                 self.log("SteamVR refused the panel picture (%r), trying again (%d)" % (e, self.upload_fails))
+            if now - self._refused_t0 >= self.REFUSED_S:
+                self._heal(e)
             return False
         self.uploads = getattr(self, "uploads", 0) + 1
-        if getattr(self, "upload_fails", 0):
-            self.log("panel picture accepted again after %d refusals" % self.upload_fails)
-            self.upload_fails = 0
+        if self.upload_fails:
+            self.log("panel picture accepted again after %d refusals (%s)" % (
+                self.upload_fails, self.upload_way()))
+            self.upload_fails, self._refused_t0 = 0, None
+        return True
+
+    REFUSED_S = 3.0          # the panel picture refused this long: another way (then HandDeck starts again)
+
+    def upload_way(self):
+        if self.cfg.get("upload", "auto") == "raw":
+            return "raw pixels"
+        return "DirectX texture" if self._ptex is not None and not self._panel_dx_failed else "files"
+
+    def _heal(self, e):
+        """The panel picture has been refused for REFUSED_S: the other way first; refused that way too, HandDeck
+        asks to be started again (a new start always got the panel back)."""
+        self._refused_t0 = time.time()
+        way = self.upload_way()
+        if self._heal_step == 0 and way != "files":
+            self._heal_step = 1
+            if way == "DirectX texture":
+                self._panel_dx_failed = True                  # through files from now on
+            else:
+                self.cfg["upload"] = "auto"                   # raw pixels: a DirectX texture (or files) now
+            self.log("panel picture: SteamVR refuses it as %s (%r); the other way now" % (way, e))
+            return
+        self._heal_step = 2
+        if self.heal is None:
+            self.heal = "restart"
+            self.log("panel picture: SteamVR keeps refusing it (%d times, %s): HandDeck starts again" % (
+                self.upload_fails, way))
+
+    def _panel_dx(self, img):
+        """The panel picture as a DirectX texture, which SteamVR copies each time it is handed over (the way the
+        hand pictures go). False when DirectX can't be used here (then files)."""
+        if self._d3d is None:
+            if getattr(self, "_d3d_failed", False):
+                return False
+            try:
+                from handdeck import d3dtex
+                self._d3d = d3dtex.Device(luid=self.sys.getOutputDevice(openvr.TextureType_DirectX),
+                                          adapter=self.sys.getDXGIOutputInfo())
+            except Exception as e:
+                self._d3d, self._d3d_failed = None, True
+                self.log("panel picture: no DirectX texture (%r); through files" % (e,))
+                return False
+        try:
+            return self._panel_dx_put(img)
+        except (openvr.OpenVRError, OSError):
+            raise                                    # a refusal: counted, the other way after REFUSED_S
+        except Exception as e:
+            self._panel_dx_failed = True
+            self.log("panel picture: the DirectX texture didn't work (%r); through files" % (e,))
+            return False
+
+    def _panel_dx_put(self, img):
+        w, h = img.size
+        p = self._ptex
+        if p is None or p["w"] != w or p["h"] != h:
+            if p is not None:
+                self._d3d.release(p["tex"])
+            tex = self._d3d.texture(w, h)
+            vt = openvr.Texture_t()
+            vt.handle, vt.eType, vt.eColorSpace = tex.value, openvr.TextureType_DirectX, openvr.ColorSpace_Auto
+            first = p is None
+            p = self._ptex = {"tex": tex, "vt": vt, "w": w, "h": h}
+            if first:
+                self.log("panel picture: as a DirectX texture (%s)" % self._d3d.name)
+        if self._swap_at:                            # a picture from a file was still loading: not shown now
+            self._swap_at, self._queued = 0.0, None
+            try:
+                self.ov.hideOverlay(self.back)
+            except openvr.OpenVRError:
+                pass
+        a = np.asarray(img if img.mode == "RGBA" else img.convert("RGBA"))
+        if not a.flags["C_CONTIGUOUS"]:
+            a = np.ascontiguousarray(a)
+        self._d3d.update(p["tex"], a)
+        self.ov.setOverlayTexture(self.panel, p["vt"])
         return True
 
     def _upload_dot(self, dim=False):
@@ -1113,13 +1203,11 @@ class VR:
             out[side] = dm[:, :3] @ np.asarray(off, dtype=float) + dm[:, 3]
         return out
 
-    QUEST_FLAT = 0.012       # finger curl: "lying at 0" (the controllers' fingers when no button is touched)
-    QUEST_THUMB_CTL = 0.15   # the thumb on a controller (seen 0.01-0.10; a real open hand's thumb sits higher)
-    QUEST_TI_CTL = 0.11      # thumb tip to index tip on a controller (seen 12-14 cm)
+    QUEST_SPREAD_HAND = 0.01  # middle, ring and little finger this far apart: never a controller (one grip value)
+    QUEST_STILL_M = 0.00001   # moved less than 0.01 mm since the last frame: standing still (a frozen, lost hand)
+    QUEST_FROZEN_POSE_S = 0.5  # a controller's pose frozen this long: the Quest lost it (Virtual Desktop holds it)
     QUEST_FROZEN_M = 0.0002  # on a controller the fingers are drawn, not tracked: they don't move at all (0.2 mm)
-    QUEST_ALIVE_M = 0.001    # real fingers always tremble a little: 1 mm in the window = a real hand
     QUEST_TO_CTL_S = 0.8     # this long all of the above (and the controller itself moving): you hold the controller
-    QUEST_SPREAD = 0.03      # middle, ring and little finger this far apart: a real hand
     QUEST_TO_HAND_S = 0.4    # ... seen this long: the controller is down, the hand drives it
     QUEST_LOST_S = 0.5       # tracking lost this long: sorted out again (a controller put down comes back as a hand)
     QUEST_NODATA_S = 2.0     # tracked, moving, SteamVR's laser off, and finger data in under half the frames this
@@ -1148,6 +1236,17 @@ class VR:
                                                            "until it is clear")
                 continue
             q["lost"] = None
+            dm = self.device_m(idx) if hasattr(self, "device_m") else None
+            if dm is not None:                          # Virtual Desktop holds a lost hand or controller where it was
+                p = np.asarray(dm, dtype=float)[:, 3]
+                fz = q.get("fz")
+                if fz is None or float(np.linalg.norm(p - fz[0])) > self.QUEST_STILL_M:
+                    q["fz"] = (p.copy(), now)
+                elif q["mode"] == "ctl" and now - fz[1] >= self.QUEST_FROZEN_POSE_S:
+                    q["fz"] = (p.copy(), now)
+                    self._quest_switch(side, q, "unknown", "it stands frozen, the Quest lost it: sorted out again, "
+                                                           "as a hand until it is clear")
+                    continue
             if q["mode"] != "unknown" or getattr(self, "_laser_input", False) or self._resting(idx, now, 2.0):
                 q["nd"] = None
                 continue
@@ -1157,93 +1256,102 @@ class VR:
             nd["f"] += 1
             nd["d"] += now - q["t"] < 0.05
             if now - nd["t0"] >= self.QUEST_NODATA_S:
-                if nd["f"] >= 20 and nd["d"] < nd["f"] / 2:
+                if nd["f"] >= 20 and nd["d"] < nd["f"] / 10:   # (a hand the Quest loses now and then sends some)
                     self._quest_switch(side, q, "ctl", "finger data in only %d%% of frames: works as a controller"
                                        % round(100.0 * nd["d"] / nd["f"]))
                 q["nd"] = None
 
     def _quest_seen(self, side, c, now, ti=None, tips4=None, pos=None, ok=True):
         """Hand or controller, from a Quest's finger data: curls c (thumb, index, middle, ring, little; 0 =
-        straight), ti = thumb tip to index tip (m), tips4 = the four fingertips in the hand's own frame, pos = where
-        the device is, ok = its pose is tracked.
+        straight, as Virtual Desktop reports them), ti = thumb tip to index tip (m), tips4 = the four fingertips in
+        the hand's own frame, pos = where the device is, ok = its pose is tracked.
 
-        A controller's fingers are drawn by Virtual Desktop from its buttons: the middle, ring and little finger
-        always bend together (one grip value), at rest all four lie at 0, and they don't move at all while the
-        buttons don't change. A real hand's fingers differ and always tremble a little, also an open flat hand."""
+        Virtual Desktop draws a controller's fingers from its buttons: the middle, ring and little finger are one grip
+        value (exactly the same, always), the index finger lies at exactly 0 (off the trigger) or 0.2 (resting on it)
+        and goes on from 0.2 only when the trigger is pulled, the thumb sits at 0.766 on the stick. A real hand's
+        fingers differ and move on their own. When the Quest loses a hand, Virtual Desktop freezes it where it was,
+        fingers straight: then nothing moves at all, unlike a controller in your hand (0.9.18 took that for a
+        controller and switched SteamVR's laser on; and took a controller for a hand when the index finger left
+        the trigger)."""
         q = self._q(side, now)
         q["t"] = now
-        mrp = c[2:5]
+        idx, mrp = c[1], c[2:5]
         spread = max(mrp) - min(mrp)
-        flat = max(c[1:5]) <= self.QUEST_FLAT and spread <= 0.002
+        tied = spread <= 0.0005
+        clamped = tied and (max(mrp) <= 0.0005 or min(mrp) >= 0.9995)
+        idx_rest = idx <= 0.001 or abs(idx - 0.2) <= 0.001
+        ctl_ev = tied and (not clamped or idx_rest)
+        # values a controller never has: the three fingers apart, or the index finger between 0 and the trigger
+        hand_ev = spread >= self.QUEST_SPREAD_HAND or 0.002 < idx < 0.198
+        # values only a controller has: the index finger resting on the trigger, a half pressed grip, the thumb on
+        # the stick (a hand lying open has all four at 0 too: then the fingertips must stand still as well)
+        unique = abs(idx - 0.2) <= 0.001 or (tied and not clamped) or abs(c[0] - 0.766) <= 0.001
         moved = 0.0
         if pos is not None:
             if q["pos"] is not None:
                 moved = float(np.linalg.norm(pos - q["pos"]))
             q["pos"] = pos
+        moving = moved > self.QUEST_STILL_M
         tips4 = None if tips4 is None else np.asarray(tips4, dtype=float)
         if q["mode"] != "ctl":
-            q["alive"] = None
-            ctl_like = (flat and c[0] <= self.QUEST_THUMB_CTL and ok and tips4 is not None
-                        and (ti is None or ti >= self.QUEST_TI_CTL))
-            w = q["win"]
-            if ctl_like:
-                if w is None:
-                    w = q["win"] = {"t0": now, "n": 0, "ref": tips4, "dev": 0.0, "path": 0.0,
-                                    "th": [c[0], c[0]], "ti": [ti, ti] if ti is not None else None}
-                w["n"] += 1
-                w["dev"] = max(w["dev"], float(np.max(np.abs(tips4 - w["ref"]))))
-                w["path"] += moved
-                w["th"] = [min(w["th"][0], c[0]), max(w["th"][1], c[0])]
-                if ti is not None and w["ti"] is not None:
-                    w["ti"] = [min(w["ti"][0], ti), max(w["ti"][1], ti)]
-                if w["dev"] > self.QUEST_FROZEN_M:
-                    q["win"] = None             # the fingers moved: a real hand lying open (not a controller)
-                elif now - w["t0"] >= self.QUEST_TO_CTL_S and w["n"] >= 8:
-                    if w["path"] >= 0.0005:     # a held controller moves a little; a lost hand stands frozen
-                        self._quest_switch(side, q, "ctl", "fingers at 0 and frozen (%.2f mm), thumb %.2f-%.2f, "
-                                           "thumb-index %s, moved %.1f mm in %.1f s" % (
-                                               1000 * w["dev"], w["th"][0], w["th"][1],
-                                               "%.1f-%.1f cm" % (100 * w["ti"][0], 100 * w["ti"][1]) if w["ti"] else "?",
-                                               1000 * w["path"], now - w["t0"]))
+            # the last QUEST_TO_CTL_S, all drawn from buttons: is it a controller in your hand?
+            w = q.get("cq")
+            if not (ctl_ev and ok and not hand_ev) or w is None:
+                w = q["cq"] = collections.deque()
+            if ctl_ev and ok and not hand_ev:
+                w.append((now, moving, unique, tips4, moved, c[0]))
+                while w and now - w[0][0] > self.QUEST_TO_CTL_S:
+                    w.popleft()
+                if len(w) >= 8 and now - w[0][0] >= self.QUEST_TO_CTL_S - 0.05:
+                    n = len(w)
+                    # a controller in your hand never stands still (a frame may repeat the last pose now and then)
+                    held = sum(1 for x in w if x[1]) >= 0.5 * n and sum(x[4] for x in w) >= 0.0005
+                    nu = sum(1 for x in w if x[2])
+                    dev = 0.0
+                    if not nu:
+                        ref = w[0][3]
+                        if ref is None:
+                            dev = 1.0
+                        else:
+                            dev = max(float(np.max(np.abs(x[3] - ref))) if x[3] is not None else 1.0 for x in w)
+                    if held and (nu or dev <= self.QUEST_FROZEN_M):
+                        th = [x[5] for x in w]
+                        self._quest_switch(side, q, "ctl", "fingers drawn from the buttons (index %.2f, grip %.2f, "
+                                           "thumb %.2f-%.2f, %s), moved %.1f mm in %.1f s" % (
+                                               idx, mrp[0], min(th), max(th),
+                                               "button values in %d%% of frames" % round(100.0 * nu / n)
+                                               if nu else "fingertips still (%.2f mm)" % (1000 * dev),
+                                               1000 * sum(x[4] for x in w), now - w[0][0]))
+                        q["cq"] = None
                         return
-                    q["win"] = None
-            else:
-                q["win"] = None
         else:
-            q["win"] = None
-            # a controller whose fingers stay at 0 and yet move: a real hand (an open hand taken for a controller)
-            if flat and tips4 is not None:
-                a = q["alive"]
-                if a is None or now - a["last"] > 0.3:
-                    a = q["alive"] = {"t0": now, "n": 0, "ref": tips4, "dev": 0.0, "last": now}
-                a["n"] += 1
-                a["last"] = now
-                a["dev"] = max(a["dev"], float(np.max(np.abs(tips4 - a["ref"]))))
-                if a["dev"] >= self.QUEST_ALIVE_M and a["n"] >= 6 and now - a["t0"] >= 0.2:
-                    self._quest_switch(side, q, "hand", "fingers at 0 but moving (%.1f mm): a real open hand"
-                                       % (1000 * a["dev"]))
-                    return
-            else:
-                q["alive"] = None
+            q["cq"] = None
         if q["mode"] == "hand":
+            q["hq"] = None
             return
-        pointing = c[0] >= 0.45 and c[1] <= 0.35 and min(mrp) >= 0.9      # thumb tucked, the index finger out
-        handlike = spread >= self.QUEST_SPREAD or pointing
-        if handlike:
-            if q["live"] is None or now - q["last"] > 0.3:
-                q["live"], q["n"] = now, 0
-            q["n"] += 1
-            q["last"] = now
-            if now - q["live"] >= self.QUEST_TO_HAND_S and q["n"] >= 6:
-                self._quest_switch(side, q, "hand", "fingers move on their own (middle/ring/little %.2f apart)"
-                                   % spread if not pointing else "pointing with the index finger")
-        elif now - q["last"] > 0.3:
-            q["live"] = None
+        # a controller (or not sorted out yet): values no controller has, most of the time for a moment = a hand
+        hq = q.get("hq")
+        if hq is None or (hq and now - hq[-1][0] > 0.3):
+            hq = q["hq"] = collections.deque()
+        hq.append((now, hand_ev, spread, idx))
+        while hq and now - hq[0][0] > self.QUEST_TO_HAND_S:
+            hq.popleft()
+        q["last"] = now
+        if len(hq) >= 6 and now - hq[0][0] >= self.QUEST_TO_HAND_S - 0.05:
+            nh = sum(1 for x in hq if x[1])
+            if nh >= 0.6 * len(hq):
+                sp = max(x[2] for x in hq if x[1])
+                ix = next(x[3] for x in reversed(hq) if x[1])
+                self._quest_switch(side, q, "hand", "fingers move on their own in %d%% of frames (middle/ring/"
+                                   "little up to %.2f apart, index %.2f)" % (round(100.0 * nh / len(hq)), sp, ix))
+                q["hq"] = None
+                return
 
     QUEST_TOASTS = {"hand": "QUEST: HANDS", "ctl": "QUEST: CONTROLLER"}
 
     def _quest_switch(self, side, q, mode, why=""):
         q["mode"], q["win"], q["alive"], q["live"], q["n"], q["nd"] = mode, None, None, None, 0, None
+        q["hq"] = q["cq"] = None
         text = {"hand": "Quest hand tracking: works as a bare hand", "ctl": "Quest controller in your hand: works as a "
                 "controller", "unknown": "Quest hand or controller?"}[mode]
         self.log("%s hand: %s%s" % (side, text, " (%s)" % why if why else ""))

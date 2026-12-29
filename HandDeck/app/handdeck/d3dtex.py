@@ -1,4 +1,4 @@
-"""Pictures that change every frame (SHOW HANDS) for SteamVR overlays, as DirectX 11 textures (Windows only).
+"""Pictures that change (the panel, SHOW HANDS) for SteamVR overlays, as DirectX 11 textures (Windows only).
 
 SteamVR takes a texture through setOverlayTexture and copies it each time it is handed over, which is the way overlay
 programs draw things that move. Pictures sent as raw pixels were refused after a while (RequestFailed), and a
@@ -171,6 +171,12 @@ class Device:
         self._create(byref(desc), None, byref(t))
         self.textures.append(t)
         return t
+
+    def release(self, tex):
+        """A texture no longer used (the panel picture changed its size)."""
+        if tex in self.textures:
+            self.textures.remove(tex)
+            _release(tex)
 
     def update(self, tex, rgba):
         """rgba: a C-contiguous uint8 array (h, w, 4) the size of the texture."""
