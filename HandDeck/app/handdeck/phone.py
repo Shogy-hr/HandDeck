@@ -2,8 +2,8 @@
 
 HandDeck serves one small page in your home network only: it answers private addresses (192.168.x.x, 10.x.x.x,
 172.16-31.x.x) and nothing from the internet. A phone gets in only with the secret code from the QR code: the page
-hands it over once and keeps a cookie instead (the code itself is never in an address the phone asks for); NEW CODE
-locks every phone out. The page shows the panel picture as it is now and sends where you touch, nothing else.
+hands it over once and keeps a cookie instead (the code itself is never in an address the phone asks for);
+NEW PHONE CODE locks every phone out. The page shows the panel picture as it is now and sends where you touch, nothing else.
 Windows asks once whether HandDeck may use the network: allow it on private networks.
 """
 import hashlib
@@ -30,7 +30,7 @@ def new_code():
 
 
 def token_for(code):
-    """The cookie a paired phone keeps: made from the code, so NEW CODE turns every old one away."""
+    """The cookie a paired phone keeps: made from the code, so NEW PHONE CODE turns every old one away."""
     return hmac.new(code.encode(), b"handdeck-phone", hashlib.sha256).hexdigest()[:40]
 
 
@@ -394,11 +394,12 @@ def connect_page(phone, version):
     return """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>HandDeck: connect a phone</title>
 <style>body{margin:0;background:#071413;color:#d5ece8;font:18px/1.5 Segoe UI,system-ui,sans-serif;display:flex;
 justify-content:center}main{max-width:720px;padding:32px 24px}h1{font-size:28px;letter-spacing:.06em;margin:0 0 6px}
-.qr{background:#fff;padding:12px;border-radius:10px;display:inline-block;margin:16px 0}code{font-size:22px;color:#e2cf78}
+.qr{background:#fff;padding:12px;border-radius:10px;display:inline-block;margin:16px 0}code{font-size:22px;color:#e2cf78;
+white-space:nowrap}
 p{color:#b9d6d1}small{color:#7fa7a2}</style></head><body><main><h1>HANDDECK ON YOUR PHONE</h1>
 <p>Scan this with the phone's camera (same Wi-Fi as this PC). The panel opens in the phone's browser.</p>
 <div class="qr">%s</div>
 <p>Or open <code>%s</code> on the phone and type the code <code>%s</code>.</p>
-<p><small>HandDeck %s answers only in your home network, and only a phone with this code. SET &gt; PHONE CODE &gt;
-NEW CODE locks every phone out. If the phone can't reach it, allow HandDeck (Python) in the Windows firewall on
-private networks.</small></p></main></body></html>""" % (svg, phone.url, code, version)
+<p><small>HandDeck %s answers only in your home network, and only a phone with this code. SET &gt; NEW PHONE CODE
+(hold) locks every phone out. If the phone can't reach it, allow HandDeck (Python) in the Windows firewall on
+private networks, and check that Windows treats this network as private.</small></p></main></body></html>""" % (svg, phone.url, code, version)
