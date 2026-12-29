@@ -179,6 +179,8 @@ sounds_together = 1
 ; where HandDeck's sounds play: empty = Windows' default output, or an output's name as Customize HandDeck shows it
 ; (right-click the HandDeck icon > Customize HandDeck... > Settings > Voice & sound)
 sound_output =
+; how loud HandDeck's sounds are, 0 to 100 (Customize HandDeck > Settings > Voice & sound)
+volume = 100
 ; 1 = while you fly lower than 150 m, a line a second in HandDeck_log.txt (height, vertical speed, ground rising)
 flight_log = 1
 
@@ -409,6 +411,7 @@ def load_cfg():
         "radio_fx": g("alerts", "radio_effect") not in ("0", "no", "false"),
         "mix_sounds": g("alerts", "sounds_together") not in ("0", "no", "false"),
         "sound_out": (g("alerts", "sound_output") or "").strip()[:64],
+        "volume": max(0, min(100, int(round(_num(g("alerts", "volume"), 100))))),
         "flight_log": g("alerts", "flight_log") not in ("0", "no", "false"),
         "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
                        ("ask", "always", "off") else "ask",
@@ -523,9 +526,10 @@ class Sounds:
                     self.mixer.add(k, p)
 
     def mixing(self):
-        """HandDeck's own mixer plays: SOUNDS TOGETHER, or a chosen SOUND OUTPUT (Windows' one-at-a-time sound only
-        knows its default output)."""
-        return self.mixer is not None and self.mixer.ok and (self.together or bool(self.mixer.device))
+        """HandDeck's own mixer plays: SOUNDS TOGETHER, or a chosen SOUND OUTPUT or VOLUME (Windows' one-at-a-time
+        sound only knows its default output, at full volume)."""
+        return self.mixer is not None and self.mixer.ok and (self.together or bool(self.mixer.device) or
+                                                             self.mixer.volume < 0.999)
 
     def busy(self, now=None):
         if self.mixing():
@@ -1736,6 +1740,16 @@ def main():
             deck.toast("SOUND OUTPUT: %s" % (val.upper()[:26] if val else "WINDOWS DEFAULT"), 3)
             sound_check()
             return
+        if key == "volume":
+            val = direction[1]
+            cfg["volume"] = val
+            settings.save(cfg["cfg_path"], "alerts", "volume", str(val))
+            if SOUNDS.mixer is not None:
+                SOUNDS.mixer.volume = val / 100.0
+            log("setting: volume = %d" % val)
+            deck.toast("VOLUME: %d %%" % val, 2)
+            sound_check()
+            return
         if not in_vr() and key in settings.VR_ONLY:
             if key in settings.NEEDS_VR:
                 return
@@ -1821,6 +1835,7 @@ def main():
     SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
     SOUNDS.together = cfg["mix_sounds"]
     SOUNDS.mixer.set_device(cfg["sound_out"])    # SOUND OUTPUT (Customize HandDeck): "" = Windows' default
+    SOUNDS.mixer.volume = cfg["volume"] / 100.0  # VOLUME (Customize HandDeck)
     try:
         SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
         SOUNDS.add({"click": deck.click})

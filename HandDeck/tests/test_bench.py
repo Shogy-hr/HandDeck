@@ -1073,7 +1073,7 @@ def _():
     res["44.1 kHz stereo read"] = abs(len(loaded) - int(0.5 * mixer.RATE)) < 5
     snd = M.Sounds()
     class FakeMix:
-        ok, samples, played, device = True, {}, [], ""
+        ok, samples, played, device, volume = True, {}, [], "", 1.0
         def add(self, k, p): self.samples[k] = 1
         def play(self, k, prio, gain=1.0, one=False): self.played.append(k); return True
     snd.mixer = FakeMix()
@@ -2500,7 +2500,7 @@ def _():
 
 @test(75, "CUSTOMIZE HANDDECK > SETTINGS (0.9.19): the same settings as SET in pages, each with a line on what it does; "
           "a change goes to HandDeck as a SET key; SOUND OUTPUT (an output by name, stays when Windows changes its "
-          "default) and its TEST")
+          "default) with its TEST, and VOLUME")
 def _():
     import json as _json
     import threading
@@ -2539,6 +2539,17 @@ def _():
         except ValueError:
             bad += 1
     res["anything else: refused"] = bad == 8
+    res["VOLUME: a slider 0 to 100 %"] = by["volume"]["kind"] == "range" and by["volume"]["value"] == 100 and \
+        chk("volume", 70) == ("volume", ("=", 70))
+    vbad = 0
+    for v in (101, -5, "70", True, 7.5):
+        try:
+            chk("volume", v)
+        except ValueError:
+            vbad += 1
+    res["VOLUME: only 0 to 100"] = vbad == 5
+    half = [[np.full(100, 0.5, np.float32), 0, 1.0]]
+    res["VOLUME in the mixer"] = abs(int(mixer.mix(half, 100, 0.5).max()) - 8191) <= 2
 
     class Prov:
         now = staticmethod(vals.get)
@@ -2582,7 +2593,8 @@ def _():
     res["ONE AT A TIME: the more important one"] = one and [v[3] for v in m.voices] == ["beep"]
     res["Windows' outputs: a list (none outside Windows)"] = isinstance(mixer.devices(), list) and \
         (sys.platform == "win32" or mixer.devices() == [])
-    res["config.ini: sound_output, Windows' default"] = M.DEFAULTS.count("sound_output =") == 1
+    res["config.ini: sound_output (Windows' default) and volume 100"] = M.DEFAULTS.count("sound_output =") == 1 and \
+        M.DEFAULTS.count("volume = 100") == 1
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 

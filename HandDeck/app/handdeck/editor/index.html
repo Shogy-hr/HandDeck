@@ -172,6 +172,7 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 .seg button:first-child{border-left:0}
 .seg button.on{background:linear-gradient(#3b3c1c,#2a2b12);color:#f6ecb2}
 .seg button:disabled{cursor:default}
+.srange{width:240px;accent-color:#d6c56b;cursor:pointer}
 .sval{min-width:130px;text-align:center;font:700 16px var(--ff);letter-spacing:.04em;color:#f1fbf9;white-space:pre-line}
 @media(max-width:980px){.sv{grid-template-columns:1fr}.sv-nav{position:static;flex-direction:row;flex-wrap:wrap}.sv-nav small{display:none}.srow{grid-template-columns:1fr}.srow .sc{grid-column:1;grid-row:auto;justify-content:flex-start;flex-wrap:wrap}}
 </style>
@@ -664,6 +665,9 @@ function svRow(it){const r=document.createElement("div");r.className="srow"+(it.
  if(it.kind==="num"){const m=document.createElement("button"),v=document.createElement("div"),p=document.createElement("button");m.type=p.type="button";m.className=p.className="btn";m.textContent="\u2212";p.textContent="+";
   m.setAttribute("aria-label",it.label+" less");p.setAttribute("aria-label",it.label+" more");v.className="sval";v.textContent=it.text;
   m.onclick=()=>send({step:-1},"\u2212");p.onclick=()=>send({step:1},"+");if(it.off)m.disabled=p.disabled=true;c.append(m,v,p);return r}
+ if(it.kind==="range"){const g=document.createElement("input");g.type="range";g.min=it.min;g.max=it.max;g.step=it.step;g.value=it.value;g.className="srange";g.setAttribute("aria-label",it.label);
+  const v=document.createElement("div");v.className="sval";v.textContent=it.text;g.oninput=()=>{v.textContent=g.value+" %"};
+  g.onchange=()=>send({value:+g.value},g.value+" %");c.append(g,v);return r}
  if(it.kind==="device"){const s=document.createElement("select");s.setAttribute("aria-label",it.label);
   for(const o of it.choices){const e=document.createElement("option");e.value=o.v;e.textContent=o.t;s.appendChild(e)}s.value=it.value;
   s.onchange=()=>send({value:s.value},s.options[s.selectedIndex].textContent);

@@ -7,6 +7,7 @@ HandDeck falls back to one sound at a time.
 
 SOUND OUTPUT (Customize HandDeck > Settings > Voice & sound): Windows' default output, or one chosen by its name,
 which stays even when Windows changes its default. A chosen output that isn't there now: the default until it is.
+VOLUME (there too): how loud all of HandDeck's sounds are.
 """
 import ctypes
 import sys
@@ -47,9 +48,10 @@ def load_wav(path):
     return a.astype(np.float32)
 
 
-def mix(voices, n):
+def mix(voices, n, volume=1.0):
     """Adds the playing sounds into n samples. voices: list of [samples, pos, gain]; their pos moves on, the ones
-    that ended are removed. Returns int16 samples (soft-limited, so two loud sounds don't crackle)."""
+    that ended are removed. volume: VOLUME (Customize HandDeck), 0 to 1. Returns int16 samples (soft-limited, so two
+    loud sounds don't crackle)."""
     out = np.zeros(n, np.float32)
     for v in voices:
         a, pos, gain = v[0], v[1], v[2]
@@ -57,6 +59,7 @@ def mix(voices, n):
         out[:len(part)] += part * gain
         v[1] = pos + n
     voices[:] = [v for v in voices if v[1] < len(v[0])]     # (not list.remove: it compares the sample arrays)
+    out *= max(0.0, min(1.0, volume))
     peak = float(np.max(np.abs(out))) if n else 0.0
     if peak > 0.95:
         out = np.tanh(out / peak * 1.4) / np.tanh(1.4) * 0.95
@@ -122,6 +125,7 @@ class Mixer:
         self.ok = sys.platform == "win32"
         self.failed = None
         self.device = ""             # SOUND OUTPUT: "" = Windows' default output, else an output's name
+        self.volume = 1.0            # VOLUME (Customize HandDeck): 0 to 1
         self._device_new = False
         self._said = None
         self._thread = None
@@ -219,7 +223,7 @@ class Mixer:
                     continue
                 with self.lock:
                     busy = bool(self.voices)
-                    data = mix(self.voices, BLOCK) if busy else None
+                    data = mix(self.voices, BLOCK, self.volume) if busy else None
                 if not busy:
                     quiet_since = quiet_since or time.time()
                     if time.time() - quiet_since > 3.0:

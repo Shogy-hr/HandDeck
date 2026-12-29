@@ -143,7 +143,7 @@ DIRECT = {"anchor": ("left", None, None, "right")}   # the middle only shows whe
 
 
 # CUSTOMIZE HANDDECK > SETTINGS (the window on the PC): the same settings as SET, in pages, each with a line on what
-# it does. SOUND OUTPUT is only here (set once, not in VR).
+# it does. SOUND OUTPUT and VOLUME are only here (set once, not in VR).
 WINDOW_GROUPS = (
     ("Panel", ("theme", "layout", "sd_source", "opacity", "gaze_fade", "side_pages", "locked", "window")),
     ("Place in VR", ("anchor", "auto_place", "arm_style", "wrist_look", "beam", "width_m", "tilt_deg", "down_m",
@@ -153,7 +153,7 @@ WINDOW_GROUPS = (
     ("Alerts", ("al_pullup", "al_altitude", "al_beeps", "al_callouts", "al_missile", "al_eject", "al_health",
                 "al_hits", "al_oxygen", "al_fuel", "al_overheat", "al_decoupled", "al_doors", "al_landed", "al_qt",
                 "al_blueprint", "edge_glow")),
-    ("Voice & sound", ("sound_out", "voice", "radio_fx", "mix_sounds", "click")),
+    ("Voice & sound", ("sound_out", "volume", "voice", "radio_fx", "mix_sounds", "click")),
     ("Desktop & phone", ("desk_mode", "desk_key", "desk_hold", "desk_scale", "nav", "phone")),
     ("App", ("update_check", "autostart", "ctl_off_s", "local_addon")),
 )
@@ -206,6 +206,7 @@ HINTS = {
     "edge_glow": "A soft red glow at the edge of your view during red alerts.",
     "sound_out": "Where HandDeck's voices, alert sounds and clicks play. Windows can change its default output by "
                  "itself; one chosen here stays.",
+    "volume": "How loud HandDeck's voices, alert sounds and clicks are. The game's own volume stays as it is.",
     "voice": "Windows' female or male voice, or a voice of your own (a folder in HandDeck\\voices).",
     "radio_fx": "The voices sound like a cockpit radio.",
     "mix_sounds": "TOGETHER: a voice can play over a beep. ONE AT A TIME: the more important sound first.",
@@ -239,6 +240,12 @@ def window_list(cur, in_vr, devices=(), skip=None):
                     ch.append({"v": now, "t": now + " (NOT CONNECTED NOW)"})
                 items.append({"key": key, "label": "SOUND OUTPUT", "kind": "device", "value": now, "hint": HINTS[key],
                               "text": [c["t"] for c in ch if c["v"] == now][0], "choices": ch})
+                continue
+            if key == "volume":
+                v = cur(key)
+                v = 100 if v is None else int(v)
+                items.append({"key": key, "label": "VOLUME", "kind": "range", "value": v, "min": 0, "max": 100,
+                              "step": 5, "text": "%d %%" % v, "hint": HINTS[key]})
                 continue
             it = BY_KEY.get(key)
             if it is None:
@@ -276,6 +283,10 @@ def window_list(cur, in_vr, devices=(), skip=None):
 
 def window_check(key, value=None, step=None, devices=(), now=None):
     """A change the window asks for: (key, direction) for the SET code (("=", value) or +1 / -1), or ValueError."""
+    if key == "volume":
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
+            raise ValueError("a volume is 0 to 100")
+        return key, ("=", value)
     if key == "sound_out":
         v = str(value if value is not None else "").strip()
         if len(v) > 64 or (v and v not in devices and v != now):

@@ -355,6 +355,8 @@ SOUND OUTPUT (Customize HandDeck > Settings > Voice & sound, only there): where 
   clicks play. WINDOWS DEFAULT follows Windows' default output; an output chosen by its name stays, even when Windows
   changes its default (if it isn't there, HandDeck plays on the default until it is back). TEST says "HandDeck sound
   check" where the sounds play now. In Windows' volume mixer HandDeck's sounds show as Python while they play.
+VOLUME (Customize HandDeck > Settings > Voice & sound, only there): how loud HandDeck's voices, alert sounds and
+  clicks are, 0 to 100 %; the game's own volume stays as it is.
 
 FADE WHEN NOT LOOKING (SET page 4)
 The panel comes and goes smoothly: on the arm it shows when you raise the arm towards your eyes and fades when you
