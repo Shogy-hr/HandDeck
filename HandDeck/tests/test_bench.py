@@ -1687,6 +1687,7 @@ def _():
     res["HandDeck's own pages again"] = model.HD_PAGES["PILOT"][0].get("icon") != "my:my-logo"
     icons.MY_DIR = None
     cz.server.shutdown()
+    cz.server.server_close()
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
@@ -2567,6 +2568,7 @@ def _():
     res["a wrong one: 400, nothing for HandDeck"] = call("/api/setting", {"key": "voice", "value": "robot"})[0] == 400 and \
         cz.take_apply() is None
     cz.server.shutdown()
+    cz.server.server_close()
     page = open(os.path.join(os.path.dirname(HERE), "app", "handdeck", "editor", "index.html"), encoding="utf-8").read()
     res["the window: KEYS and SETTINGS"] = 'id="vtabs"' in page and 'id="setView"' in page and 'api("settings")' in page \
         and 'api("sound_test",{})' in page

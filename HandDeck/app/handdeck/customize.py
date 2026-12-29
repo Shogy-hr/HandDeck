@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +28,12 @@ ICON_PX = 144
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 TYPES = {".html": "text/html; charset=utf-8", ".json": "application/json", ".png": "image/png",
          ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
+
+
+class _Server(ThreadingHTTPServer):
+    # Windows' SO_REUSEADDR lets a second program take a port that is still listening (the window would talk to the
+    # wrong one); without it Windows still lets HandDeck take its port again after a restart
+    allow_reuse_address = sys.platform != "win32"
 
 
 def slug(text):
@@ -74,7 +81,7 @@ class Customize:
             return True
         for port in PORTS + (0,):
             try:
-                self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
+                self.server = _Server(("127.0.0.1", port), self._handler())
                 break
             except OSError:
                 self.server = None

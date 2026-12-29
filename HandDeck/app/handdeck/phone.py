@@ -16,6 +16,7 @@ import queue
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = 8642
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I: easy to type from the screen
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone", "index.html")
+
+
+class _Server(ThreadingHTTPServer):
+    # Windows' SO_REUSEADDR lets a second program take a port that is still listening; without it Windows still
+    # lets HandDeck take its port again after a restart
+    allow_reuse_address = sys.platform != "win32"
 
 
 def new_code():
@@ -145,7 +152,7 @@ class Phone:
         last = None
         for _ in range(30):
             try:
-                srv = ThreadingHTTPServer(("0.0.0.0", self.port), H)
+                srv = _Server(("0.0.0.0", self.port), H)
                 break
             except OSError as e:
                 last = e
