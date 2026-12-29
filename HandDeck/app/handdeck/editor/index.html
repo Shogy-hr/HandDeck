@@ -148,6 +148,32 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 .icons .add{font:700 12px var(--ff);letter-spacing:.04em;padding:0 8px;grid-column:span 3;color:var(--gold);border-color:var(--line)}
 .k .ic.mine{background:var(--u) center/contain no-repeat;-webkit-mask:none;mask:none;width:calc(8cqw * var(--ks,1));height:calc(8cqw * var(--ks,1))}
 .deckrow .src{color:var(--dimtx);font-size:14px}
+/* Customize HandDeck: KEYS / SETTINGS (only in the window on the PC) */
+.vtabs{display:flex;gap:6px;max-width:1320px;margin:0 auto;padding:12px 22px 0}
+.vt{font:700 15px var(--ff);letter-spacing:.1em;text-transform:uppercase;color:var(--dimtx);background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 20px;cursor:pointer;min-height:40px}
+.vt.on{color:#f6ecb2;background:linear-gradient(#3b3c1c,#2a2b12);border-color:#d6c56b}
+.svmode{color:var(--dimtx);margin:0 0 14px}
+.svon #trash{display:none}
+.sv{display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px;align-items:start}
+.sv-nav{display:flex;flex-direction:column;gap:6px;position:sticky;top:10px}
+.sv-nav button{text-align:left;font:700 15px var(--ff);letter-spacing:.06em;text-transform:uppercase;color:var(--tx);background:var(--pan);border:1px solid var(--line);border-radius:8px;padding:9px 12px;cursor:pointer}
+.sv-nav button.on{border-color:var(--gold);color:var(--gold)}
+.sv-nav small{display:block;color:var(--dimtx);font-weight:500;letter-spacing:0;text-transform:none;font-size:13px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.srow:first-child{border-top:0}
+.srow .sl{font:700 16px var(--ff);letter-spacing:.06em;color:#f1fbf9}
+.srow .sh{grid-column:1;color:var(--dimtx);font-size:15px;line-height:1.35}
+.srow .sc{grid-column:2;grid-row:1/span 2;display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.srow .vr{font:700 11px var(--ff);letter-spacing:.1em;color:#8cdce6;border:1px solid #2a5d66;border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:2px}
+.srow.dis .sc{opacity:.45}
+.srow select{max-width:360px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:700 14px var(--ff);letter-spacing:.06em;text-transform:uppercase;color:var(--dimtx);background:#06181a;border:0;border-left:1px solid var(--line);padding:8px 12px;cursor:pointer;min-height:38px}
+.seg button:first-child{border-left:0}
+.seg button.on{background:linear-gradient(#3b3c1c,#2a2b12);color:#f6ecb2}
+.seg button:disabled{cursor:default}
+.sval{min-width:130px;text-align:center;font:700 16px var(--ff);letter-spacing:.04em;color:#f1fbf9;white-space:pre-line}
+@media(max-width:980px){.sv{grid-template-columns:1fr}.sv-nav{position:static;flex-direction:row;flex-wrap:wrap}.sv-nav small{display:none}.srow{grid-template-columns:1fr}.srow .sc{grid-column:1;grid-row:auto;justify-content:flex-start;flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -157,7 +183,8 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
  <label class="sel">Deck <select id="deckSel" aria-label="Deck"></select></label>
  <label class="sel">Theme <select id="theme" aria-label="Theme"></select></label>
 </header>
-<main>
+<nav class="vtabs hidden" id="vtabs" aria-label="Customize HandDeck"><button type="button" class="vt on" data-v="keys">Keys</button><button type="button" class="vt" data-v="settings">Settings</button></nav>
+<main id="keysView">
 <div class="banner hidden" id="shared"><b id="sharedText"></b><button class="btn gold" id="sharedLoad">Open it</button><button class="btn" id="sharedNo">Keep mine</button></div>
 <p class="intro">A virtual HandDeck. <b>Drag a card onto a key</b> to put it there, drag a key onto another key to <b>swap</b> them, or onto a tab to move it to that page. Tap a key to rename it or change it. Pick <b>Deck</b> at the top for the shape of any Stream Deck (+, XL, MK.2, Mini, Neo, + XL), start from StarDeck's pages for it, or <b>open your own Stream Deck profile</b>. Your work stays in this browser; share it as a link or download it for HandDeck.</p>
 <div class="deckrow"><button class="btn" id="profBtn">Open Stream Deck profile…</button><input type="file" id="profFile" accept=".streamDeckProfile,.zip,.json" class="hidden"><span class="src" id="deckSrc"></span></div>
@@ -224,6 +251,14 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
  </div>
 </div>
 <p class="note">Unofficial fan tool by ShoGy-HR, not made, endorsed or supported by Cloud Imperium Games or RSI. The game action names, short labels, field definitions and the standard Stream Deck pages come from CIG's StarDeck, used under the <a href="LICENSE-CIG-Developer-Terms.txt">Star Citizen Developer Terms and Licence</a> (adapted: HandDeck's own labels, layouts and icons); a key can only send actions the game offers through its telemetry, and only when you press it. Icons are HandDeck's own. Stream Deck is Elgato's; HandDeck is not connected to Elgato and only reads profiles you choose.</p>
+</main>
+<main id="setView" class="hidden">
+<p class="intro">HandDeck's settings, the same as SET on the panel. A change works at once and is saved in config.ini.</p>
+<p class="svmode" id="svMode"></p>
+<div class="sv">
+ <nav class="sv-nav" id="svNav" aria-label="Settings pages"></nav>
+ <section class="box"><h2 id="svTitle">Settings</h2><div id="svRows"></div></section>
+</div>
 </main>
 <input type="file" id="myIcon" accept="image/png,image/jpeg" class="hidden">
 <div id="trash">Drop here to remove</div>
@@ -606,9 +641,46 @@ function drawProfiles(){const box=$("hdProfiles");box.innerHTML="";if(!HDL.profi
 async function hdSave(asNew){const name=$("hdName").value.trim()||$("name").value.trim()||(isSD()?D.name:"My HandDeck");
  try{const j=await api("save",{kind:isSD()?"deck":"layout",name,data:payload(),use:true,file:asNew?null:HDL.file,new:!!asNew});HDL.file=j.file;hdKeep(j);$("hdName").value=name;
   toast("Saved: HandDeck shows "+name+" now"+(j.foreign?" ("+j.foreign+" keys of other plugins stay grey)":""))}catch(e){toast(e.message)}}
+/* ===== SETTINGS (Customize HandDeck only): the same settings as SET on the panel, in pages ===== */
+const SV={pages:[],page:0,vr:false};
+const SV_SUB={"Panel":"Look and pages","Place in VR":"Where it opens, how big","Hands & touch":"Pressing keys","Alerts":"Warnings: light, voice or off","Voice & sound":"Voices and where sounds play","Desktop & phone":"The panel without VR","App":"Updates and starting"};
+function view(v){const keys=v!=="settings";$("keysView").classList.toggle("hidden",!keys);$("setView").classList.toggle("hidden",keys);
+ for(const b of document.querySelectorAll(".vt"))b.classList.toggle("on",b.dataset.v===(keys?"keys":"settings"));
+ for(const s of document.querySelectorAll("header .sel"))s.classList.toggle("hidden",!keys);
+ document.body.classList.toggle("svon",!keys);if(!keys)svLoad()}
+async function svLoad(){try{const j=await api("settings");SV.pages=j.pages||[];SV.vr=!!j.vr;svDraw()}catch(e){$("svRows").textContent="HandDeck didn't answer: "+e.message}}
+function svDraw(){const nav=$("svNav");nav.innerHTML="";
+ SV.pages.forEach((p,i)=>{const b=document.createElement("button");b.type="button";b.className=i===SV.page?"on":"";b.textContent=p.name;const s=document.createElement("small");s.textContent=SV_SUB[p.name]||"";b.appendChild(s);b.onclick=()=>{SV.page=i;svDraw()};nav.appendChild(b)});
+ $("svMode").textContent=SV.vr?"HandDeck runs in VR now.":"HandDeck runs without VR now. Settings marked VR are used when SteamVR starts.";
+ const p=SV.pages[SV.page]||SV.pages[0];if(!p)return;$("svTitle").textContent=p.name;const box=$("svRows");box.innerHTML="";
+ for(const it of p.items)box.appendChild(svRow(it))}
+function svRow(it){const r=document.createElement("div");r.className="srow"+(it.off?" dis":"");r.dataset.key=it.key;
+ const l=document.createElement("div");l.className="sl";l.textContent=it.label;if(it.note){const b=document.createElement("span");b.className="vr";b.textContent="VR";b.title=it.note;l.appendChild(b)}r.appendChild(l);
+ const c=document.createElement("div");c.className="sc";r.appendChild(c);
+ const h=document.createElement("div");h.className="sh";h.textContent=it.hint+(it.off?" "+it.off:"");r.appendChild(h);
+ const send=async(body,newText)=>{if(it.hold&&!confirm(it.label+": "+newText+"?"))return;
+  try{await api("setting",Object.assign({key:it.key},body));toast(it.label+": "+newText);setTimeout(svLoad,350);setTimeout(svLoad,1300)}catch(e){toast(e.message)}};
+ if(it.kind==="learn"||it.kind==="info"){const v=document.createElement("div");v.className="sval";v.textContent=it.text;c.appendChild(v);return r}
+ if(it.kind==="num"){const m=document.createElement("button"),v=document.createElement("div"),p=document.createElement("button");m.type=p.type="button";m.className=p.className="btn";m.textContent="\u2212";p.textContent="+";
+  m.setAttribute("aria-label",it.label+" less");p.setAttribute("aria-label",it.label+" more");v.className="sval";v.textContent=it.text;
+  m.onclick=()=>send({step:-1},"\u2212");p.onclick=()=>send({step:1},"+");if(it.off)m.disabled=p.disabled=true;c.append(m,v,p);return r}
+ if(it.kind==="device"){const s=document.createElement("select");s.setAttribute("aria-label",it.label);
+  for(const o of it.choices){const e=document.createElement("option");e.value=o.v;e.textContent=o.t;s.appendChild(e)}s.value=it.value;
+  s.onchange=()=>send({value:s.value},s.options[s.selectedIndex].textContent);
+  const t=document.createElement("button");t.type="button";t.className="btn gold";t.textContent="Test";
+  t.onclick=async()=>{try{await api("sound_test",{});toast("HandDeck says: HandDeck sound check")}catch(e){toast(e.message)}};c.append(s,t);return r}
+ const ch=it.choices||[];
+ if(ch.length<=3){const seg=document.createElement("div");seg.className="seg";
+  for(const o of ch){const b=document.createElement("button");b.type="button";b.textContent=o.t;b.className=o.v===it.value?"on":"";b.disabled=!!it.off;b.onclick=()=>{if(o.v!==it.value)send({value:o.v},o.t)};seg.appendChild(b)}
+  c.appendChild(seg);return r}
+ const s=document.createElement("select");s.setAttribute("aria-label",it.label);s.disabled=!!it.off;
+ ch.forEach((o,i)=>{const e=document.createElement("option");e.value=String(i);e.textContent=o.t;if(o.v===it.value)e.selected=true;s.appendChild(e)});
+ s.onchange=()=>{const o=ch[+s.value];send({value:o.v},o.t)};c.appendChild(s);return r}
 async function localInit(){document.title="Customize HandDeck";document.querySelector("header h1").innerHTML="<small>HandDeck · on this PC</small>Customize HandDeck";
  const back=document.querySelector("header .back");if(back)back.classList.add("hidden");
  document.querySelector(".intro").textContent="Change HandDeck's keys and pages here: drag a card onto a key, drag a key onto another to swap them, tap a key to rename it or give it a picture of your own. Pick Deck at the top for the shape of any Stream Deck. Save to HandDeck and the panel in VR changes at once.";
+ $("vtabs").classList.remove("hidden");for(const b of document.querySelectorAll(".vt"))b.onclick=()=>view(b.dataset.v);
+ window.addEventListener("focus",()=>{if(!$("setView").classList.contains("hidden"))svLoad()});
  $("hdBox").classList.remove("hidden");$("howHD").classList.add("hidden");$("howSD").classList.add("hidden");$("suggestBtn").classList.add("hidden");
  $("hdSave").onclick=()=>hdSave(false);$("hdSaveNew").onclick=()=>hdSave(true);
  $("myIcon").onchange=async()=>{const f=$("myIcon").files[0];$("myIcon").value="";if(!f)return;if(f.size>1048576)return toast("That picture is too big (1 MB at most)");

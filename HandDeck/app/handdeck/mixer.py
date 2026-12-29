@@ -4,6 +4,9 @@ Windows' PlaySound plays one sound at a time, so a new one cuts off the last. He
 memory and HandDeck adds the ones that are playing together, a few hundredths of a second at a time, into one
 stream for Windows' own wave output (winmm). Nothing is installed for it. If Windows refuses the wave output,
 HandDeck falls back to one sound at a time.
+
+SOUND OUTPUT (Customize HandDeck > Settings > Voice & sound): Windows' default output, or one chosen by its name,
+which stays even when Windows changes its default. A chosen output that isn't there now: the default until it is.
 """
 import ctypes
 import sys
@@ -72,7 +75,37 @@ class _WAVEHDR(ctypes.Structure):
                 ("lpNext", ctypes.c_void_p), ("reserved", ctypes.c_size_t)]
 
 
+class _WAVEOUTCAPSW(ctypes.Structure):
+    _fields_ = [("wMid", ctypes.c_ushort), ("wPid", ctypes.c_ushort), ("vDriverVersion", ctypes.c_uint),
+                ("szPname", ctypes.c_wchar * 32), ("dwFormats", ctypes.c_uint), ("wChannels", ctypes.c_ushort),
+                ("wReserved1", ctypes.c_ushort), ("dwSupport", ctypes.c_uint)]
+
+
 WHDR_DONE = 1
+WAVE_MAPPER = 0xFFFFFFFF          # Windows' default output
+
+
+def _outputs(winmm):
+    """[(number, name)] of Windows' wave outputs now (Windows gives at most 31 letters of a name)."""
+    winmm.waveOutGetDevCapsW.argtypes = [ctypes.c_size_t, ctypes.c_void_p, ctypes.c_uint]
+    out = []
+    for i in range(int(winmm.waveOutGetNumDevs())):
+        caps = _WAVEOUTCAPSW()
+        if winmm.waveOutGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+            name = caps.szPname.strip()
+            if name and name not in [n for _i, n in out]:
+                out.append((i, name))
+    return out
+
+
+def devices():
+    """The names of the sound outputs Windows has now (for SOUND OUTPUT); [] where there are none or no Windows."""
+    if sys.platform != "win32":
+        return []
+    try:
+        return [n for _i, n in _outputs(ctypes.WinDLL("winmm"))]
+    except Exception:
+        return []
 
 
 class Mixer:
@@ -88,8 +121,20 @@ class Mixer:
         self.wake = threading.Event()
         self.ok = sys.platform == "win32"
         self.failed = None
+        self.device = ""             # SOUND OUTPUT: "" = Windows' default output, else an output's name
+        self._device_new = False
+        self._said = None
         self._thread = None
         self._stop = False
+
+    def set_device(self, name):
+        """SOUND OUTPUT: an output's name, or "" for Windows' default. A sound playing moves over at once."""
+        name = str(name or "").strip()
+        if name != self.device:
+            self.device = name
+            self._device_new = True
+            self._said = None
+            self.wake.set()
 
     def add(self, name, path):
         try:
@@ -107,13 +152,19 @@ class Mixer:
         with self.lock:
             return any(v[3] == name for v in self.voices) if name else bool(self.voices)
 
-    def play(self, name, prio=50, gain=1.0):
+    def play(self, name, prio=50, gain=1.0, one=False):
+        """one: ONE AT A TIME (with a chosen SOUND OUTPUT): a sound stops the one playing unless that one is more
+        important, then this one doesn't play."""
         a = self.samples.get(name)
         if a is None or not self.ok:
             return False
         with self.lock:
             if any(v[3] == name and v[1] < len(a) * 0.5 for v in self.voices):
                 return False                       # the same sound just started: not twice on top of itself
+            if one and self.voices:
+                if max(v[4] for v in self.voices) > prio:
+                    return False
+                self.voices.clear()
             if len(self.voices) >= MAX_AT_ONCE:
                 i = min(range(len(self.voices)), key=lambda j: self.voices[j][4])
                 if self.voices[i][4] > prio:
@@ -144,7 +195,12 @@ class Mixer:
             if not self.playing():
                 continue
             h = ctypes.c_void_p()
-            r = winmm.waveOutOpen(ctypes.byref(h), ctypes.c_uint(0xFFFFFFFF), ctypes.byref(fmt), 0, 0, 0)
+            self._device_new = False
+            dev = self._pick(winmm)
+            r = winmm.waveOutOpen(ctypes.byref(h), ctypes.c_uint(dev), ctypes.byref(fmt), 0, 0, 0)
+            if r != 0 and dev != WAVE_MAPPER:
+                self.log("sound output %s refused (error %d): Windows' default output" % (self.device, r))
+                r = winmm.waveOutOpen(ctypes.byref(h), ctypes.c_uint(WAVE_MAPPER), ctypes.byref(fmt), 0, 0, 0)
             if r != 0:
                 self._fail("waveOutOpen error %d" % r)
                 return
@@ -156,7 +212,7 @@ class Mixer:
                 hd.dwFlags |= WHDR_DONE
             quiet_since = None
             i = 0
-            while not self._stop:
+            while not self._stop and not self._device_new:     # SOUND OUTPUT changed: open the new one
                 hd = hdrs[i]
                 if not hd.dwFlags & WHDR_DONE:
                     time.sleep(0.005)
@@ -182,6 +238,25 @@ class Mixer:
             for hd in hdrs:
                 winmm.waveOutUnprepareHeader(h, ctypes.byref(hd), ctypes.sizeof(hd))
             winmm.waveOutClose(h)
+
+    def _pick(self, winmm):
+        """The wave output to open: the chosen SOUND OUTPUT when it is there, else Windows' default."""
+        name = self.device
+        if not name:
+            return WAVE_MAPPER
+        try:
+            for i, n in _outputs(winmm):
+                if n == name:
+                    if self._said != ("ok", name):
+                        self._said = ("ok", name)
+                        self.log("sound output: %s" % name)
+                    return i
+        except Exception as e:
+            self.log("sound output: Windows' outputs not read (%r)" % e)
+        if self._said != ("gone", name):
+            self._said = ("gone", name)
+            self.log("sound output %s is not there now: Windows' default output until it is back" % name)
+        return WAVE_MAPPER
 
     def _fail(self, why):
         self.ok = False

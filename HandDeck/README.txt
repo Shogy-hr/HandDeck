@@ -177,6 +177,12 @@ Stream Deck (Deck at the top), drag cards onto keys, rename keys, open your own 
                         the key's picture, in its own colours (HandDeck\icons, made 144 px at most). Use pictures
                         you may use; HandDeck draws them only on your panel.
 The window opens with what HandDeck shows now. Undo / Redo, Default page and Empty page work as on the website.
+SETTINGS (the second tab at the top): the same settings as SET on the panel, in pages (Panel, Place in VR, Hands &
+touch, Alerts, Voice & sound, Desktop & phone, App), each with a line on what it does. A change works at once, as on
+the panel, and is saved in config.ini. Settings marked VR can be changed without VR too: they are used when SteamVR
+starts. START WITH STEAMVR and CONTROLLERS OFF AFTER change only while SteamVR runs; OVERLAY KEY and HAT NAVIGATION
+are learned on the panel (SET), the window shows them. RESTART, QUIT and CHECK FOR UPDATES stay on the panel and the
+icon.
 
 STREAM DECK LAYOUT (SET > LAYOUT: STREAM DECK)
 HandDeck takes the shape and pages of a Stream Deck: + (8 keys and the touch strip with 4 dial panels), XL,
@@ -345,6 +351,10 @@ VOICE (SET page 15): FEMALE or MALE (Windows' own voices, made once on your PC, 
   voice as it is (OFF). On a Windows without a speech voice the warnings beep instead.
 SOUNDS: TOGETHER (the default) plays sounds over each other with HandDeck's own little mixer (GEAR GOING DOWN is
   heard over PULL UP); ONE AT A TIME plays only the most important one, as before.
+SOUND OUTPUT (Customize HandDeck > Settings > Voice & sound, only there): where HandDeck's voices, alert sounds and
+  clicks play. WINDOWS DEFAULT follows Windows' default output; an output chosen by its name stays, even when Windows
+  changes its default (if it isn't there, HandDeck plays on the default until it is back). TEST says "HandDeck sound
+  check" where the sounds play now. In Windows' volume mixer HandDeck's sounds show as Python while they play.
 
 FADE WHEN NOT LOOKING (SET page 4)
 The panel comes and goes smoothly: on the arm it shows when you raise the arm towards your eyes and fades when you

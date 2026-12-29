@@ -34,6 +34,7 @@ LINES = {
     "v_shield_rear": "Shields rear.",
     "v_shield_left": "Shields left.",
     "v_shield_right": "Shields right.",
+    "v_sound_check": "HandDeck sound check.",     # TEST in Customize HandDeck > Settings > Voice & sound
 }
 MADE_WITH = "voices v2"      # a change here makes them again
 GENDERS = ("female", "male")

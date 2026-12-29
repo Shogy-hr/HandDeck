@@ -176,6 +176,9 @@ voice = female
 radio_effect = 1
 ; 1 = sounds play together (a voice over a beep); 0 = one at a time, the more important one first
 sounds_together = 1
+; where HandDeck's sounds play: empty = Windows' default output, or an output's name as Customize HandDeck shows it
+; (right-click the HandDeck icon > Customize HandDeck... > Settings > Voice & sound)
+sound_output =
 ; 1 = while you fly lower than 150 m, a line a second in HandDeck_log.txt (height, vertical speed, ground rising)
 flight_log = 1
 
@@ -405,6 +408,7 @@ def load_cfg():
         "voice": g("alerts", "voice") or "female",
         "radio_fx": g("alerts", "radio_effect") not in ("0", "no", "false"),
         "mix_sounds": g("alerts", "sounds_together") not in ("0", "no", "false"),
+        "sound_out": (g("alerts", "sound_output") or "").strip()[:64],
         "flight_log": g("alerts", "flight_log") not in ("0", "no", "false"),
         "calib_start": g("hands", "calibrate_at_start").lower() if g("hands", "calibrate_at_start").lower() in
                        ("ask", "always", "off") else "ask",
@@ -519,7 +523,9 @@ class Sounds:
                     self.mixer.add(k, p)
 
     def mixing(self):
-        return self.together and self.mixer is not None and self.mixer.ok
+        """HandDeck's own mixer plays: SOUNDS TOGETHER, or a chosen SOUND OUTPUT (Windows' one-at-a-time sound only
+        knows its default output)."""
+        return self.mixer is not None and self.mixer.ok and (self.together or bool(self.mixer.device))
 
     def busy(self, now=None):
         if self.mixing():
@@ -531,7 +537,7 @@ class Sounds:
         if not p:
             return False
         if self.mixing() and name in self.mixer.samples:
-            return self.mixer.play(name, prio)
+            return self.mixer.play(name, prio, one=not self.together)
         now = time.time()
         if now < self.busy_until and prio < self.prio:
             return False
@@ -548,7 +554,7 @@ def play(path, on):
     if not on:
         return
     if SOUNDS.mixing() and "click" in SOUNDS.mixer.samples:
-        SOUNDS.mixer.play("click", 10, 0.8)
+        SOUNDS.mixer.play("click", 10, 0.8, one=not SOUNDS.together)
         return
     if SOUNDS.busy():
         return
@@ -1676,8 +1682,71 @@ def main():
                 "source": "layout.json" if lay else "HandDeck's own pages", "theme": cfg["theme"]}
 
     from handdeck import customize, icons as _icons
+    from handdeck import mixer as mixermod
+
+    def in_vr():
+        """True while HandDeck runs in VR (SET's keys go to on_setting), False on the desktop."""
+        try:
+            return deck.on_setting is not None and deck.on_setting is not desk_setting
+        except NameError:
+            return False
+
+    class WindowSettings:
+        """CUSTOMIZE HANDDECK > SETTINGS: what the window shows (read from its own thread)."""
+
+        @staticmethod
+        def now(key):
+            vals = deck.ui.get("values", {})
+            if key == "side_pages":
+                return panel.side_count()
+            if key in ("desk_key", "nav"):
+                return vals.get(key)
+            if key == "ctl_off_s":
+                return vals.get(key, cfg.get(key))
+            return cfg.get(key)
+
+        @staticmethod
+        def devices():
+            return mixermod.devices()
+
+        def describe(self):
+            skip = {} if os.path.exists(os.path.join(HOME, "deck.json")) else {"sd_source": ("file",)}
+            return {"vr": in_vr(), "version": VERSION,
+                    "pages": settings.window_list(self.now, in_vr(), self.devices(), skip)}
+
     _icons.MY_DIR = os.path.join(HOME, "icons")
-    cz = customize.Customize(HOME, log, VERSION, current_profile)
+    cz = customize.Customize(HOME, log, VERSION, current_profile, WindowSettings())
+
+    def sound_check():
+        """TEST in Customize HandDeck (and a new SOUND OUTPUT): "HandDeck sound check." where the sounds play now."""
+        for name in ("v_sound_check", "green", "click"):
+            if SOUNDS.play(name, 99):
+                return name
+        return None
+
+    def window_setting(key, direction):
+        """A setting changed in CUSTOMIZE HANDDECK > SETTINGS: used just as SET uses it (main thread)."""
+        if key == "sound_out":
+            val = direction[1]
+            cfg["sound_out"] = val
+            settings.save(cfg["cfg_path"], "alerts", "sound_output", val)
+            if SOUNDS.mixer is not None:
+                SOUNDS.mixer.set_device(val)
+            log("setting: sound_output = %s" % (val or "(Windows' default output)"))
+            deck.toast("SOUND OUTPUT: %s" % (val.upper()[:26] if val else "WINDOWS DEFAULT"), 3)
+            sound_check()
+            return
+        if not in_vr() and key in settings.VR_ONLY:
+            if key in settings.NEEDS_VR:
+                return
+            val = settings.step(key, cfg[key], direction)     # used when SteamVR starts (no VR here to show it)
+            cfg[key] = deck.ui["values"][key] = val
+            _k, sec, ini_key, _label, _kind, _spec = settings.BY_KEY[key]
+            settings.save(cfg["cfg_path"], sec, ini_key, settings.ini_text(key, val))
+            log("setting: %s = %s (Customize HandDeck; used in VR)" % (ini_key, settings.ini_text(key, val)))
+            return
+        if deck.on_setting is not None:
+            deck.on_setting(key, direction)
 
     def apply_customize():
         """CUSTOMIZE HANDDECK saved something for HandDeck to use: switch the panel to it now (main thread)."""
@@ -1685,6 +1754,13 @@ def main():
         if not got:
             return
         kind, name = got
+        if kind == "setting":
+            window_setting(*name)
+            return
+        if kind == "sound_test":
+            log("sound check (Customize HandDeck): %s on %s" % (sound_check() or "no sound",
+                                                               cfg["sound_out"] or "Windows' default output"))
+            return
         if kind == "deck":
             vals = (("layout", "streamdeck"), ("sd_source", "file"))
         else:
@@ -1742,9 +1818,9 @@ def main():
     takeover = TAKEOVER
     started = time.time()
     alerter = alerts.Alerts(cfg, log)            # ALERTS on the watch (or the panel's header), and their sounds
-    from handdeck import mixer as mixermod
     SOUNDS.mixer = mixermod.Mixer(log)           # SOUNDS: TOGETHER (HandDeck's own mixer) or ONE AT A TIME
     SOUNDS.together = cfg["mix_sounds"]
+    SOUNDS.mixer.set_device(cfg["sound_out"])    # SOUND OUTPUT (Customize HandDeck): "" = Windows' default
     try:
         SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
         SOUNDS.add({"click": deck.click})

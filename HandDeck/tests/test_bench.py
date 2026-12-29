@@ -1073,9 +1073,9 @@ def _():
     res["44.1 kHz stereo read"] = abs(len(loaded) - int(0.5 * mixer.RATE)) < 5
     snd = M.Sounds()
     class FakeMix:
-        ok, samples, played = True, {}, []
+        ok, samples, played, device = True, {}, [], ""
         def add(self, k, p): self.samples[k] = 1
-        def play(self, k, prio, gain=1.0): self.played.append(k); return True
+        def play(self, k, prio, gain=1.0, one=False): self.played.append(k); return True
     snd.mixer = FakeMix()
     snd.add({"red": os.path.join(d, "v_pullup.wav"), "v_altitude": os.path.join(d, "v_pullup.wav")})
     snd.play("v_altitude", 80)
@@ -2494,6 +2494,94 @@ def _():
     finally:
         M.HOME = old_home
     bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(75, "CUSTOMIZE HANDDECK > SETTINGS (0.9.19): the same settings as SET in pages, each with a line on what it does; "
+          "a change goes to HandDeck as a SET key; SOUND OUTPUT (an output by name, stays when Windows changes its "
+          "default) and its TEST")
+def _():
+    import json as _json
+    import threading
+    import urllib.request
+    import numpy as np
+    from handdeck import customize, mixer
+    res = {}
+    keys = [k for _n, ks in settings.WINDOW_GROUPS for k in ks]
+    res["every SET setting is in the window (not the RESTART-like keys)"] = \
+        [it[0] for it in settings.ITEMS if it[0] not in keys] == \
+        ["reset_pos", "calibrate", "update", "phone_show", "phone_new", "restart", "quit"]
+    res["each one says what it does"] = all(settings.HINTS.get(k) for k in keys if k != "local_addon")
+    devs = ["Speakers (Realtek(R) Audio)", "Headphones (Steam Frame)"]
+    vals = {"theme": "crusader", "al_hits": "light", "hold_s": 0.6, "desk_key": "MOUSE 4", "sound_out": "Old USB"}
+    pages = settings.window_list(vals.get, False, devs)
+    by = {it["key"]: it for p in pages for it in p["items"]}
+    res["pages"] = [p["name"] for p in pages] == ["Panel", "Place in VR", "Hands & touch", "Alerts", "Voice & sound",
+                                                   "Desktop & phone", "App"]
+    res["a choice: its texts as the panel shows them"] = by["theme"]["text"] == "CRUSADER" and \
+        {"v": "sound", "t": "GLOW + VOICE"} in by["al_hits"]["choices"]
+    res["VR settings marked, the ones SteamVR must run for greyed"] = by["anchor"].get("note") and \
+        by["autostart"].get("off") and not by["theme"].get("note")
+    res["OVERLAY KEY: shown, set on the panel"] = by["desk_key"]["text"] == "MOUSE 4" and "SET > OVERLAY KEY" in by["desk_key"]["off"]
+    so = by["sound_out"]
+    res["SOUND OUTPUT: Windows' default, the outputs, a chosen one not there now"] = so["kind"] == "device" and \
+        [c["v"] for c in so["choices"]] == ["", devs[0], devs[1], "Old USB"] and so["text"].endswith("(NOT CONNECTED NOW)")
+    chk = settings.window_check
+    res["a change as a SET key: = value, or a step"] = chk("al_hits", "sound") == ("al_hits", ("=", "sound")) and \
+        chk("click", False) == ("click", ("=", False)) and chk("opacity", step=-1) == ("opacity", -1) and \
+        chk("ctl_off_s", 60) == ("ctl_off_s", ("=", 60)) and chk("sound_out", devs[1], devices=devs) == ("sound_out", ("=", devs[1]))
+    bad = 0
+    for args in (("al_hits", "loud"), ("click", 1), ("opacity", None, 2), ("restart", True), ("desk_key", "x"),
+                 ("side_pages", True), ("sound_out", "Not here"), ("nope", 1)):
+        try:
+            chk(*args, devices=devs, now="Old USB")
+        except ValueError:
+            bad += 1
+    res["anything else: refused"] = bad == 8
+
+    class Prov:
+        now = staticmethod(vals.get)
+        devices = staticmethod(lambda: devs)
+        describe = staticmethod(lambda: {"vr": False, "pages": pages})
+    home = tempfile.mkdtemp()
+    cz = customize.Customize(home, LOG.append, M.VERSION, lambda: {"kind": "layout", "name": "HandDeck", "data": {}}, Prov())
+    cz.start()
+
+    def call(path, body=None):
+        r = urllib.request.Request("http://127.0.0.1:%d%s" % (cz.port, path), data=None if body is None else
+                                   _json.dumps(body).encode(), headers={"Content-Type": "application/json",
+                                                                       "X-HandDeck-Token": cz.token})
+        try:
+            with urllib.request.urlopen(r, timeout=5) as f:
+                return f.status, _json.loads(f.read())
+        except urllib.error.HTTPError as e:
+            return e.code, {}
+    st, j = call("/api/settings")
+    res["the window reads them"] = st == 200 and len(j["pages"]) == 7
+    st, _j = call("/api/setting", {"key": "al_missile", "value": "light"})
+    res["a change goes to HandDeck's main loop"] = st == 200 and cz.take_apply() == ("setting", ("al_missile", ("=", "light")))
+    st, _j = call("/api/setting", {"key": "sound_out", "value": devs[0]})
+    res["SOUND OUTPUT too"] = st == 200 and cz.take_apply() == ("setting", ("sound_out", ("=", devs[0])))
+    st, _j = call("/api/sound_test", {})
+    res["TEST"] = st == 200 and cz.take_apply() == ("sound_test", None)
+    res["a wrong one: 400, nothing for HandDeck"] = call("/api/setting", {"key": "voice", "value": "robot"})[0] == 400 and \
+        cz.take_apply() is None
+    cz.server.shutdown()
+    page = open(os.path.join(os.path.dirname(HERE), "app", "handdeck", "editor", "index.html"), encoding="utf-8").read()
+    res["the window: KEYS and SETTINGS"] = 'id="vtabs"' in page and 'id="setView"' in page and 'api("settings")' in page \
+        and 'api("sound_test",{})' in page
+    # the mixer: a chosen output, and ONE AT A TIME through it
+    m = mixer.Mixer(LOG.append)
+    m.ok, m._thread = True, threading.current_thread()          # no wave output here: only what play() decides
+    m.samples = {"voice": np.zeros(4000, np.float32), "beep": np.zeros(4000, np.float32)}
+    m.set_device("Headphones (Steam Frame)")
+    res["SOUND OUTPUT set: opened again on it"] = m.device == "Headphones (Steam Frame)" and m._device_new
+    one = m.play("voice", 80, one=True) and not m.play("beep", 40, one=True) and m.play("beep", 90, one=True)
+    res["ONE AT A TIME: the more important one"] = one and [v[3] for v in m.voices] == ["beep"]
+    res["Windows' outputs: a list (none outside Windows)"] = isinstance(mixer.devices(), list) and \
+        (sys.platform == "win32" or mixer.devices() == [])
+    res["config.ini: sound_output, Windows' default"] = M.DEFAULTS.count("sound_output =") == 1
+    bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 

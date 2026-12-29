@@ -4,7 +4,8 @@ The same editor as shogy-hr.com/handdeck/editor, shipped with HandDeck and serve
 (127.0.0.1, with a random key in the window's address). What it changes goes straight into HandDeck:
 SAVE TO HANDDECK writes deck.json (Stream Deck shape) or layout.json (HandDeck's own 4 x 4 pages) and the panel
 in VR switches at once. Saved profiles live in the profiles folder, your own key pictures in the icons folder
-(PNG, made 144 px at most). Nothing goes on the internet.
+(PNG, made 144 px at most). SETTINGS: the same settings as SET on the panel, in pages (settings.WINDOW_GROUPS), and
+SOUND OUTPUT; a change goes to HandDeck's main loop, which uses it as SET does. Nothing goes on the internet.
 """
 import base64
 import hmac
@@ -52,9 +53,10 @@ def edge_path():
 class Customize:
     """The editor's little server and what it does with HandDeck's files. main() reads take_apply() every frame."""
 
-    def __init__(self, home, log, version, current):
+    def __init__(self, home, log, version, current, settings=None):
         self.home, self.log, self.version = home, log, version
         self.current = current            # () -> what HandDeck uses now: {"kind", "name", "data", "source"}
+        self.settings = settings          # SETTINGS: .describe() -> {"vr", "pages"}, .devices(), .now(key)
         self.token = secrets.token_urlsafe(24)
         self.server = None
         self.port = None
@@ -105,9 +107,24 @@ class Customize:
         return True
 
     def take_apply(self):
-        """What the editor asked HandDeck to switch to (main thread): ("deck" | "layout", name) or None."""
+        """What the editor asked HandDeck to do (main thread): ("deck" | "layout", name), ("setting", (key,
+        direction)), ("sound_test", None) or None."""
         with self._lock:
             return self._apply.pop(0) if self._apply else None
+
+    def _queue(self, what):
+        with self._lock:
+            self._apply.append(what)
+
+    # --- SETTINGS --------------------------------------------------------------------------------
+    def setting(self, key, value=None, step=None):
+        """A setting changed in the window: checked here, used by HandDeck's main loop (as a SET key)."""
+        from handdeck import settings as setmod
+        if self.settings is None:
+            raise ValueError("no settings here")
+        key, direction = setmod.window_check(key, value, step, self.settings.devices(), self.settings.now("sound_out"))
+        self._queue(("setting", (key, direction)))
+        return {"queued": key}
 
     # --- files -----------------------------------------------------------------------------------
     def icons(self):
@@ -284,6 +301,8 @@ class Customize:
                         return self._send(403, {"ok": False, "error": "no key"})
                     if path == "/api/state":
                         return self._send(200, dict(cz.state(), ok=True))
+                    if path == "/api/settings" and cz.settings is not None:
+                        return self._send(200, dict(cz.settings.describe(), ok=True))
                     return self._send(404, {"ok": False, "error": "unknown"})
                 if path in ("/", "/index.html"):
                     return self._file(os.path.join(EDITOR_DIR, "index.html"))
@@ -326,6 +345,11 @@ class Customize:
                         out = cz.delete(body.get("file"))
                     elif path == "/api/icon":
                         out = cz.add_icon(body.get("name"), body.get("png"))
+                    elif path == "/api/setting":
+                        out = cz.setting(body.get("key"), body.get("value"), body.get("step"))
+                    elif path == "/api/sound_test":
+                        cz._queue(("sound_test", None))
+                        out = {"queued": "sound_test"}
                     else:
                         return self._send(404, {"ok": False, "error": "unknown"})
                 except (ValueError, OSError, KeyError, TypeError) as e:

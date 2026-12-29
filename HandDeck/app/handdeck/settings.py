@@ -142,6 +142,162 @@ HOLD_KEYS = {"window", "autostart", "umeframe_fingers", "phone_new"}   # UMEFRAM
 DIRECT = {"anchor": ("left", None, None, "right")}   # the middle only shows where the panel is
 
 
+# CUSTOMIZE HANDDECK > SETTINGS (the window on the PC): the same settings as SET, in pages, each with a line on what
+# it does. SOUND OUTPUT is only here (set once, not in VR).
+WINDOW_GROUPS = (
+    ("Panel", ("theme", "layout", "sd_source", "opacity", "gaze_fade", "side_pages", "locked", "window")),
+    ("Place in VR", ("anchor", "auto_place", "arm_style", "wrist_look", "beam", "width_m", "tilt_deg", "down_m",
+                     "forward_m")),
+    ("Hands & touch", ("primary_hand", "hold_s", "tip_reach_m", "calib_start", "show_hands", "finger_dot",
+                       "ctl_ghost", "quest_hands", "two_finger_laser", "umeframe_fingers")),
+    ("Alerts", ("al_pullup", "al_altitude", "al_beeps", "al_callouts", "al_missile", "al_eject", "al_health",
+                "al_hits", "al_oxygen", "al_fuel", "al_overheat", "al_decoupled", "al_doors", "al_landed", "al_qt",
+                "al_blueprint", "edge_glow")),
+    ("Voice & sound", ("sound_out", "voice", "radio_fx", "mix_sounds", "click")),
+    ("Desktop & phone", ("desk_mode", "desk_key", "desk_hold", "desk_scale", "nav", "phone")),
+    ("App", ("update_check", "autostart", "ctl_off_s", "local_addon")),
+)
+NEEDS_VR = {"autostart", "ctl_off_s", "side_pages"}     # SteamVR has to run for these to change
+HINTS = {
+    "theme": "The panel's colours.",
+    "layout": "HandDeck's own pages, or the pages of a Stream Deck.",
+    "sd_source": "Where the Stream Deck pages come from: your Stream Deck app (live), deck.json saved here, or a "
+                 "standard set.",
+    "anchor": "Where the panel opens in VR: in front of you, or on your left or right arm.",
+    "auto_place": "AUTO: in a seat the panel opens in front of you, on foot it goes on your arm.",
+    "arm_style": "How the panel on an arm looks. It follows PANEL ON.",
+    "wrist_look": "What you see on your wrist with the panel on an arm: a watch or a band.",
+    "beam": "The light from the watch to the panel's lower corners.",
+    "opacity": "How see-through the panel is.",
+    "gaze_fade": "The panel fades while you look away from it.",
+    "width_m": "The panel's size in VR.",
+    "tilt_deg": "How far the panel leans back.",
+    "down_m": "How high the panel opens in front of you.",
+    "forward_m": "How far in front of you the panel opens.",
+    "side_pages": "Pages standing beside the panel (you can also pull its side edge out in VR).",
+    "locked": "Keeps the panel where it is, so it can't be moved by accident.",
+    "window": "HandDeck's own panel, or a tab in the SteamVR dashboard. Restart HandDeck to switch.",
+    "primary_hand": "Which hand presses when both hands are at the panel.",
+    "hold_s": "How long you hold a red-edged key (EXIT SEAT, EJECT) before it works.",
+    "tip_reach_m": "Moves the fingertip point forward or back when presses land too early or too late.",
+    "calib_start": "When the game links: offer CALIBRATE FINGER (ASK), always start it, or never.",
+    "show_hands": "An outline of your hands in VR.",
+    "finger_dot": "The gold dot on your fingertip: off, only at the panel, or always.",
+    "ctl_ghost": "An outline of a controller you hold: off, only its tip, or all of it.",
+    "quest_hands": "Meta Quest: HandDeck tells hands and controllers apart by itself (AUTO), or always takes one.",
+    "two_finger_laser": "Point with two fingers for a laser to the panel.",
+    "umeframe_fingers": "Finger data from UmeFrame hand tracking. OFF: hands from the hand pose only.",
+    "al_pullup": "Gear up and the ground coming fast.",
+    "al_altitude": "Gear up, low and sinking.",
+    "al_beeps": "Gear down: beeps faster and faster down to the ground.",
+    "al_callouts": "Says GEAR GOING DOWN and GEAR GOING UP.",
+    "al_missile": "A missile is coming at you.",
+    "al_eject": "The hull is almost gone: EJECT.",
+    "al_health": "Your health or the hull is low.",
+    "al_hits": "A hit: the side of the shield that was hit glows, and the voice says it.",
+    "al_oxygen": "Your oxygen is low.",
+    "al_fuel": "Hydrogen or quantum fuel almost empty.",
+    "al_overheat": "A power, thruster or cooler warning light on MAJOR.",
+    "al_decoupled": "The ship is in decoupled mode.",
+    "al_doors": "A door of your ship is open.",
+    "al_landed": "You have landed.",
+    "al_qt": "The quantum drive is ready again.",
+    "al_blueprint": "A new blueprint has arrived.",
+    "edge_glow": "A soft red glow at the edge of your view during red alerts.",
+    "sound_out": "Where HandDeck's voices, alert sounds and clicks play. Windows can change its default output by "
+                 "itself; one chosen here stays.",
+    "voice": "Windows' female or male voice, or a voice of your own (a folder in HandDeck\\voices).",
+    "radio_fx": "The voices sound like a cockpit radio.",
+    "mix_sounds": "TOGETHER: a voice can play over a beep. ONE AT A TIME: the more important sound first.",
+    "click": "A click for every key you press.",
+    "desk_mode": "Without VR: the panel over the game (shown with the overlay key), in a window of its own, or off.",
+    "desk_key": "The key that shows the panel over the game.",
+    "desk_hold": "Press the overlay key to open and close the panel, or hold it to show the panel.",
+    "desk_scale": "The size of the panel on the desktop (the mouse wheel over it works too).",
+    "nav": "A hat or stick that moves from key to key and presses them.",
+    "phone": "The panel on a phone or tablet in your home network.",
+    "update_check": "HandDeck looks for a new version now and then.",
+    "autostart": "HandDeck starts by itself when SteamVR starts.",
+    "ctl_off_s": "SteamVR's own setting: controllers switch off after this long unused.",
+    "local_addon": "Your own add-on on this PC.",
+}
+
+
+def window_list(cur, in_vr, devices=(), skip=None):
+    """CUSTOMIZE HANDDECK > SETTINGS: the pages and their settings with what they are now. cur(key): the value now
+    (for OVERLAY KEY and HAT NAVIGATION the text the panel shows). devices: Windows' sound outputs. skip: {key:
+    choices the window leaves out}."""
+    skip = skip or {}
+    pages = []
+    for name, keys in WINDOW_GROUPS:
+        items = []
+        for key in keys:
+            if key == "sound_out":
+                now = str(cur(key) or "")
+                ch = [{"v": "", "t": "WINDOWS DEFAULT"}] + [{"v": d, "t": d} for d in devices]
+                if now and now not in devices:
+                    ch.append({"v": now, "t": now + " (NOT CONNECTED NOW)"})
+                items.append({"key": key, "label": "SOUND OUTPUT", "kind": "device", "value": now, "hint": HINTS[key],
+                              "text": [c["t"] for c in ch if c["v"] == now][0], "choices": ch})
+                continue
+            it = BY_KEY.get(key)
+            if it is None:
+                continue
+            label, kind, spec = it[3], it[4], it[5]
+            v = cur(key)
+            d = {"key": key, "label": label, "kind": kind, "hint": HINTS.get(key, ""), "hold": key in HOLD_KEYS}
+            if key in NEEDS_VR and not in_vr:
+                d["off"] = "Change it while SteamVR runs."
+            elif key in VR_ONLY and not in_vr:
+                d["note"] = "Used in VR."
+            if kind == "learn":
+                d["text"] = str(v or "OFF")
+                d["off"] = "Set it on the panel: SET > %s." % label
+            elif kind == "info":
+                d["text"] = show(key, v)
+            elif kind == "bool":
+                d["value"] = bool(v)
+                d["text"] = show(key, bool(v))
+                d["choices"] = [{"v": False, "t": show(key, False)}, {"v": True, "t": show(key, True)}]
+            elif kind == "choice":
+                d["value"] = v
+                d["text"] = show(key, v) if v is not None else "--"
+                d["choices"] = [{"v": c, "t": show(key, c)} for c in spec if c not in skip.get(key, ())]
+            elif kind == "num":
+                d["value"] = v
+                d["text"] = show(key, v) if v is not None else "--"
+            else:
+                continue
+            items.append(d)
+        if items:
+            pages.append({"name": name, "items": items})
+    return pages
+
+
+def window_check(key, value=None, step=None, devices=(), now=None):
+    """A change the window asks for: (key, direction) for the SET code (("=", value) or +1 / -1), or ValueError."""
+    if key == "sound_out":
+        v = str(value if value is not None else "").strip()
+        if len(v) > 64 or (v and v not in devices and v != now):
+            raise ValueError("that sound output isn't there")
+        return key, ("=", v)
+    it = BY_KEY.get(key)
+    if it is None or it[4] in ("action", "learn", "info"):
+        raise ValueError("not a setting the window changes")
+    kind, spec = it[4], it[5]
+    if kind == "num":
+        if step not in (1, -1) or isinstance(step, bool):
+            raise ValueError("a step is +1 or -1")
+        return key, step
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise ValueError("ON or OFF")
+        return key, ("=", value)
+    if isinstance(value, bool) or value not in list(spec):
+        raise ValueError("not one of its choices")
+    return key, ("=", value)
+
+
 def show(key, value):
     """Text for a value, as the panel shows it."""
     kind = BY_KEY[key][4]
