@@ -93,6 +93,7 @@ $args2 = @(); if ($env:HD_ARGS -match 'demo') { $args2 += "--demo" }
 Write-Host ""
 Write-Host "  HandDeck is starting. Put the headset on: the panel appears in front of you, below your view." -ForegroundColor Cyan
 Write-Host "  Press buttons with your index finger or the controller laser. Hold RECENTER to bring the panel in front of you." -ForegroundColor Cyan
+Write-Host "  Without SteamVR it runs on the desktop: MOUSE 4 shows the panel over the game, Borderless or Windowed mode." -ForegroundColor Cyan
 Write-Host "  Stuck? SC-HANDDECK-STOP.bat closes every HandDeck; SteamVR and the game keep running." -ForegroundColor DarkGray
 Write-Host "  In the game: Options > Comms, FOIP, VR & Head Tracking > Game Telemetry = Yes, Game Telemetry Actions = Yes." -ForegroundColor Cyan
 Write-Host "  HandDeck runs without a window: its icon is next to the clock (right-click: Restart, Stop, folder, updates)." -ForegroundColor Cyan

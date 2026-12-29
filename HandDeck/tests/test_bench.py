@@ -2411,7 +2411,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(73, "without SteamVR: HandDeck runs on the desktop and closes cleanly (Windows)")
+@test(73, "without SteamVR: HandDeck runs on the desktop (never starting SteamVR) and closes cleanly (Windows)")
 def _():
     if os.name != "nt":
         return True, "Windows only: not run here"
@@ -2432,7 +2432,10 @@ def _():
                 text = f.read()
         except OSError:
             pass
-    res = {"it says it runs without VR": "runs without VR" in text}
+    res = {"it says it runs without VR": "runs without VR" in text,
+           # OpenVR is never called while SteamVR isn't running (an overlay app's start would start SteamVR)
+           "SteamVR not started: not even asked": "SteamVR is not running: HandDeck runs without VR" in text
+           and "SteamVR is not ready" not in text}
     time.sleep(3)
     subprocess.call([sys.executable, main_py, "--stop"], cwd=home, timeout=30)
     try:

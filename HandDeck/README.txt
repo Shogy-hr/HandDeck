@@ -92,8 +92,9 @@ checking at all.
 WITHOUT VR: THE PANEL ON THE DESKTOP
 Start HandDeck without SteamVR (Start menu or the SC HandDeck shortcut) and it runs on the desktop: the same panel,
 pages, themes, Stream Deck layouts, alerts with their voices, updates and CUSTOMIZE HANDDECK, only without the VR
-parts (SET leaves those out and shows the desktop settings first). When SteamVR starts, HandDeck switches to VR by
-itself (only HandDeck starts again for a moment; SteamVR and the game keep running).
+parts (SET leaves those out and shows the desktop settings first). HandDeck never starts SteamVR by itself; when
+you start SteamVR, HandDeck switches to VR by itself (SteamVR and the game keep running). When SteamVR closes,
+HandDeck closes with it.
 DESKTOP PANEL (SET, config.ini [desktop] panel):
   OVER THE GAME  the panel over the game, shown and hidden with the OVERLAY KEY (it shows once at the start, so you
                  see where it is)

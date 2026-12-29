@@ -1384,6 +1384,10 @@ class LaserGate:
 DESK_MUTEX = "Local\\ShoGyHandDeckDesktop"     # held while a HandDeck runs without VR
 
 
+class NoSteamVR(Exception):
+    """SteamVR isn't running. HandDeck then never calls OpenVR: starting an overlay app starts SteamVR."""
+
+
 def _kernel32():
     import ctypes
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -2000,7 +2004,7 @@ def main():
         tray.close()
         os._exit(0)
 
-    def desk_mode_on():
+    def desk_mode_on(why=None):
         """SteamVR isn't there: HandDeck runs without VR until it comes (then it switches to VR by itself)."""
         dstate["since"] = time.time()
         dstate["mutex"] = instance_hold(DESK_MUTEX)
@@ -2009,9 +2013,11 @@ def main():
         panel.SIDES_ON = True
         deck.on_setting = desk_setting
         tray.set_status("running without VR")
-        log("SteamVR is not running: HandDeck runs without VR (desktop panel: %s, overlay key: %s, phone: %s); it "
-            "switches to VR when SteamVR starts" % (settings.show("desk_mode", cfg["desk_mode"]),
-                                                    inputs.describe(cfg["desk_key"], ex.inp.devices), "on" if cfg["phone"] else "off"))
+        cause = ("SteamVR is not running" if why is None or isinstance(why, NoSteamVR) else
+                 "SteamVR is not ready (%r)" % (why,))
+        log("%s: HandDeck runs without VR (desktop panel: %s, overlay key: %s, phone: %s); it switches to VR when "
+            "SteamVR is ready" % (cause, settings.show("desk_mode", cfg["desk_mode"]),
+                                  inputs.describe(cfg["desk_key"], ex.inp.devices), "on" if cfg["phone"] else "off"))
         if not args.restarted:
             tray.notify("HandDeck runs without VR. %s, or start SteamVR to use it in VR." % (
                 "Press %s for the panel over the game" % inputs.describe(cfg["desk_key"], ex.inp.devices).title()
@@ -2023,6 +2029,8 @@ def main():
     tries = 0
     while vr is None:
         try:
+            if not args.steamvr and not steamvr_running():
+                raise NoSteamVR()             # the player plays without VR: never start SteamVR for them
             vr = VR(cfg, log)
         except AlreadyRunning:
             # one started by SteamVR stays; one started by hand asks the running one to close and takes its place
@@ -2042,20 +2050,24 @@ def main():
                 with open(takeover, "w") as f:
                     f.write(str(os.getpid()))
             time.sleep(1)
-        except openvr.OpenVRError as e:
+        except (openvr.OpenVRError, NoSteamVR) as e:
             if not args.steamvr:
                 if dstate["since"] is None:
-                    desk_mode_on()
-                t0 = time.time()
-                look = t0 + 5
-                while True:                       # until SteamVR is there (or a minute: then try once anyway)
+                    desk_mode_on(e)
+                elif not isinstance(e, NoSteamVR):
+                    dstate["vr_fails"] = dstate.get("vr_fails", 0) + 1
+                    if dstate["vr_fails"] in (1, 10, 100):
+                        log("SteamVR is running but not ready (%r): still without VR, trying again" % e)
+                # SteamVR not running: look every 2 s; running but not ready (headset not connected yet): try every 5 s
+                look = time.time() + (2 if isinstance(e, NoSteamVR) else 5)
+                while True:
                     if not desk_pass():
                         desk_leave()
                     time.sleep(1 / 60)
                     tn = time.time()
                     if tn >= look:
                         look = tn + 2
-                        if steamvr_running() or tn - t0 > 60:
+                        if steamvr_running():
                             break
                 continue
             log("SteamVR is not running yet (%r); trying again in 5 s" % e)
