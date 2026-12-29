@@ -88,6 +88,16 @@ def label(inp, devices=None, short=False, named=True):
     return inp.upper()
 
 
+def stick_name(inp, devices=None):
+    """The name of the stick an input is on ('VKB GLADIATOR NXT EVO R'; a second one of the same kind '... 2'), or
+    None for a key or a mouse button."""
+    m = JOY_RE.match(inp)
+    if not m:
+        return None
+    name = ((devices or {}).get("joy:%s-%s-%s" % m.group(1, 2, 3)) or "STICK %s:%s" % m.group(1, 2)).upper()
+    return name + (" %s" % m.group(3) if m.group(3) != "1" else "")
+
+
 def describe(binding, devices=None, short=False, named=True):
     """A whole binding, as the panel shows it: 'LEFT CTRL + MOUSE 4', or OFF."""
     parts = split(binding)

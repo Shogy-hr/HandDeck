@@ -494,8 +494,37 @@ def set_pages():
 
 def _center(d, box, text, f, fill):
     x0, y0, x1, y1 = box
+    if "\n" in text:                     # each line centred, the lines together in the middle of the box
+        lines = text.split("\n")
+        _l, t, _r, b = d.textbbox((0, 0), "HAG", font=f)
+        lh, gap = b - t, max(4, int((b - t) * 0.55))
+        y = (y0 + y1 - (lh * len(lines) + gap * (len(lines) - 1))) / 2
+        for ln in lines:
+            _center(d, (x0, y, x1, y + lh), ln, f, fill)
+            y += lh + gap
+        return
     l, t, r, b = d.textbbox((0, 0), text, font=f)
     d.text(((x0 + x1 - (r - l)) / 2 - l, (y0 + y1 - (b - t)) / 2 - t), text, font=f, fill=fill)
+
+
+def _value(d, box, text, size, fill, smallest=14):
+    """A value in its box: smaller type when it is long, two lines when it has two; cut with … only when even the
+    smallest type is too wide."""
+    x0, y0, x1, y1 = box
+    maxw = x1 - x0 - 16
+    lines = text.split("\n")
+    s = min(_fit_size(d, ln, maxw, size, smallest) for ln in lines)
+    if len(lines) > 1:
+        s = max(smallest, min(s, int((y1 - y0) / (len(lines) * 1.45))))
+    f = font(s)
+    out = []
+    for ln in lines:
+        if d.textlength(ln, font=f) > maxw:
+            while ln and d.textlength(ln + "\u2026", font=f) > maxw:
+                ln = ln[:-1]
+            ln += "\u2026"
+        out.append(ln)
+    _center(d, box, "\n".join(out), f, fill)
 
 
 def render(ui, frame, allowed, status):
@@ -1561,7 +1590,7 @@ def _render_set(d, img, ui):
             _center(d, (mid[0], mid[1] + 8, mid[2], mid[1] + 50), label, font(22), DIM)
             val = vals.get(key)
             txt = settings.show(key, val) if (val is not None or kind == "action") else "--"
-            _center(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), txt, font(34 if len(txt) <= 10 else 24), GOLD)
+            _value(d, (mid[0], mid[1] + 48, mid[2], mid[3] - 10), txt, 34 if len(txt) <= 10 else 24, GOLD)
             signs = ("\u2013", "+") if kind == "num" else ("<", ">")
             held = key in settings.HOLD_KEYS
             for b, sign, i in ((left, signs[0], row * 4), (right, signs[1], row * 4 + 3)):
@@ -1648,7 +1677,7 @@ def render_dash(values, shown, status, hover=None):
             _center(d, (400, y, 710, y + 56), settings.show(key, info_value(key, values)), font(26), GOLD)
             continue
         if it[4] != "action":
-            _center(d, (400, y, 710, y + 56), settings.show(key, v) if v is not None else "--", font(26), GOLD)
+            _value(d, (400, y, 710, y + 56), settings.show(key, v) if v is not None else "--", 26, GOLD)
         if it[4] == "action":            # one button: tap it (twice for restart / quit)
             b = (dec[0], dec[1], inc[2], inc[3])
             hov = hover in (("dec", key), ("inc", key))

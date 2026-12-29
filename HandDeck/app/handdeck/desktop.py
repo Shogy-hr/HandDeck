@@ -147,18 +147,30 @@ class Extras:
         v = self.deck.ui["values"]
         devs = self.inp.devices
         one = len(devs) <= 1                     # one stick (or none): its name isn't needed
-        v["desk_key"] = short(inputs.describe(self.cfg["desk_key"], devs, short=True, named=not one))
+
+        def with_sticks(text, bindings):
+            """The inputs on the first line; with two or more sticks, which stick on a second line (a name cut
+            short would cut off the button number)."""
+            names = []
+            for b in bindings:
+                for p in inputs.split(b):
+                    n = inputs.stick_name(p, devs)
+                    if n and n not in names:
+                        names.append(n)
+            return short(text) if one or not names else short(text) + "\n" + short(" + ".join(names))
+        v["desk_key"] = with_sticks(inputs.describe(self.cfg["desk_key"], devs, named=False), [self.cfg["desk_key"]])
         nav = [self.cfg.get(k, "") for k in NAV_DIRS]
         if not any(nav):
             v["nav"] = "OFF"
         else:
             m = [inputs.JOY_RE.match(b) for b in nav]
             if all(m) and all(x.group(6) for x in m) and len({b.rsplit("_", 1)[0] for b in nav}) == 1:
-                head = inputs.label(nav[0], devs, short=True, named=not one).rsplit(" ", 1)[0]     # "STICK: HAT 1"
+                head = inputs.label(nav[0], devs, named=False).rsplit(" ", 1)[0]     # "HAT 1"
             else:
                 head = "%d KEYS" % sum(1 for b in nav if b)
             press = self.cfg.get("nav_press")
-            v["nav"] = short(head + (" + " + inputs.describe(press, devs).split(": ")[-1] if press else ""))
+            v["nav"] = with_sticks(head + (" + " + inputs.describe(press, devs, named=False) if press else ""),
+                                   nav + [press or ""])
         for k in ("desk_mode", "desk_hold", "desk_scale", "phone"):
             v[k] = self.cfg[k]
         if self.phone is not None and self.phone.error:
