@@ -68,7 +68,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.2"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.3"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -170,7 +170,7 @@ overheat = off
 ; a soft red glow at the edge of your view while a red alert (PULL UP, EJECT, MISSILE, HEALTH / HULL LOW) is on: 1 = on
 edge_glow = 0
 ; the voice: female or male (Windows' own voices, made on your PC), or the name of a folder of your own in
-; HandDeck\voices (see VOICES_README.txt there)
+; HandDeck\\voices (see VOICES_README.txt there)
 voice = female
 ; 1 = the voices sound like a cockpit radio; 0 = as they are
 radio_effect = 1
@@ -287,20 +287,90 @@ game_dirs =
 """
 
 
+def cfg_parser():
+    """How config.ini is read: ; starts a comment, also after a value; a setting written twice counts once (the last
+    one); a % in a value is just a %."""
+    return configparser.ConfigParser(inline_comment_prefixes=(";",), strict=False, interpolation=None)
+
+
+def mend_cfg(path):
+    """A config.ini that can't be read never stops HandDeck; returns what was done (for the log).
+
+    1.0.0 - 1.0.2 wrote a vertical tab into a comment of a new config.ini ("HandDeck\\voices" in a normal Python string
+    is "HandDeck" + \\v + "oices"), and the first setting saved after that cut the line in two there: from the next start
+    on HandDeck stopped at once, every time. That line is joined again. Any other line that can't be read (typed by
+    hand, half a line) becomes a comment; Notepad's byte order mark goes, and a file saved as ANSI is UTF-8 again. If
+    the file still can't be read, it is kept as config.ini.unreadable.txt and HandDeck starts with its standard
+    settings."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return []
+    notes, out = [], []
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")         # saved by Notepad as ANSI
+        notes.append("config.ini was not UTF-8 (saved as ANSI?): it is UTF-8 again")
+    for line in settings.ini_lines(text):
+        if line.startswith("oices (see VOICES_README.txt") and out and out[-1].rstrip().endswith("HandDeck"):
+            out[-1] = out[-1].rstrip() + "\\voices" + line[len("oices"):]
+            notes.append("config.ini: the line HandDeck 1.0.0 - 1.0.2 cut in two is whole again")
+            continue
+        out.append(line.replace("\x0b", "\\v"))
+    if "\x0b" in text:
+        notes.append("config.ini: the vertical tab HandDeck 1.0.0 - 1.0.2 wrote into a comment is gone")
+    for _ in range(50):
+        try:
+            cfg_parser().read_string("\n".join(out))
+            break
+        except configparser.MissingSectionHeaderError as e:
+            bad = [e.lineno]
+        except configparser.ParsingError as e:
+            bad = sorted({n for n, _line in e.errors})
+        except configparser.Error:
+            bad = []
+        bad = [n for n in bad if 0 < n <= len(out) and not out[n - 1].lstrip().startswith(";")]
+        if not bad:
+            break
+        for n in bad:
+            notes.append("config.ini line %d could not be read, it is a comment now: %s" % (n, out[n - 1].strip()[:80]))
+            out[n - 1] = "; " + out[n - 1]
+    try:
+        cfg_parser().read_string("\n".join(out))
+    except configparser.Error as e:
+        try:
+            os.replace(path, path + ".unreadable.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(DEFAULTS)
+            return notes + ["config.ini could not be read (%s): it is kept as config.ini.unreadable.txt and HandDeck "
+                            "starts with its standard settings" % str(e).splitlines()[0][:160]]
+        except OSError as e2:
+            return notes + ["config.ini could not be read and not replaced (%r)" % e2]
+    if notes or raw.startswith(b"\xef\xbb\xbf") or "\n".join(out) != "\n".join(settings.ini_lines(text)):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(out).rstrip() + "\n")
+        except OSError as e:
+            notes.append("config.ini could not be written (%r)" % e)
+    return notes
+
+
 def add_missing_keys(path):
     """Copies settings added in newer versions (with their comments) into an older config.ini, keeping the user's values."""
     try:
-        text = open(path, encoding="utf-8").read()
+        text = open(path, encoding="utf-8-sig").read()
     except OSError:
         return
-    user = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    user = cfg_parser()
     try:
         user.read_string(text)
     except configparser.Error:
         return
-    lines, changed = text.splitlines(), False
+    lines, changed = settings.ini_lines(text), False
     section, comments = None, []
-    for line in DEFAULTS.splitlines():
+    for line in settings.ini_lines(DEFAULTS):
         t = line.strip()
         if t.startswith("[") and t.endswith("]"):
             section, comments = t[1:-1], []
@@ -379,10 +449,12 @@ def load_cfg():
     if not os.path.exists(path):
         with open(path, "w", encoding="utf-8") as f:
             f.write(DEFAULTS)
+    for note in mend_cfg(path):
+        log(note)
     add_missing_keys(path)
-    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    cp = cfg_parser()
     cp.read_string(DEFAULTS)
-    cp.read(path, encoding="utf-8")
+    cp.read(path, encoding="utf-8-sig")
     g = lambda s, k: cp.get(s, k, fallback="").strip()  # noqa: E731
     return {
         "forward_m": float(g("panel", "forward_m")), "right_m": float(g("panel", "right_m")),
@@ -1486,6 +1558,23 @@ def steamvr_running():
         k.CloseHandle(snap)
 
 
+def crash_message(t, v):
+    """HandDeck stopped by an error: say so on the screen (1.0.1 closed without a word, and it looked as if it
+    didn't start at all). The details stay in HandDeck_log.txt. Not for Ctrl+C, and not outside Windows."""
+    if sys.platform != "win32" or t in (KeyboardInterrupt, SystemExit):
+        return
+    try:
+        import ctypes
+        what = ("%s: %s" % (t.__name__, v))[:300]
+        text = ("HandDeck %s stopped because of an error:\n\n%s\n\nThe details are in HandDeck_log.txt in the HandDeck "
+                "folder (right-click the Start menu entry \"HandDeck folder\").\n\nThe version before this one: "
+                "https://github.com/Shogy-hr/HandDeck/releases\nPlease tell us: https://shogy-hr.com/handdeck/feedback"
+                % (VERSION, what))
+        ctypes.windll.user32.MessageBoxW(None, text, "HandDeck", 0x10 | 0x10000)     # MB_ICONERROR | MB_SETFOREGROUND
+    except Exception:
+        pass
+
+
 def stop_requested(started):
     """STOP HANDDECK (tray icon of another copy, Start menu, uninstaller) asked every HandDeck to close."""
     try:
@@ -1552,6 +1641,7 @@ def main():
 
     def _hook(t, v, tb):
         log("HandDeck stopped by an error:\n" + "".join(traceback.format_exception(t, v, tb)).rstrip())
+        crash_message(t, v)
     sys.excepthook = _hook
     threading.excepthook = lambda a: log("error in %s:\n%s" % (a.thread.name if a.thread else "a thread",
                                          "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)).rstrip()))
@@ -2592,9 +2682,8 @@ def main():
             addon = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(addon)
             addon.start(vr, cfg, log, ldir)
-            import configparser
-            cp = configparser.ConfigParser()
-            cp.read(cfg["cfg_path"], encoding="utf-8")
+            cp = cfg_parser()
+            cp.read(cfg["cfg_path"], encoding="utf-8-sig")
             settings.add_local_item(getattr(addon, "LABEL", "TEST LIST"))
             cfg["local_addon"] = cp.get("app", "local_addon", fallback="1") not in ("0", "no", "false")
             deck.ui["values"]["local_addon"] = cfg["local_addon"]

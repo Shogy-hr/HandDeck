@@ -3032,6 +3032,171 @@ def _():
     return not shadowed, "module names made local in main(): %s" % (shadowed or "none")
 
 
+@test(93, "1.0.3: config.ini: a new one stays readable after settings are saved (1.0.0 - 1.0.2 wrote a vertical tab into "
+          "a comment, the first save cut that line in two, and HandDeck stopped at every start after); one broken that "
+          "way is mended at the start with your settings kept; a line typed wrong, Notepad's BOM or ANSI never stop it")
+def _():
+    import configparser
+    res = {}
+    cut = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+    res["the standard settings hold no character a line could be cut at"] = not any(c in M.DEFAULTS for c in cut)
+    res["... the voices comment reads HandDeck\\voices"] = "; HandDeck\\voices (see VOICES_README.txt there)" in M.DEFAULTS
+
+    def strict_ok(path):
+        try:
+            configparser.ConfigParser(inline_comment_prefixes=(";",)).read(path, encoding="utf-8")
+            return True
+        except configparser.Error:
+            return False
+
+    old_home = M.HOME
+    try:
+        # a new config.ini, then settings saved the way the panel and SET save them
+        M.HOME = home = tempfile.mkdtemp()
+        ini = os.path.join(home, "config.ini")
+        cfg = M.load_cfg()
+        settings.save(ini, "panel", "forward_m", "0.450")
+        settings.save(ini, "desktop", "x", "120")
+        settings.save(ini, "alerts", "volume", "70")
+        cfg = M.load_cfg()
+        res["a new config.ini is still readable after saves (and keeps them)"] = strict_ok(ini) and \
+            abs(cfg["forward_m"] - 0.45) < 1e-6 and cfg["volume"] == 70
+
+        # exactly what 1.0.0 - 1.0.2 left: a new config.ini (vertical tab in the comment) and one save by their code
+        old_text = M.DEFAULTS.replace("HandDeck\\voices", "HandDeck\x0boices")
+        lines = old_text.splitlines()                       # 1.0.2's settings.save() cut lines like this
+        lines = ["opacity = 0.8" if l.strip().startswith("opacity") else l for l in lines]
+        M.HOME = home = tempfile.mkdtemp()
+        ini = os.path.join(home, "config.ini")
+        with open(ini, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines).rstrip() + "\n")
+        res["... (the test makes the same broken file 1.0.2 made)"] = not strict_ok(ini)
+        LOG.clear()
+        try:
+            cfg = M.load_cfg()
+            started = True
+        except Exception as e:
+            started, cfg = False, {}
+            res["HandDeck starts with it (%r)" % e] = False
+        text = open(ini, encoding="utf-8").read()
+        res["HandDeck starts with a config.ini broken by 1.0.0 - 1.0.2"] = started
+        res["... it is mended (readable, the line whole again)"] = strict_ok(ini) and \
+            "; HandDeck\\voices (see VOICES_README.txt there)" in text and "\noices" not in text
+        res["... your settings stay (opacity 0.8)"] = abs(cfg.get("opacity", 0) - 0.8) < 1e-6
+        res["... and the log says so"] = any("cut in two is whole again" in l for l in LOG)
+
+        # a config.ini of 1.0.0 - 1.0.2 nothing was saved in yet: the vertical tab goes before it can do harm
+        M.HOME = home = tempfile.mkdtemp()
+        ini = os.path.join(home, "config.ini")
+        with open(ini, "w", encoding="utf-8") as f:
+            f.write(old_text)
+        M.load_cfg()
+        settings.save(ini, "panel", "opacity", "0.9")
+        text = open(ini, encoding="utf-8").read()
+        res["a 1.0.2 config.ini nothing was saved in loses the vertical tab, and saving stays safe"] = \
+            "\x0b" not in text and strict_ok(ini) and "; HandDeck\\voices (see VOICES_README.txt there)" in text
+
+        # typed by hand: a line without "=", a setting before any [section], a setting twice, a %, Notepad's BOM
+        M.HOME = home = tempfile.mkdtemp()
+        ini = os.path.join(home, "config.ini")
+        typed = M.DEFAULTS.replace("[panel]\n", "beam = 0.2\n[panel]\nthis line is not a setting\n", 1)
+        typed = typed.replace("\nvolume = 100\n", "\nvolume = 40\nvolume = 55\n", 1)
+        typed = typed.replace("\nsound_output =\n", "\nsound_output = Speakers 100%\n", 1)
+        with open(ini, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + typed.encode("utf-8"))
+        LOG.clear()
+        try:
+            cfg = M.load_cfg()
+            ok = True
+        except Exception as e:
+            ok, cfg = False, {}
+            res["typed by hand: starts (%r)" % e] = False
+        raw = open(ini, "rb").read()
+        try:
+            M.cfg_parser().read(ini, encoding="utf-8")       # (a setting typed twice stays: the last one counts)
+            readable = True
+        except configparser.Error:
+            readable = False
+        res["lines typed wrong become comments, HandDeck starts"] = ok and readable and \
+            b"; this line is not a setting" in raw and b"; beam = 0.2" in raw
+        res["... a setting twice: the last one counts; a % stays a %"] = cfg.get("volume") == 55 and \
+            cfg.get("sound_out") == "Speakers 100%"
+        res["... Notepad's BOM is gone"] = not raw.startswith(b"\xef\xbb\xbf")
+        settings.save(ini, "panel", "opacity", "0.7")
+        res["... and saving after it keeps one [panel]"] = open(ini, encoding="utf-8").read().count("[panel]") == 1
+
+        # saved by Notepad as ANSI (a sound device with an é)
+        M.HOME = home = tempfile.mkdtemp()
+        ini = os.path.join(home, "config.ini")
+        with open(ini, "wb") as f:
+            f.write(M.DEFAULTS.replace("\nsound_output =\n", "\nsound_output = Haut-parleurs (Réaltek)\n", 1)
+                    .encode("cp1252"))
+        try:
+            cfg = M.load_cfg()
+            res["a config.ini saved as ANSI starts and keeps its é"] = cfg["sound_out"] == "Haut-parleurs (Réaltek)" \
+                and open(ini, encoding="utf-8").read().count("Réaltek") == 1
+        except Exception as e:
+            res["a config.ini saved as ANSI starts (%r)" % e] = False
+
+        # an older config.ini without the voice setting gets it with its whole comment
+        M.HOME = home = tempfile.mkdtemp()
+        ini = os.path.join(home, "config.ini")
+        older = "\n".join(l for l in M.DEFAULTS.split("\n")
+                          if not l.startswith("voice =") and "VOICES_README" not in l and "the voice: female" not in l)
+        with open(ini, "w", encoding="utf-8") as f:
+            f.write(older)
+        M.load_cfg()
+        text = open(ini, encoding="utf-8").read()
+        res["an older config.ini gets new settings with their whole comments"] = strict_ok(ini) and \
+            "; HandDeck\\voices (see VOICES_README.txt there)\nvoice = female" in text
+    finally:
+        M.HOME = old_home
+    # nowhere else in HandDeck's code: a Windows path in a normal string that became a control character
+    import ast
+    found = []
+    for root, _d, files in os.walk(os.path.dirname(M.__file__)):
+        if os.sep + "proto" in root:
+            continue
+        for fn in files:
+            if fn.endswith(".py"):
+                for node in ast.walk(ast.parse(open(os.path.join(root, fn), encoding="utf-8").read())):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str) and \
+                            any(c in node.value for c in "\x07\x08" + cut) and node.value != "\x0b":
+                        found.append("%s:%d" % (fn, node.lineno))
+    res["no other string in HandDeck's code holds such a character" + (" (%s)" % ", ".join(found) if found else "")] = \
+        not found
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(83, "1.0.3: a crash says so on the screen (1.0.1 closed without a word)")
+def _():
+    from handdeck import main as M
+    res = {}
+    src = open(M.__file__, encoding="utf-8").read()
+    hook = src.split("def _hook(t, v, tb):", 1)[1][:300]
+    res["the error hook shows the message"] = "crash_message(t, v)" in hook
+    cm = src.split("def crash_message", 1)[1][:1400]
+    res["... on Windows, with the log and the previous version"] = "MessageBoxW" in cm and "HandDeck_log.txt" in cm and \
+        "releases" in cm and "KeyboardInterrupt" in cm
+    if sys.platform == "win32":
+        # the real message box would wait for a click that never comes on the build machine: the test catches it
+        import ctypes
+        u32 = ctypes.windll.user32
+        real, seen = u32.MessageBoxW, []
+        u32.MessageBoxW = lambda *a: seen.append(a) or 1
+        try:
+            M.crash_message(ValueError, ValueError("x"))
+            M.crash_message(KeyboardInterrupt, KeyboardInterrupt())
+        finally:
+            u32.MessageBoxW = real
+        res["Windows: one message, with the error and the version"] = len(seen) == 1 and \
+            "ValueError: x" in seen[0][1] and M.VERSION in seen[0][1]
+    else:
+        M.crash_message(ValueError, ValueError("x"))       # not Windows: nothing happens, nothing breaks
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

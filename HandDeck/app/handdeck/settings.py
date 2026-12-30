@@ -437,10 +437,19 @@ def ini_text(key, value):
     return str(value)
 
 
+def ini_lines(text):
+    """The lines of an ini file as configparser reads them: only a line break ends a line. (str.splitlines() also cuts
+    at \\v, \\f and a few more, and 1.0.0 - 1.0.2 wrote such a cut file back: it could no longer be read.)"""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
 def save(path, section, key, text):
     """Sets key = text in [section] of an ini file, keeping everything else (comments too) as it is."""
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        lines = ini_lines(open(path, encoding="utf-8-sig").read())
     except OSError:
         lines = []
     sec = None

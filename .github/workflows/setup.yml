@@ -18,6 +18,10 @@ on:
         description: "With publish: a full release instead (notes from installer/release-notes/<version>.md)"
         type: boolean
         default: false
+      promote:
+        description: "Promote a tested pre-release (e.g. 1.0.3) to the latest release: the same files, no new build"
+        required: false
+        default: ""
   push:
     tags: ["v*"]
 
@@ -26,6 +30,7 @@ permissions:
 
 jobs:
   setup:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.promote == ''
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
@@ -76,6 +81,12 @@ jobs:
           $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "$h  HandDeck-Setup-$env:HD_VERSION.exe" | Set-Content "dist\HandDeck-Setup-$env:HD_VERSION.exe.sha256" -Encoding ascii
           "SHA-256: $h" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Install and run test (the real setup, used like a player; nothing is published if it fails)
+        shell: pwsh
+        run: |
+          python installer\smoke_test.py "dist\HandDeck-Setup-$env:HD_VERSION.exe" "$env:HD_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Code signing (SignPath Foundation), switched on once the project is accepted:
       # - uses: signpath/github-action-submit-signing-request@v1
@@ -128,3 +139,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$env:GITHUB_REF_NAME" dist/* --draft --title "HandDeck $env:HD_VERSION" --notes "Draft, published by hand after checking."
+
+  promote:
+    # after the pre-release was tested on a real PC: the same setup becomes the latest release (no new build)
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.promote != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Promote the tested pre-release (notes from installer/release-notes/<version>.md)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_TAG: ${{ github.event.inputs.promote }}
+        run: |
+          v="${IN_TAG#v}"
+          nf="installer/release-notes/$v.md"
+          if [ ! -f "$nf" ]; then echo "no release notes: $nf"; exit 1; fi
+          sha=$(gh release download "v$v" -R "$GITHUB_REPOSITORY" -p "*.sha256" -O - | cut -d' ' -f1)
+          { cat "$nf"; echo "- SHA-256: \`$sha\`"; } > notes.md
+          gh release edit "v$v" -R "$GITHUB_REPOSITORY" --prerelease=false --latest --title "HandDeck $v" --notes-file notes.md
