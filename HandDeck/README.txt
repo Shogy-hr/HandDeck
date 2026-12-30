@@ -50,7 +50,11 @@ OVERLAY KEY and HAT NAVIGATION: HandDeck only reads the keys, mouse buttons and 
 only for the few seconds while you set one); it never sends a key or a click to the game or anywhere else.
 PHONE / TABLET (off by default): HandDeck then serves the panel picture in your home network only (private addresses,
 nothing from the internet), and only to a phone that has the secret code from the QR code. It sends the picture and
-takes where you touch, nothing else. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
+takes where you touch, nothing else.
+STREAM DECK PLUGINS you add are their makers' programs: what they do on the internet is theirs (an OBS plugin talks
+to OBS, a weather plugin to its weather service). HandDeck gives them no game data: they get only their own keys'
+presses and settings. HandDeck talks to them on this PC only (127.0.0.1). For a JavaScript plugin HandDeck downloads
+Node.js once from nodejs.org. Full note: PRIVACY.txt (in the setup) or github.com/Shogy-hr/HandDeck.
 
 HAND TRACKING (bare hands)
 Valve's Steam Frame has no bare-hand tracking of its own. SC-HANDDECK-SETUP.bat installs UmeFrame
@@ -107,6 +111,8 @@ Either way the panel never takes the focus from the game: clicking or touching i
 Star Citizen must run in Borderless or Windowed mode (Graphics > Window Mode): nothing can be shown over a game in
 exclusive Fullscreen. Click a key to press it; hold the red-edged keys as in VR. Drag the top bar to move the
 panel; the mouse wheel over it makes it bigger or smaller (or SET > DESKTOP SIZE). RESET POSITION puts it back.
+Over the game: hold F (Star Citizen's interaction key, so the game shows the mouse pointer) and use the mouse on the
+panel: click keys, turn the wheel to make it bigger or smaller. MOUSE 4 (the OVERLAY KEY) hides it again.
 While you fly, Star Citizen keeps the mouse for itself, so a click may only reach the panel while the game shows a
 mouse pointer (interaction mode, mobiGlas, menus). Then use HAT NAVIGATION, a touch screen or a phone.
 
@@ -184,6 +190,10 @@ Stream Deck (Deck at the top), drag cards onto keys, rename keys, open your own 
   YOUR PICTURE          tap a key, then + YOUR PICTURE under Icon: a PNG or JPG of your own (1 MB at most) becomes
                         the key's picture, in its own colours (HandDeck\icons, made 144 px at most). Use pictures
                         you may use; HandDeck draws them only on your panel.
+  ICON PACKS            under Icon, pick an icon pack: the Stream Deck app's packs on this PC (free or bought on
+                        Elgato Marketplace) show up by themselves, and PLUGINS & ICONS adds a .streamDeckIconPack
+                        file. PNG, JPG, SVG and animated GIF / WEBP icons (they move on the panel). HandDeck only
+                        reads the packs on this PC; each pack's licence (LICENCE there) says how you may use it.
 The window opens with what HandDeck shows now. Undo / Redo, Default page and Empty page work as on the website.
 SETTINGS (the second tab at the top): the same settings as SET on the panel, in pages (Panel, Place in VR, Hands &
 touch, Alerts, Voice & sound, Desktop & phone, App), each with a line on what it does. A change works at once, as on
@@ -192,6 +202,29 @@ starts. START WITH STEAMVR and CONTROLLERS OFF AFTER change only while SteamVR r
 are learned on the panel (SET), the window shows them. RESTART, QUIT and CHECK FOR UPDATES stay on the panel and the
 icon.
 
+STREAM DECK PLUGINS (CUSTOMIZE HANDDECK > PLUGINS & ICONS)
+HandDeck runs Stream Deck plugins the way the Stream Deck app does, so their keys work on the panel, the desktop
+panel and the phone: OBS and streaming plugins, a counter, a timer, whatever the plugin does. Add one:
+  USE IN HANDDECK   a plugin your Stream Deck app has (HandDeck copies it; the app's own copy stays as it is)
+  ADD A PLUGIN FILE a .streamDeckPlugin file (the plugin's download)
+First tick "I understand" there: plugins are other people's programs. HandDeck runs a plugin on this PC, passes
+your own presses to it and shows what it sends back (pictures, titles, the OK and alert marks). HandDeck never
+presses a plugin's key by itself, and nothing a plugin shows makes HandDeck do anything. What a plugin does is up
+to its maker and to you: a plugin that presses keys or runs macros in Star Citizen for you may be against the
+game's rules (HandDeck marks plugins that look like it). Add only plugins you trust.
+Then on KEYS: Cards > PLUGINS, drag one onto a key, set it up in the plugin's own settings below the key (its
+settings page, as in the Stream Deck app), give it a title or an icon if you like, and SAVE TO HANDDECK. A Stream
+Deck profile you open (or MY STREAM DECK) brings its plugin keys along, with their settings, when HandDeck has
+those plugins; without them they show greyed out.
+Plugins in JavaScript (most of today's) run on Node.js: HandDeck fetches Node.js 24 once from nodejs.org (about
+34 MB, HandDeck\runtime), checks it by its SHA-256 and only then uses it. Plugins that are a Windows program run
+as they are; older web-page plugins run in Microsoft Edge with no window (from HandDeck, on this PC only). Dials
+(Stream Deck +) and Mac-only plugins don't run in HandDeck: the list says so.
+A plugin starts when one of your keys uses it and stops with HandDeck. Its keys say STARTING, PLUGIN STOPPED or
+PLUGIN NOT ADDED when they can't work; RESTART on the list starts it again. Each plugin's output:
+HandDeck\plugins\logs. Your plugins: HandDeck\plugins; each key's settings: plugins\settings.json, kept apart from
+your layouts (a layout you share as a link or download from the editor never carries a plugin's settings).
+
 STREAM DECK LAYOUT (SET > LAYOUT: STREAM DECK)
 HandDeck takes the shape and pages of a Stream Deck: + (8 keys and the touch strip with 4 dial panels), XL,
 MK.2, Mini, Neo, + XL, Galleon or Mobile. Gauges, lights and dial panels look like StarDeck's; tap a dial panel
@@ -199,14 +232,19 @@ for its next view (PILOT / LAW / SEAT, LOC / QT, MSN / OBJ, the flight instrumen
 send anything to the game. SET > STREAM DECK says where the pages come from:
   MY STREAM DECK  your own Stream Deck on this PC: HandDeck reads the Stream Deck app's profile (the one with
                   StarDeck keys, or [streamdeck] profile = its name) and follows every change you make there.
-                  Only StarDeck's keys can be mirrored; keys of other plugins show greyed out.
+                  StarDeck's keys work; keys of other plugins work when HandDeck has that plugin (STREAM
+                  DECK PLUGINS), else they show greyed out.
   DECK.JSON       a deck.json in this folder, made in the editor (pick Deck at the top, or open your own
                   exported .streamDeckProfile there and change it as you like), or imported at the tray icon:
                   right-click > Import Stream Deck profile ... and pick a .streamDeckProfile (in the Stream Deck
                   app: the profile's menu > Export) or a deck.json. HandDeck reads only that file, saves it as
-                  deck.json and shows it at once (LAYOUT: STREAM DECK, STREAM DECK: DECK.JSON). Only StarDeck's
-                  keys work; keyboard shortcuts and keys of other plugins show greyed out.
+                  deck.json and shows it at once (LAYOUT: STREAM DECK, STREAM DECK: DECK.JSON). StarDeck's keys
+                  work, and keys of plugins HandDeck has; keyboard shortcuts, multi-actions and keys of other
+                  plugins show greyed out.
   STANDARD ...    StarDeck's own pages for that Stream Deck model
+The pictures you put on your Stream Deck's keys come along with MY STREAM DECK, an imported profile or one opened
+in CUSTOMIZE HANDDECK: HandDeck keeps them in its own icon pack "My Stream Deck keys" (HandDeck\iconpacks), so the
+same key shows the same picture on HandDeck. They stay on your PC.
 
 PANEL ON YOUR ARM
 SET > PANEL ON (page 2): the left key puts the panel on your LEFT ARM, the right key on your RIGHT ARM (the

@@ -22,7 +22,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from handdeck import alerts, inputs, model, panel, settings, winstart  # noqa: E402
+from handdeck import alerts, icons, inputs, model, panel, settings, winstart  # noqa: E402
 from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa: E402
 
 HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
@@ -68,7 +68,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.2"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.3"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -588,6 +588,7 @@ class Deck:
         self.on_setting = None   # set by main(): on_setting(key, +1|-1)
         self.on_phone = None     # set by main(): the PHONE key (the phone code at once)
         self.on_side_change = None   # set by main(): a side page shows another page now (saved)
+        self.plugins = None      # set by main(): the Stream Deck plugin host (sdplugins.Host)
         self.last = {}           # group tab -> the page of it used last
         self.prev = {}           # folder page -> the page that opened it (its BACK key goes there)
         self.ctx = None
@@ -736,6 +737,11 @@ class Deck:
             return "done"
         if btn is not None and btn["kind"] in model.DISPLAY:
             return "done"               # display only
+        if btn is not None and btn["kind"] == "plugin":   # a Stream Deck plugin's key: your press goes to the plugin
+            note = self.plugins.key_down(btn["ctx"]) if self.plugins is not None else "PLUGINS OFF"
+            if note:
+                self.toast("%s: %s" % (btn.get("label") or "PLUGIN", note))
+            return "done"
         if btn is not None and btn["kind"] == "back":
             t = btn.get("target")
             self.ui["page"] = t if t in model.PAGES else self.prev.get(self.ui["page"], model.first_page())
@@ -892,6 +898,37 @@ class Deck:
         for h in self.hands.values():
             h.update(state="far", target=None)
 
+    def plugin_ctx(self, target):
+        """The plugin key (its ctx) at a target of the panel or a side page, or None."""
+        if not target:
+            return None
+        page, t = model.PAGES.get(self.ui["page"], []), target
+        if target[0] == "side":
+            e = panel.side_entry(target[1])
+            if e is None:
+                return None
+            page, t = model.PAGES.get(e["page"], []), target[2]
+        if t and t[0] == "btn" and isinstance(t[1], int) and 0 <= t[1] < len(page):
+            b = page[t[1]]
+            return b.get("ctx") if b and b.get("kind") == "plugin" else None
+        return None
+
+    def _live_sig(self, pages):
+        """What the plugin keys and the moving icon pack pictures of these pages show now."""
+        ctxs, anim = [], []
+        for name in pages:
+            for b in model.PAGES.get(name, []):
+                if not b:
+                    continue
+                if b.get("kind") == "plugin":
+                    ctxs.append(b["ctx"])
+                ic = b.get("icon")
+                if ic and icons.animated(ic):
+                    anim.append(icons.frame_no(ic))
+        if not ctxs and not anim:
+            return None
+        return (self.plugins.sig(ctxs) if self.plugins is not None and ctxs else None, tuple(anim))
+
     def signature(self):
         page = model.PAGES.get(self.ui["page"], [])
         views = tuple(model.button_view(b, self.tele.frame, self.tele.allowed)[:2] if b else None for b in page)
@@ -938,7 +975,9 @@ class Deck:
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
                 self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups),
-                self.ui.get("hdr_alert"), (self.ui.get("phone_qr") or {}).get("url"))
+                self.ui.get("hdr_alert"), (self.ui.get("phone_qr") or {}).get("url"),
+                self._live_sig([self.ui["page"]] + ([e["page"] for w in ("left", "right") for e in panel.SIDES[w]]
+                                                    if panel.SIDES_ON and panel.side_count() else [])))
 
 
 class Resizer:
@@ -1486,6 +1525,23 @@ def steamvr_running():
         k.CloseHandle(snap)
 
 
+def crash_message(t, v):
+    """HandDeck stopped by an error: say so on the screen (1.0.1 closed without a word, and it looked as if it
+    didn't start at all). The details stay in HandDeck_log.txt. Not for Ctrl+C, and not outside Windows."""
+    if sys.platform != "win32" or t in (KeyboardInterrupt, SystemExit):
+        return
+    try:
+        import ctypes
+        what = ("%s: %s" % (t.__name__, v))[:300]
+        text = ("HandDeck %s stopped because of an error:\n\n%s\n\nThe details are in HandDeck_log.txt in the HandDeck "
+                "folder (right-click the Start menu entry \"HandDeck folder\").\n\nThe version before this one: "
+                "https://github.com/Shogy-hr/HandDeck/releases\nPlease tell us: https://shogy-hr.com/handdeck/feedback"
+                % (VERSION, what))
+        ctypes.windll.user32.MessageBoxW(None, text, "HandDeck", 0x10 | 0x10000)     # MB_ICONERROR | MB_SETFOREGROUND
+    except Exception:
+        pass
+
+
 def stop_requested(started):
     """STOP HANDDECK (tray icon of another copy, Start menu, uninstaller) asked every HandDeck to close."""
     try:
@@ -1552,6 +1608,7 @@ def main():
 
     def _hook(t, v, tb):
         log("HandDeck stopped by an error:\n" + "".join(traceback.format_exception(t, v, tb)).rstrip())
+        crash_message(t, v)
     sys.excepthook = _hook
     threading.excepthook = lambda a: log("error in %s:\n%s" % (a.thread.name if a.thread else "a thread",
                                          "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)).rstrip()))
@@ -1571,6 +1628,16 @@ def main():
                 "set Game Telemetry and Game Telemetry Actions to Yes")
     tele = Telemetry(cfg["address"], pas, log)
     deck = Deck(cfg, tele)
+    # STREAM DECK PLUGINS and ICON PACKS (CUSTOMIZE HANDDECK): the host starts a plugin only when a key uses it
+    from handdeck import sdplugins, streamdeck as _sdm, icons as _icons0
+    _icons0.HOME = HOME
+    plug = sdplugins.Host(HOME, log, VERSION)
+    deck.plugins = panel.PLUGINS = plug
+    _sdm.PLUGIN_LOOKUP = plug.plugin_for_action
+    from handdeck import iconpacks as _ipk                  # the pictures on your Stream Deck's keys come along
+    _sdm.PICTURES = lambda raw, rel, name, tags: _ipk.keep_picture(HOME, raw, rel, name, tags)
+    if plug.mans:
+        log("plugins: %s" % ", ".join("%s %s" % (m.name, m.version) for m in plug.mans.values()))
     model.load_layout(os.path.join(HOME, "layout.json"), log)
     from handdeck import voices as _v
     try:                                         # HandDeck\voices: your own voices (with how to make them)
@@ -1635,6 +1702,46 @@ def main():
         cfg["panel_size"] = (panel.W, panel.H)
         if cfg["layout"] == "streamdeck":
             log("layout: Stream Deck (%s), panel picture %dx%d" % (model.DECK.get("name"), panel.W, panel.H))
+        sync_plugins()
+
+    def sync_plugins():
+        """Every plugin key of the pages in use goes to the plugin host (it starts the plugins they need)."""
+        keys = []
+        cols, rows, _nd = model.shape()
+        for name, page in model.PAGES.items():
+            pc = cols if model.is_sd(name) else 4
+            for i, b in enumerate(page):
+                if b and b.get("kind") == "plugin":
+                    keys.append({"ctx": b["ctx"], "plugin": b["plugin"], "action": b["action"], "page": name,
+                                 "col": i % pc, "row": i // pc, "title": b.get("title"), "icon": b.get("icon"),
+                                 "settings": b.get("settings")})
+        plug.set_layout(keys, cols if model.STYLE == "streamdeck" else 4, rows if model.STYLE == "streamdeck" else 4)
+        if keys:
+            log("plugins: %d key(s) of %d plugin(s) on the pages" % (len(keys), len({k["plugin"] for k in keys})))
+
+    plug_err = {"t": 0.0}
+
+    def plugins_pass(now, held):
+        """Every pass: which plugin keys show, which a finger is still on, and the plugins' own work. A fault in the
+        plugin part never stops HandDeck (it is written to the log, at most once a minute)."""
+        if not plug.keys and not plug.procs:
+            return
+        try:
+            vis = set()
+            pages = [deck.ui["page"]]
+            if panel.SIDES_ON and panel.side_count():
+                pages += [e["page"] for where in ("left", "right") for e in panel.SIDES[where]]
+            for name in pages:
+                for b in model.PAGES.get(name, []):
+                    if b and b.get("kind") == "plugin":
+                        vis.add(b["ctx"])
+            plug.set_visible(vis)
+            plug.hold({c for c in (deck.plugin_ctx(t) for t in held if t) if c}, now)
+            plug.tick(now)
+        except Exception:
+            if now - plug_err["t"] > 60:
+                plug_err["t"] = now
+                log("plugins: error, carrying on:\n" + traceback.format_exc().rstrip())
 
     load_deck()
     apply_layout()
@@ -1743,7 +1850,8 @@ def main():
                     "pages": settings.window_list(self.now, in_vr(), self.devices(), skip)}
 
     _icons.MY_DIR = os.path.join(HOME, "icons")
-    cz = customize.Customize(HOME, log, VERSION, current_profile, WindowSettings())
+    cz = customize.Customize(HOME, log, VERSION, current_profile, WindowSettings(), plug)
+    plug.web = lambda: ("http://127.0.0.1:%d" % cz.port) if cz.start() else None    # web-page plugins run from it
 
     def sound_check():
         """TEST in Customize HandDeck (and a new SOUND OUTPUT): "HandDeck sound check." where the sounds play now."""
@@ -1836,6 +1944,7 @@ def main():
 
     def _restart_now():               # before SteamVR is connected: start a new HandDeck and close this one
         import subprocess
+        plug.stop()
         argv = [sys.executable] + [a for a in sys.argv if a != "--restarted"] + ["--restarted"]
         subprocess.Popen(argv, cwd=HOME, close_fds=True)
         log("restarting HandDeck (tray icon)")
@@ -1844,11 +1953,13 @@ def main():
 
     def _stop_now():
         log("closed from the tray icon")
+        plug.stop()
         tray.close()
         os._exit(0)
 
     def _update_now():
         log("closing for the update")
+        plug.stop()
         tray.close()
         os._exit(0)
     tray.restart, tray.stop, tray.leave_for_update = _restart_now, _stop_now, _update_now
@@ -2112,6 +2223,7 @@ def main():
         deck.ui["hover"] = deck.ui["pressed"] = deck.ui["hold"] = None
         if ex.service(now) == "recenter":
             deck.toast("RECENTER: IN VR")
+        plugins_pass(now, [ex.pointer.pressed])
         ex.ui_overlay()
         if ex.wants_picture() or ex.force:
             sig = deck.signature()
@@ -2135,6 +2247,7 @@ def main():
         ex.close()
         tele.stop()
         bp.close()
+        plug.stop()
         if why == "restart":
             import subprocess
             argv = [sys.executable] + [a for a in sys.argv if a != "--restarted"] + ["--restarted"]
@@ -3252,6 +3365,7 @@ def main():
         if mover.on:
             vr.show_dot(None)
             vr.show_dot2(None)
+        plugins_pass(time.time(), [deck.ui.get("pressed"), state.get("laser_down"), ex.pointer.pressed])
         ex.ui_overlay()
         draw()
         now = time.time()
@@ -3307,6 +3421,7 @@ def main():
         ex.close()
         tele.stop()
         bp.close()
+        plug.stop()
         try:
             ghosts.close()
         except Exception:

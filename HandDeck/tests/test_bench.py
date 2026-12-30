@@ -3032,6 +3032,738 @@ def _():
     return not shadowed, "module names made local in main(): %s" % (shadowed or "none")
 
 
+@test(83, "1.0.3: a crash says so on the screen (1.0.1 closed without a word); the phone page loads itself again "
+            "when HandDeck was updated (an old page kept the screen from staying on)")
+def _():
+    from handdeck import main as M, phone as P
+    res = {}
+    src = open(M.__file__, encoding="utf-8").read()
+    hook = src.split("def _hook(t, v, tb):", 1)[1][:300]
+    res["the error hook shows the message"] = "crash_message(t, v)" in hook
+    cm = src.split("def crash_message", 1)[1][:1400]
+    res["... on Windows, with the log and the previous version"] = "MessageBoxW" in cm and "HandDeck_log.txt" in cm and \
+        "releases" in cm and "KeyboardInterrupt" in cm
+    M.crash_message(ValueError, ValueError("x"))           # not Windows: nothing happens, nothing breaks
+    psrc = open(P.__file__, encoding="utf-8").read()
+    res["/status says the version"] = '"v": self.app.version' in psrc
+    page = open(os.path.join(os.path.dirname(P.__file__), "phone", "index.html"), encoding="utf-8").read()
+    res["the page reloads on another version"] = "function sameVersion" in page and "location.reload()" in page and \
+        "versionCheck();" in page
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+# --- 1.0.3: STREAM DECK ICON PACKS and PLUGINS on HandDeck's keys ------------------------------------------------
+FIX = os.path.join(HERE, "fixtures")
+
+
+def _make_pack(base, pid="com.handdeck.testpack", bad_member=None):
+    """A small icon pack (PNG, SVG, an animated GIF), zipped as a .streamDeckIconPack, for the tests."""
+    import io
+    import zipfile
+    from PIL import Image, ImageDraw
+    files = {}
+
+    def png(im):
+        b = io.BytesIO()
+        im.save(b, "PNG")
+        return b.getvalue()
+    files["icons/rec.png"] = png(Image.new("RGBA", (144, 144), (200, 30, 30, 255)))
+    files["icons/star.svg"] = (b'<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144"><rect width="144" '
+                               b'height="144" fill="#222"/><circle cx="72" cy="72" r="50" fill="#fc3"/></svg>')
+    frames = []
+    for k in range(4):
+        im = Image.new("RGB", (144, 144), (20, 20, 20))
+        ImageDraw.Draw(im).ellipse((60 - 10 * k, 60 - 10 * k, 84 + 10 * k, 84 + 10 * k), outline=(255, 80, 80), width=6)
+        frames.append(im)
+    gb = io.BytesIO()
+    frames[0].save(gb, "GIF", save_all=True, append_images=frames[1:], duration=100, loop=0)
+    files["icons/pulse.gif"] = gb.getvalue()
+    files["icons/pulse.png"] = png(frames[0])
+    files["icons.json"] = json.dumps([{"path": "rec.png", "name": "Rec", "tags": ["stream"]},
+                                      {"path": "star.svg", "name": "Star", "tags": ["star"]},
+                                      {"path": "pulse.gif", "name": "Pulse", "tags": ["anim"]}]).encode()
+    files["manifest.json"] = json.dumps({"Name": "Test Icons", "Version": "1.0", "Author": "bench",
+                                         "Icon": "icon.png", "License": "license.txt"}).encode()
+    files["icon.png"] = png(Image.new("RGBA", (72, 72), (250, 200, 50, 255)))
+    files["license.txt"] = b"Test licence."
+    path = os.path.join(base, pid + ".streamDeckIconPack")
+    with zipfile.ZipFile(path, "w") as z:
+        for n, data in files.items():
+            z.writestr(pid + ".sdIconPack/" + n, data)
+        if bad_member:
+            z.writestr(bad_member, b"x")
+    return path
+
+
+@test(84, "1.0.3: ICON PACKS: a .streamDeckIconPack is added safely and the Stream Deck app's packs are read where "
+          "they are; their PNG, SVG and animated GIF icons go on keys ('pack:<id>/<file>'), the GIF moves")
+def _():
+    from handdeck import iconpacks, icons, sdimage
+    res = {}
+    home = tempfile.mkdtemp(prefix="hd-packs-")
+    old_app = os.environ.get("APPDATA")
+    os.environ["APPDATA"] = os.path.join(home, "appdata")
+    try:
+        app = os.path.join(home, "appdata", "Elgato", "StreamDeck", "IconPacks")
+        os.makedirs(app)
+        import zipfile
+        with zipfile.ZipFile(_make_pack(home, "com.app.pack")) as z:
+            z.extractall(app)                              # as the Stream Deck app keeps a pack
+        pid = iconpacks.import_file(home, _make_pack(home), lambda m: None)
+        res["added to HandDeck's own packs"] = pid == "com.handdeck.testpack" and \
+            os.path.isdir(os.path.join(home, "iconpacks", pid + ".sdIconPack"))
+        try:
+            iconpacks.import_file(home, _make_pack(home, "com.evil.pack", bad_member="../../evil.txt"), lambda m: None)
+            res["a file that would unpack outside is refused"] = False
+        except ValueError:
+            res["a file that would unpack outside is refused"] = not os.path.exists(os.path.join(home, "evil.txt"))
+        ps = {p["id"]: p for p in iconpacks.packs(home)}
+        res["both packs listed, with where they are"] = ps.get(pid, {}).get("where") == "own" and \
+            ps.get("com.app.pack", {}).get("where") == "app" and ps[pid]["count"] == 3 and ps[pid]["has_license"]
+        ic = {x["path"]: x for x in iconpacks.icons(home, pid)}
+        res["icons with names, tags, animated"] = set(ic) == {"rec.png", "star.svg", "pulse.gif"} and \
+            ic["pulse.gif"]["animated"] and ic["rec.png"]["tags"] == ["stream"]
+        res["a path out of the pack is never a picture"] = iconpacks.resolve(home, "pack:%s/../manifest.json" % pid) is None \
+            and iconpacks.resolve(home, "pack:../x/y.png") is None
+        icons.HOME = home
+        rec = icons.get("pack:%s/rec.png" % pid, 58, (255, 255, 255, 255))
+        res["a PNG icon on a key"] = rec is not None and rec.size == (58, 58) and rec.getpixel((29, 29))[0] > 150
+        try:
+            import resvg_py  # noqa: F401
+            star = icons.get("pack:%s/star.svg" % pid, 58, (255, 255, 255, 255))
+            res["an SVG icon on a key"] = star is not None and star.getpixel((29, 29))[0] > 200
+        except ImportError:
+            res["an SVG icon on a key (resvg missing: skipped)"] = True
+        g = "pack:%s/pulse.gif" % pid
+        res["the GIF moves (its frames by time)"] = icons.animated(g) and not icons.animated("pack:%s/rec.png" % pid) and \
+            [icons.frame_no(g, t) for t in (0.0, 0.11, 0.21, 0.31, 0.41)] == [0, 1, 2, 3, 0]
+        res["the app's pack still the app's (remove refuses)"] = False
+        try:
+            iconpacks.remove(home, "com.app.pack", lambda m: None)
+        except ValueError:
+            res["the app's pack still the app's (remove refuses)"] = os.path.isdir(os.path.join(app, "com.app.pack.sdIconPack"))
+        iconpacks.remove(home, pid, lambda m: None)
+        res["HandDeck's own pack removed"] = not os.path.exists(os.path.join(home, "iconpacks", pid + ".sdIconPack"))
+        d = sdimage.from_data_url("data:image/svg+xml;charset=utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg"
+                                  "%22%20width%3D%2272%22%20height%3D%2272%22%3E%3Crect%20width%3D%2272%22%20height%3D%2272"
+                                  "%22%20fill%3D%22%2300ff00%22%2F%3E%3C%2Fsvg%3E")
+        try:
+            import resvg_py  # noqa: F401,F811
+            res["a plugin's SVG data URL becomes a picture"] = d is not None and d.frames[0].getpixel((70, 70))[1] > 200
+        except ImportError:
+            pass
+        res["junk is no picture (never an error)"] = sdimage.from_data_url("data:image/png;base64,AAAA") is None and \
+            sdimage.from_data_url("nonsense") is None and sdimage.from_bytes(b"<svg") is None
+    finally:
+        icons.HOME = None
+        if old_app is None:
+            os.environ.pop("APPDATA", None)
+        else:
+            os.environ["APPDATA"] = old_app
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(85, "1.0.3: PLUGINS: a plugin's manifest is read as the Stream Deck app reads it (Node.js or a program, its keys, "
+          "its states and settings page); what can't run says why; one that presses keys for you is flagged")
+def _():
+    from handdeck import sdplugins as S
+    res = {}
+    base = tempfile.mkdtemp(prefix="hd-man-")
+
+    def mk(name, man, files=("bin/plugin.js",)):
+        d = os.path.join(base, name + ".sdPlugin")
+        os.makedirs(d)
+        for f in files:
+            os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True)
+            open(os.path.join(d, f), "w").write("x")
+        json.dump(man, open(os.path.join(d, "manifest.json"), "w"))
+        return d
+    m = S.Manifest(os.path.join(FIX, "com.handdeck.test.sdPlugin"))
+    c = m.actions.get("com.handdeck.test.counter")
+    t = m.actions.get("com.handdeck.test.toggle")
+    res["the test plugin: Node.js 24, two keys, its settings page"] = m.kind == "node" and m.node == "24" and \
+        m.uuid == "com.handdeck.test" and c and t and c.pi == "ui/settings.html" and m.problem() is None
+    res["two states turn over by themselves"] = t.auto_states and not c.auto_states and c.states[0].align == "middle"
+    res["it watches an app (applicationDidLaunch)"] = m.monitor == ["notepad.exe"]
+    mac = S.Manifest(mk("com.x.mac", {"Name": "Mac", "CodePath": "bin/plugin.js", "OS": [{"Platform": "mac"}],
+                                      "Actions": [{"UUID": "com.x.mac.a", "States": [{}]}]}))
+    html = S.Manifest(mk("com.x.html", {"Name": "Old", "CodePath": "index.html", "Actions": []}, ("index.html",)))
+    gone = S.Manifest(mk("com.x.gone", {"Name": "Gone", "CodePath": "bin/missing.js", "Actions": []}, ()))
+    exe = S.Manifest(mk("com.x.exe", {"Name": "Exe", "CodePathWin": "p.exe", "CodePath": "p", "Actions": []}, ("p.exe",)))
+    res["what can't run says why"] = "Mac" in (mac.problem() or "") and "missing" in (gone.problem() or "") and \
+        exe.kind == "exe"
+    res["an older web-page plugin runs (in Edge)"] = html.kind == "html" and html.problem() is None
+    risky = S.Manifest(mk("com.x.keys", {"Name": "Super Macro", "CodePath": "bin/plugin.js",
+                                         "Actions": [{"UUID": "com.x.keys.hotkey", "Name": "Hotkey", "States": [{}]}]}))
+    res["a plugin that presses keys is flagged; the test plugin isn't"] = risky.risky and not m.risky
+    dial = S.Manifest(mk("com.x.dial", {"Name": "Dial", "CodePath": "bin/plugin.js",
+                                        "Actions": [{"UUID": "com.x.dial.d", "Controllers": ["Encoder"], "States": [{}]}]}))
+    res["a dial-only action is no key here"] = not dial.actions["com.x.dial.d"].keypad
+    try:
+        S.Manifest(mk("bad id", {"UUID": "../evil", "Actions": []}))
+        res["a bad plugin id is refused"] = False
+    except ValueError:
+        res["a bad plugin id is refused"] = True
+    res["a file of the plugin never leaves its folder"] = m.file("../../etc/passwd") is None and \
+        m.file("imgs/counter.png") is not None
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(86, "1.0.3: PLUGINS: the WebSocket the plugins talk on: this PC only, a web page from elsewhere is refused, "
+          "messages of any size and in parts, pings answered")
+def _():
+    import base64
+    import socket
+    import struct
+    from handdeck import wsock
+    res = {}
+    got, closed = [], []
+    srv = wsock.Server(lambda c, m: (got.append(m), c.send("echo:" + m[:20])), lambda c: closed.append(c),
+                       lambda o: o in (None, "http://127.0.0.1:1"))
+    port = srv.start()
+
+    def connect(origin=None):
+        s = socket.create_connection(("127.0.0.1", port), timeout=5)
+        key = base64.b64encode(os.urandom(16)).decode()
+        h = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n" \
+            "Sec-WebSocket-Version: 13\r\n%s\r\n" % (key, "Origin: %s\r\n" % origin if origin else "")
+        s.sendall(h.encode())
+        r = b""
+        while b"\r\n\r\n" not in r:
+            c = s.recv(1024)
+            if not c:
+                break
+            r += c
+        return s, r
+
+    def frame(op, data, fin=True):
+        mask = os.urandom(4)
+        n = len(data)
+        hdr = bytes([(0x80 if fin else 0) | op])
+        hdr += bytes([0x80 | n]) if n < 126 else (bytes([0xFE]) + struct.pack(">H", n) if n < 65536 else
+                                                    bytes([0xFF]) + struct.pack(">Q", n))
+        return hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+
+    def recv(s):
+        h = s.recv(2)
+        n = h[1] & 0x7F
+        if n == 126:
+            n = struct.unpack(">H", s.recv(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", s.recv(8))[0]
+        b = b""
+        while len(b) < n:
+            b += s.recv(n - len(b))
+        return h[0] & 0x0F, b
+    s, r = connect()
+    res["a plugin (no Origin) connects"] = r.startswith(b"HTTP/1.1 101")
+    s.sendall(frame(1, b"hello"))
+    res["a short message"] = recv(s) == (1, b"echo:hello")
+    big = ("x" * 70000).encode()
+    s.sendall(frame(1, big))
+    op, b = recv(s)
+    res["a big one (a picture)"] = b == b"echo:" + b"x" * 20 and got[-1] == "x" * 70000
+    s.sendall(frame(1, b"par", fin=False) + frame(0, b"ts"))
+    res["a message in parts"] = recv(s) == (1, b"echo:parts")
+    s.sendall(frame(9, b"ping!"))
+    res["a ping is answered"] = recv(s) == (0xA, b"ping!")
+    s.sendall(frame(8, struct.pack(">H", 1000)))
+    time.sleep(0.2)
+    res["a close closes"] = len(closed) == 1
+    s.close()
+    s2, r2 = connect("https://evil.example")
+    res["a web page from elsewhere is refused"] = r2.startswith(b"HTTP/1.1 403")
+    s2.close()
+    s3, r3 = connect("http://127.0.0.1:1")
+    res["CUSTOMIZE HANDDECK's own page may"] = r3.startswith(b"HTTP/1.1 101")
+    s3.close()
+    srv.stop()
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+def _plugin_home():
+    import shutil
+    home = tempfile.mkdtemp(prefix="hd-plug-")
+    os.makedirs(os.path.join(home, "plugins"))
+    shutil.copytree(os.path.join(FIX, "com.handdeck.test.sdPlugin"), os.path.join(home, "plugins", "com.handdeck.test.sdPlugin"))
+    return home
+
+
+@test(87, "1.0.3: PLUGINS: a real plugin (made with Elgato's own Stream Deck SDK) runs in HandDeck: its keys show what "
+          "it sends, a press reaches it, its settings and its settings page work, it stops with HandDeck")
+def _():
+    import shutil
+    import socket
+    import base64
+    import struct
+    from handdeck import sdplugins as S
+    node = shutil.which("node")
+    if not node:
+        return True, "skipped: no Node.js on this machine"
+    os.environ["HANDDECK_NODE"] = node
+    res = {}
+    home = _plugin_home()
+    logs = []
+    h = S.Host(home, logs.append, "test")
+    try:
+        keys = [{"ctx": "ctxA0001", "plugin": "com.handdeck.test", "action": "com.handdeck.test.counter", "page": "MY",
+                 "col": 0, "row": 0},
+                {"ctx": "ctxB0001", "plugin": "com.handdeck.test", "action": "com.handdeck.test.toggle", "page": "MY",
+                 "col": 1, "row": 0, "settings": {"from": "profile"}}]
+        h.set_layout(keys)
+        vis = {"ctxA0001", "ctxB0001"}
+
+        def run(secs, cond):
+            t0 = time.time()
+            while time.time() - t0 < secs:
+                h.set_visible(vis)
+                h.tick()
+                if cond():
+                    return True
+                time.sleep(0.02)
+            return False
+        res["it starts, connects and shows its title"] = run(20, lambda: h.view("ctxA0001")["title"] == "N 0")
+        res["no note on a running key"] = h.view("ctxA0001")["note"] is None
+        res["the first settings came from the profile"] = h.store.key("ctxB0001")["settings"] == {"from": "profile"}
+        h.key_down("ctxA0001")
+        seen = []
+        res["a press: the plugin counts, saves it"] = run(5, lambda: (seen.append(h.view("ctxA0001")["mark"]) or True) and
+                                                          h.view("ctxA0001")["title"] == "N 1" and
+                                                          h.store.key("ctxA0001")["settings"] == {"count": 1})
+        run(1, lambda: (seen.append(h.view("ctxA0001")["mark"]) or True) and "ok" in seen)
+        res["... and shows its OK mark"] = "ok" in seen
+        res["the release (keyUp): its new picture"] = run(5, lambda: bool(h.keys["ctxA0001"].img))
+        h.key_down("ctxB0001")
+        res["a two-state key turns over at the release"] = run(3, lambda: h.store.key("ctxB0001")["state"] == 1)
+        res["its global settings kept"] = run(3, lambda: h.store.glob("com.handdeck.test").get("runs") == 1)
+        moved = [dict(keys[0], col=2), keys[1]]
+        h.set_layout(moved)
+        res["a key moved to another place shows again there"] = run(3, lambda: h.keys["ctxA0001"].appeared and
+                                                                   h.keys["ctxA0001"].col == 2)
+        h.set_layout(keys)
+        run(3, lambda: h.keys["ctxA0001"].appeared and h.keys["ctxA0001"].col == 0)
+        # its settings page, as CUSTOMIZE HANDDECK opens it
+        url, pid = h.pi_open("ctxA0001")
+        boot = h.pi_bootstrap(pid)
+        res["the settings page's address and start"] = url.startswith("/plugin/com.handdeck.test/ui/settings.html?pi=") and \
+            "registerPropertyInspector" in boot and "</script>" in boot and boot.count("<script>") == 1
+        s = socket.create_connection(("127.0.0.1", h.port), timeout=5)
+        s.sendall(("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
+                   "Sec-WebSocket-Version: 13\r\n\r\n" % base64.b64encode(os.urandom(16)).decode()).encode())
+        r = b""
+        while b"\r\n\r\n" not in r:
+            r += s.recv(1024)
+
+        def send(o):
+            data = json.dumps(o).encode()
+            n = len(data)
+            m = os.urandom(4)
+            s.sendall(bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0xFE]) + struct.pack(">H", n)) + m +
+                      bytes(b ^ m[i % 4] for i, b in enumerate(data)))
+
+        def recv_until(ev, secs=5):
+            t0 = time.time()
+            s.settimeout(0.2)
+            while time.time() - t0 < secs:
+                h.tick()
+                try:
+                    hd = s.recv(2)
+                    n = hd[1] & 0x7F
+                    if n == 126:
+                        n = struct.unpack(">H", s.recv(2))[0]
+                    b = b""
+                    while len(b) < n:
+                        b += s.recv(n - len(b))
+                    msg = json.loads(b)
+                    if msg.get("event") == ev:
+                        return msg
+                except socket.timeout:
+                    pass
+            return None
+        send({"event": "registerPropertyInspector", "uuid": pid})
+        send({"event": "getSettings", "context": pid})
+        m = recv_until("didReceiveSettings")
+        res["the page gets the key's settings"] = bool(m) and m["payload"]["settings"] == {"count": 1}
+        send({"event": "setSettings", "context": pid, "payload": {"count": 5}})
+        res["what the page sets reaches the plugin"] = run(5, lambda: h.view("ctxA0001")["title"] == "S 5")
+        send({"event": "sendToPlugin", "context": pid, "action": "com.handdeck.test.counter", "payload": {"ask": "echo"}})
+        m = recv_until("sendToPropertyInspector")
+        res["page <-> plugin messages"] = bool(m) and m["payload"].get("echo") == "hello from the plugin"
+        s.close()
+        # a stranger registering is closed
+        s2 = socket.create_connection(("127.0.0.1", h.port), timeout=5)
+        s2.sendall(("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
+                    "Sec-WebSocket-Version: 13\r\n\r\n" % base64.b64encode(os.urandom(16)).decode()).encode())
+        time.sleep(0.1)
+        s2.recv(4096)
+        data = json.dumps({"event": "registerPlugin", "uuid": "GUESS"}).encode()
+        mk = os.urandom(4)
+        s2.sendall(bytes([0x81, 0x80 | len(data)]) + mk + bytes(b ^ mk[i % 4] for i, b in enumerate(data)))
+        s2.settimeout(2)
+        try:
+            gone = s2.recv(10) == b""
+        except OSError:
+            gone = True
+        res["someone guessing its way in is closed"] = gone
+        s2.close()
+        proc = h.procs["com.handdeck.test"].popen
+        h.set_layout([])
+        res["no key needs it: it stops"] = proc.poll() is not None or (proc.wait(5) is not None)
+        h.set_layout(keys)
+        run(20, lambda: h.view("ctxA0001")["note"] is None)
+        proc = h.procs["com.handdeck.test"].popen
+    finally:
+        h.stop()
+    res["it stops with HandDeck"] = proc is None or proc.poll() is not None
+    with open(os.path.join(home, "plugins", "settings.json"), encoding="utf-8") as f:
+        saved = json.load(f)
+    res["settings written for the next start"] = saved["keys"]["ctxA0001"]["settings"] == {"count": 5}
+    res["its own log file"] = os.path.isfile(os.path.join(home, "plugins", "logs", "com.handdeck.test.log"))
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(91, "1.0.3: PLUGINS: an older web-page plugin runs in Microsoft Edge with no window (from CUSTOMIZE HANDDECK's "
+          "server, this PC only): it connects, shows its title, gets your press, and Edge closes with it")
+def _():
+    import shutil
+    from handdeck import sdplugins as S, customize as CZ
+    br = os.environ.get("HANDDECK_BROWSER") or S.browser_path() or shutil.which("google-chrome") or shutil.which("chromium")
+    if not br:
+        return True, "skipped: no Edge or Chrome on this machine"
+    old_br, old_args = os.environ.get("HANDDECK_BROWSER"), os.environ.get("HANDDECK_BROWSER_ARGS")
+    os.environ["HANDDECK_BROWSER"] = br
+    if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+        os.environ["HANDDECK_BROWSER_ARGS"] = "--no-sandbox"          # a Linux test machine running as root
+    res = {}
+    home = tempfile.mkdtemp(prefix="hd-web-")
+    os.makedirs(os.path.join(home, "plugins"))
+    shutil.copytree(os.path.join(FIX, "com.handdeck.webtest.sdPlugin"), os.path.join(home, "plugins", "com.handdeck.webtest.sdPlugin"))
+    h = S.Host(home, lambda m: None, "test")
+    cz = CZ.Customize(home, lambda m: None, "test", lambda: {}, None, h)
+    h.web = lambda: ("http://127.0.0.1:%d" % cz.port) if cz.start() else None
+    proc = None
+    try:
+        h.set_layout([{"ctx": "webk0001", "plugin": "com.handdeck.webtest", "action": "com.handdeck.webtest.tick", "page": "MY"}])
+
+        def run(secs, cond):
+            t0 = time.time()
+            while time.time() - t0 < secs:
+                h.set_visible({"webk0001"})
+                h.tick()
+                if cond():
+                    return True
+                time.sleep(0.05)
+            return False
+        res["it connects and shows its title"] = run(40, lambda: h.view("webk0001")["title"] == "WEB 0")
+        h.key_down("webk0001")
+        res["your press reaches it"] = run(5, lambda: h.view("webk0001")["title"] == "WEB 1")
+        res["a page started without HandDeck's key isn't one"] = h.run_bootstrap("0" * 32) is None
+        proc = h.procs["com.handdeck.webtest"].popen
+    finally:
+        h.stop()
+        cz.server.shutdown()
+        for k, v in (("HANDDECK_BROWSER", old_br), ("HANDDECK_BROWSER_ARGS", old_args)):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    time.sleep(0.5)
+    res["Edge closes with it"] = proc is None or proc.poll() is not None
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(88, "1.0.3: PLUGINS: a .streamDeckPlugin file is added safely, the Stream Deck app's plugins are copied (the app's "
+          "stay), CUSTOMIZE HANDDECK serves their pictures and settings pages only from their own folder")
+def _():
+    import shutil
+    import zipfile
+    import urllib.request
+    from handdeck import sdplugins as S, customize as CZ
+    res = {}
+    home = tempfile.mkdtemp(prefix="hd-add-")
+    old_app = os.environ.get("APPDATA")
+    os.environ["APPDATA"] = os.path.join(home, "appdata")
+    try:
+        app = os.path.join(home, "appdata", "Elgato", "StreamDeck", "Plugins")
+        os.makedirs(app)
+        shutil.copytree(os.path.join(FIX, "com.handdeck.test.sdPlugin"), os.path.join(app, "com.handdeck.test.sdPlugin"))
+        h = S.Host(home, lambda m: None, "test")
+        d = h.describe()
+        res["the app's plugin is offered"] = [p["uuid"] for p in d["app"]] == ["com.handdeck.test"] and not d["plugins"]
+        summ = h.import_app("com.handdeck.test")
+        res["copied into HandDeck"] = summ["uuid"] == "com.handdeck.test" and "com.handdeck.test" in h.mans and \
+            os.path.isdir(os.path.join(app, "com.handdeck.test.sdPlugin"))
+        h.remove("com.handdeck.test")
+        res["removed again (the app's copy stays)"] = not h.mans and os.path.isdir(os.path.join(app, "com.handdeck.test.sdPlugin"))
+        zp = os.path.join(home, "t.streamDeckPlugin")
+        with zipfile.ZipFile(zp, "w") as z:
+            for root, _d, files in os.walk(os.path.join(FIX, "com.handdeck.test.sdPlugin")):
+                for f in files:
+                    full = os.path.join(root, f)
+                    z.write(full, os.path.relpath(full, FIX))
+        res["a .streamDeckPlugin file is added"] = h.install(zp)["uuid"] == "com.handdeck.test"
+        evil = os.path.join(home, "evil.streamDeckPlugin")
+        with zipfile.ZipFile(evil, "w") as z:
+            z.writestr("com.x.sdPlugin/manifest.json", "{}")
+            z.writestr("com.x.sdPlugin/../../../evil.txt", "x")
+        try:
+            h.install(evil)
+            res["one that would unpack outside is refused"] = False
+        except ValueError:
+            res["one that would unpack outside is refused"] = not os.path.exists(os.path.join(home, "evil.txt"))
+        two = os.path.join(home, "two.streamDeckPlugin")
+        with zipfile.ZipFile(two, "w") as z:
+            z.writestr("a.sdPlugin/manifest.json", "{}")
+            z.writestr("b.sdPlugin/manifest.json", "{}")
+        try:
+            h.install(two)
+            res["a file with two plugins is refused"] = False
+        except ValueError:
+            res["a file with two plugins is refused"] = True
+        cz = CZ.Customize(home, lambda m: None, "test", lambda: {}, None, h)
+        cz.start()
+        base = "http://127.0.0.1:%d" % cz.port
+        st = json.loads(urllib.request.urlopen(urllib.request.Request(
+            base + "/api/plugins", data=b"{}", headers={"X-HandDeck-Token": cz.token, "Host": "127.0.0.1:%d" % cz.port})).read())
+        res["the window gets the plugins"] = st["ok"] and [p["uuid"] for p in st["plugins"]] == ["com.handdeck.test"]
+
+        def get(path):
+            try:
+                r = urllib.request.urlopen(base + path)
+                return r.status, r.read(), r.headers
+            except urllib.error.HTTPError as e:
+                return e.code, b"", e.headers
+        code, body, _hd = get("/plugin-icon/com.handdeck.test/com.handdeck.test.counter.png")
+        res["an action's picture"] = code == 200 and body[:4] == b"\x89PNG"
+        code, body, hdr = get("/plugin/com.handdeck.test/ui/settings.html")
+        res["its settings page (no start without a page id)"] = code == 200 and b"registerPropertyInspector" not in body and \
+            "frame-ancestors 'self'" in (hdr.get("Content-Security-Policy") or "")
+        h.set_layout([{"ctx": "ctxZ0001", "plugin": "com.handdeck.test", "action": "com.handdeck.test.counter", "page": "MY"}])
+        url, pid = h.pi_open("ctxZ0001")
+        code, body, _hd = get(url)
+        res["... with its start when the window opened it"] = code == 200 and b"registerPropertyInspector" in body and \
+            body.lower().rfind(b"</body>") > body.find(b"connectElgatoStreamDeckSocket")
+        res["nothing outside its folder"] = get("/plugin/com.handdeck.test/../../plugins/settings.json")[0] == 404 and \
+            get("/plugin/com.handdeck.test/%2e%2e/%2e%2e/x")[0] == 404 and get("/plugin/com.handdeck.test/logs/a.log")[0] == 404
+        req = urllib.request.Request(base + "/api/upload?kind=pack&name=t.streamDeckIconPack",
+                                     data=open(_make_pack(home), "rb").read(),
+                                     headers={"X-HandDeck-Token": cz.token, "Content-Type": "application/octet-stream"})
+        up = json.loads(urllib.request.urlopen(req).read())
+        res["an icon pack sent from the window"] = up.get("pack") == "com.handdeck.testpack" and \
+            any(p["id"] == "com.handdeck.testpack" for p in up["packs"])
+        code, body, _hd = get("/pack/com.handdeck.testpack/star.svg")
+        try:
+            import resvg_py  # noqa: F401
+            res["an SVG icon comes as a PNG (no SVG runs in the window)"] = code == 200 and body[:4] == b"\x89PNG"
+        except ImportError:
+            pass
+        noauth = urllib.request.Request(base + "/api/upload?kind=pack&name=x", data=b"x")
+        try:
+            urllib.request.urlopen(noauth)
+            res["no upload without the window's key"] = False
+        except urllib.error.HTTPError as e:
+            res["no upload without the window's key"] = e.code == 403
+        cz.server.shutdown()
+        h.stop()
+    finally:
+        if old_app is None:
+            os.environ.pop("APPDATA", None)
+        else:
+            os.environ["APPDATA"] = old_app
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(89, "1.0.3: PLUGINS on the panel: a plugin key shows its picture and title (STARTING, PLUGIN STOPPED, the OK "
+          "mark), only your press reaches the plugin, and a key of an imported Stream Deck profile works when HandDeck "
+          "has that plugin")
+def _():
+    from handdeck import sdplugins as S, panel as P, model as Mo, streamdeck as SD, main as Mm
+    from PIL import ImageDraw
+    res = {}
+    home = _plugin_home()
+    h = S.Host(home, lambda m: None, "test")
+    old = P.PLUGINS
+    P.PLUGINS = h
+    try:
+        h.set_layout([{"ctx": "ctxP0001", "plugin": "com.handdeck.test", "action": "com.handdeck.test.counter", "page": "MY"},
+                      {"ctx": "ctxP0002", "plugin": "com.nothere", "action": "com.nothere.x", "page": "MY"}])
+        res["a key of a plugin HandDeck lacks says so"] = h.view("ctxP0002")["note"] == "PLUGIN NOT ADDED"
+        v = h.view("ctxP0001")
+        res["a key whose plugin starts: its manifest picture, STARTING"] = v["pic"] is not None and v["note"] == "STARTING"
+        from PIL import Image
+        img = Image.new("RGBA", (300, 200), (0, 0, 0, 255))
+        P._draw_plugin_key(ImageDraw.Draw(img), img, (10, 10, 190, 140), {"kind": "plugin", "ctx": "ctxP0001"}, False, False)
+        res["drawn on the panel"] = img.getpixel((100, 75))[:3] != (0, 0, 0)
+        h.keys["ctxP0001"].mark = ("ok", time.time() + 1)
+        res["the OK mark"] = h.view("ctxP0001")["mark"] == "ok"
+        s1 = h.sig(["ctxP0001"])
+        h.keys["ctxP0001"].ptitle[0] = "HI"
+        h.keys["ctxP0001"].rev += 1
+        res["what it shows changes: the panel draws again"] = h.sig(["ctxP0001"]) != s1
+        pic = P.plugin_key_picture("ctxP0001")
+        res["CUSTOMIZE HANDDECK's picture of it"] = pic is not None and pic.size == (144, 144)
+        note = h.key_down("ctxP0001")
+        res["a press while it isn't connected: a note, nothing sent"] = note in ("PLUGIN STARTING", "PLUGIN STOPPED") and \
+            h.keys["ctxP0001"].down is None
+    finally:
+        P.PLUGINS = old
+        h.stop()
+    k = Mo._key_from_json({"kind": "plugin", "plugin": "com.a.b", "action": "com.a.b.c", "ctx": "abcd1234",
+                           "title": "Scene 1", "label": "scene", "icon": "pack:x/y.png", "settings": {"s": 1}})
+    res["layout.json keeps a plugin key"] = k == {"kind": "plugin", "plugin": "com.a.b", "action": "com.a.b.c",
+                                                  "ctx": "abcd1234", "label": "SCENE", "title": "Scene 1",
+                                                  "settings": {"s": 1}, "icon": "pack:x/y.png"}
+    res["... but not a broken one"] = Mo._key_from_json({"kind": "plugin", "plugin": "../x", "action": "a.b", "ctx": "abcd1234"}) is None \
+        and Mo._key_from_json({"kind": "plugin", "plugin": "a.b", "action": "a.b.c", "ctx": "x"}) is None
+    old_lookup = SD.PLUGIN_LOOKUP
+    SD.PLUGIN_LOOKUP = lambda a: "com.elgato.obs" if a == "com.elgato.obs.scene" else None
+    try:
+        top = {"Name": "Stream", "Device": {"Model": "20GBA9901"}, "Pages": {"Pages": ["p1"]}}
+        page = {"Name": "OBS", "Controllers": [{"Type": "Keypad", "Actions": {
+            "0,0": {"UUID": "com.elgato.obs.scene", "Settings": {"scene": "Cockpit"}, "States": [{"Title": "Cockpit"}]},
+            "1,0": {"UUID": "com.other.thing", "States": [{"Title": "Other"}]}}}]}
+        d1 = SD.clean(SD.from_manifests(top, lambda pid: page))
+        d2 = SD.clean(SD.from_manifests(top, lambda pid: page))
+        k0, k1 = d1["pages"][0]["keys"][0], d1["pages"][0]["keys"][1]
+        res["an imported profile's plugin key works, with its settings"] = k0["kind"] == "plugin" and \
+            k0["plugin"] == "com.elgato.obs" and k0["settings"] == {"scene": "Cockpit"} and k0["title"] == "Cockpit"
+        res["... the same key keeps its own id (its settings) at every import"] = k0["ctx"] == d2["pages"][0]["keys"][0]["ctx"]
+        res["a plugin HandDeck lacks stays greyed out"] = k1["kind"] == "foreign"
+    finally:
+        SD.PLUGIN_LOOKUP = old_lookup
+    src = open(Mm.__file__, encoding="utf-8").read()
+    press = src.split('if btn is not None and btn["kind"] == "plugin":', 1)[1][:300] if 'btn["kind"] == "plugin"' in src else ""
+    res["a press on a plugin key goes to the plugin (and nothing else)"] = "self.plugins.key_down(btn[\"ctx\"])" in press and \
+        'return "done"' in press
+    res["the pages' plugin keys reach the host"] = "sync_plugins()" in src.split("def apply_layout():", 1)[1][:1400]
+    res["both loops: visible keys, held keys, the plugins' work"] = src.count("plugins_pass(") >= 3 and \
+        'plugins_pass(now, [ex.pointer.pressed])' in src and 'state.get("laser_down"), ex.pointer.pressed])' in src
+    res["they stop with HandDeck"] = src.count("plug.stop()") >= 5
+    ed = open(os.path.join(os.path.dirname(Mm.__file__), "editor", "index.html"), encoding="utf-8").read()
+    res["the window: PLUGINS & ICONS, the notice, cards, the settings page, the pack icons"] = \
+        'data-v="plugins"' in ed and "Plugins are other people's programs." in ed and 'g:"Plugins"' in ed and \
+        'id="piFrame"' in ed and "function packPick" in ed and 'k.kind==="plugin"&&ID_RE.test' in ed
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(90, "1.0.3: PLUGINS: Node.js for JavaScript plugins comes from nodejs.org and only when it matches its SHA-256 "
+          "(on the build machine: fetched for real)")
+def _():
+    from handdeck import sdplugins as S
+    res = {}
+    ver, sha = S.NODE[S.NODE_DEFAULT]
+    res["a fixed version and SHA-256"] = len(sha) == 64 and all(c in "0123456789abcdef" for c in sha) and ver.startswith("24.")
+    src = open(S.__file__, encoding="utf-8").read().split("def _fetch(", 1)[1][:2600]
+    res["checked before it is used"] = "if got != want:" in src and 'node.exe.ok' in src and "nodejs.org/dist/v" in src
+    if os.environ.get("GITHUB_ACTIONS") and os.name == "nt":
+        home = tempfile.mkdtemp(prefix="hd-node-")
+        n = S.Node(home, lambda m: None)
+        old = os.environ.pop("HANDDECK_NODE", None)
+        try:
+            done = []
+            n.fetch(done=done.append)
+            t0 = time.time()
+            while not done and time.time() - t0 < 300:
+                time.sleep(0.5)
+            if n.error and ("SHA-256" in n.error):
+                res["nodejs.org's file matches the SHA-256 (%s)" % n.error] = False
+            elif n.error:
+                res["(nodejs.org didn't answer: %s)" % n.error[:80]] = True
+            else:
+                import subprocess
+                p = n.path("24")
+                out = subprocess.run([p, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+                res["fetched, checked, runs (%s)" % out] = out == "v" + ver
+        finally:
+            if old:
+                os.environ["HANDDECK_NODE"] = old
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(92, "1.0.3: the pictures you put on your Stream Deck's keys come along: a profile followed live, a profile file "
+          "or one opened in CUSTOMIZE HANDDECK keeps them in HandDeck's own pack (once), and the keys show them")
+def _():
+    import io
+    import zipfile
+    from PIL import Image
+    from handdeck import streamdeck as SD, iconpacks, icons, customize as CZ
+    res = {}
+    home = tempfile.mkdtemp(prefix="hd-keypics-")
+    prof = os.path.join(home, "Stream.sdProfile")
+    page_dir = os.path.join(prof, "Profiles", "P1UUID")
+    os.makedirs(os.path.join(page_dir, "Images"))
+    b = io.BytesIO()
+    Image.new("RGBA", (144, 144), (10, 200, 90, 255)).save(b, "PNG")
+    png = b.getvalue()
+    open(os.path.join(page_dir, "Images", "QT.png"), "wb").write(png)
+    json.dump({"Name": "Stream", "Device": {"Model": "20GBA9901"}, "Pages": {"Pages": ["p1uuid"]}},
+              open(os.path.join(prof, "manifest.json"), "w"))
+    json.dump({"Name": "Flight", "Controllers": [{"Type": "Keypad", "Actions": {
+        "0,0": {"UUID": SD.PLUGIN + "trigger", "Settings": {"action_name": "v_toggle_quantum_mode"},
+                "States": [{"Image": "Images/QT.png", "Title": "QT"}]},
+        "1,0": {"UUID": SD.PLUGIN + "trigger", "Settings": {"action_name": "v_toggle_quantum_mode"},
+                "States": [{"Image": "../../../../evil.png", "Title": "X"}]},
+        "2,0": {"UUID": "com.other.thing", "States": [{"Image": "Images/QT.png", "Title": "Other"}]}}}]},
+              open(os.path.join(page_dir, "manifest.json"), "w"))
+    old = SD.PICTURES
+    SD.PICTURES = lambda raw, rel, name, tags: iconpacks.keep_picture(home, raw, rel, name, tags)
+    try:
+        d = SD.clean(SD.from_profile_dir(prof))
+        k0, k1, k2 = d["pages"][0]["keys"][:3]
+        res["a followed profile's key picture is kept and shown"] = isinstance(k0.get("icon"), str) and \
+            k0["icon"].startswith("pack:%s/" % iconpacks.MINE) and iconpacks.resolve(home, k0["icon"]) is not None
+        res["... never one from outside the profile"] = not k1.get("icon")
+        res["... a greyed-out key gets none"] = k2["kind"] == "foreign" and not k2.get("icon")
+        again = SD.clean(SD.from_profile_dir(prof))["pages"][0]["keys"][0]["icon"]
+        res["the same picture is the same file (kept once)"] = again == k0["icon"] and \
+            len(iconpacks.icons(home, iconpacks.MINE)) == 1
+        zp = os.path.join(home, "Stream.streamDeckProfile")
+        with zipfile.ZipFile(zp, "w") as z:
+            for root, _d, files in os.walk(prof):
+                for f in files:
+                    full = os.path.join(root, f)
+                    z.write(full, os.path.relpath(full, home))
+        dz = SD.from_profile_file(zp)
+        res["a profile file brings it too"] = dz["pages"][0]["keys"][0].get("icon") == k0["icon"]
+        icons.HOME = home
+        ic = icons.get(k0["icon"], 58, (255, 255, 255, 255))
+        res["the key draws it"] = ic is not None and ic.getpixel((29, 29))[1] > 150
+        cz = CZ.Customize(home, lambda m: None, "test", lambda: {}, None, None)
+        cz.start()
+        import urllib.request
+        b2 = io.BytesIO()
+        Image.new("RGBA", (144, 144), (200, 20, 20, 255)).save(b2, "PNG")
+        req = urllib.request.Request("http://127.0.0.1:%d/api/upload?kind=keypic&name=a.png&title=Rec&tag=Stream" % cz.port,
+                                     data=b2.getvalue(), headers={"X-HandDeck-Token": cz.token,
+                                                                  "Content-Type": "application/octet-stream"})
+        up = json.loads(urllib.request.urlopen(req).read())
+        res["a picture from a profile opened in the window"] = str(up.get("icon", "")).startswith("pack:" + iconpacks.MINE) and \
+            len(iconpacks.icons(home, iconpacks.MINE)) == 2
+        try:
+            urllib.request.urlopen(urllib.request.Request(req.full_url, data=b"not a picture",
+                                                          headers={"X-HandDeck-Token": cz.token}))
+            res["... not something that isn't a picture"] = False
+        except urllib.error.HTTPError as e:
+            res["... not something that isn't a picture"] = e.code == 400
+        cz.server.shutdown()
+    finally:
+        SD.PICTURES = old
+        icons.HOME = None
+    ed = open(os.path.join(os.path.dirname(SD.__file__), "editor", "index.html"), encoding="utf-8").read()
+    res["the window's profile import sends them"] = "async function keyPictures(" in ed and "kind=keypic" in ed
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

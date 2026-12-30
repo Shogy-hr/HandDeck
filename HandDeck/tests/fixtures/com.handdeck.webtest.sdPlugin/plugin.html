@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>web test plugin</title></head>
+<body>
+<script>
+var ws = null, n = 0;
+function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent, inInfo) {
+  ws = new WebSocket("ws://127.0.0.1:" + inPort);
+  ws.onopen = function () { ws.send(JSON.stringify({event: inRegisterEvent, uuid: inPluginUUID})); };
+  ws.onmessage = function (e) {
+    var m = JSON.parse(e.data);
+    if (m.event === "willAppear") ws.send(JSON.stringify({event: "setTitle", context: m.context, payload: {title: "WEB 0"}}));
+    if (m.event === "keyUp") { n++; ws.send(JSON.stringify({event: "setTitle", context: m.context, payload: {title: "WEB " + n}})); }
+  };
+}
+</script>
+</body></html>

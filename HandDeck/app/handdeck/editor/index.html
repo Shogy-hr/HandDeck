@@ -175,6 +175,42 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 .srange{width:240px;accent-color:#d6c56b;cursor:pointer}
 .sval{min-width:130px;text-align:center;font:700 16px var(--ff);letter-spacing:.04em;color:#f1fbf9;white-space:pre-line}
 @media(max-width:980px){.sv{grid-template-columns:1fr}.sv-nav{position:static;flex-direction:row;flex-wrap:wrap}.sv-nav small{display:none}.srow{grid-template-columns:1fr}.srow .sc{grid-column:1;grid-row:auto;justify-content:flex-start;flex-wrap:wrap}}
+/* Customize HandDeck: STREAM DECK PLUGINS and ICON PACKS */
+.k.plug{--kb:#0a1515;padding:0;overflow:hidden}
+.k.plug .plk{position:absolute;top:6%;left:50%;transform:translateX(-50%);height:88%;aspect-ratio:1;border-radius:1.2cqw;object-fit:cover}
+.k.plug b.pt{position:absolute;left:4%;right:4%;bottom:9%;text-transform:none;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000;font-size:calc(2.2cqw * var(--ks,1))}
+.k.plug small{left:auto;right:1cqw;top:.5cqw;bottom:auto;color:var(--dim)}
+.card .k.plug b.pt{font-size:11px}
+.k.plug.live b.pt{display:none}
+.card .k.plug small{font-size:8px;top:2px;right:4px}
+#keyBox input.free{text-transform:none;width:18em}
+#piRow{display:block}
+#piFrame{width:100%;min-height:260px;border:1px solid var(--line);border-radius:8px;background:#2d2d2d;color-scheme:dark}
+.packbar{display:flex;gap:8px;margin:8px 0 6px}
+.packbar select{flex:1;min-width:0}
+.packbar input{flex:1;min-width:0}
+.icons .pk i{background:var(--u) center/contain no-repeat;-webkit-mask:none;mask:none;width:30px;height:30px}
+.icons .more{grid-column:1/-1;color:var(--dimtx);font-size:13px;text-align:center;padding:4px}
+.plgrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;padding:0 0 22px}
+@media(max-width:980px){.plgrid{grid-template-columns:1fr}}
+.plrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.plrow:first-child{border-top:0}
+.plrow img{width:44px;height:44px;border-radius:8px;flex:none;background:#06181a;object-fit:contain}
+.plrow .pn{flex:1;min-width:0}
+.plrow .pn b{font:700 16px var(--ff);letter-spacing:.04em;color:#f1fbf9}
+.plrow .pn small{display:block;color:var(--dimtx);font-size:13.5px}
+.plrow .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.plrow .btn{padding:6px 10px;min-height:34px}
+.chip{display:inline-block;font:700 11px var(--ff);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:3px 6px 0 0;color:var(--dimtx)}
+.chip.ok{color:#79e0b4;border-color:#2f6b55}
+.chip.bad{color:#f0965a;border-color:#7a4a2a}
+.plwarn{color:#f0b47a;font-size:13.5px;margin-top:4px}
+.warnbox{border-color:#d6a24a;background:#2a2410;color:#efe2c0}
+.warnbox label{display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:700;color:#f6ecb2;cursor:pointer}
+.box h3{font:700 16px var(--ff);letter-spacing:.08em;text-transform:uppercase;color:#cfe5e1;margin:16px 0 4px}
+.licbox{position:fixed;inset:8% 10%;background:var(--pan);border:2px solid var(--gold);border-radius:12px;padding:16px;z-index:50;display:flex;flex-direction:column;gap:10px}
+.licbox pre{flex:1;overflow:auto;white-space:pre-wrap;font:13px ui-monospace,Consolas,monospace;color:#cfe5e1;margin:0}
+.licbox.hidden{display:none}
 </style>
 </head>
 <body>
@@ -184,7 +220,7 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
  <label class="sel">Deck <select id="deckSel" aria-label="Deck"></select></label>
  <label class="sel">Theme <select id="theme" aria-label="Theme"></select></label>
 </header>
-<nav class="vtabs hidden" id="vtabs" aria-label="Customize HandDeck"><button type="button" class="vt on" data-v="keys">Keys</button><button type="button" class="vt" data-v="settings">Settings</button></nav>
+<nav class="vtabs hidden" id="vtabs" aria-label="Customize HandDeck"><button type="button" class="vt on" data-v="keys">Keys</button><button type="button" class="vt" data-v="settings">Settings</button><button type="button" class="vt" data-v="plugins">Plugins &amp; icons</button></nav>
 <main id="keysView">
 <div class="banner hidden" id="shared"><b id="sharedText"></b><button class="btn gold" id="sharedLoad">Open it</button><button class="btn" id="sharedNo">Keep mine</button></div>
 <p class="intro">A virtual HandDeck. <b>Drag a card onto a key</b> to put it there, drag a key onto another key to <b>swap</b> them, or onto a tab to move it to that page. Tap a key to rename it or change it. Pick <b>Deck</b> at the top for the shape of any Stream Deck (+, XL, MK.2, Mini, Neo, + XL), start from StarDeck's pages for it, or <b>open your own Stream Deck profile</b>. Your work stays in this browser; share it as a link or download it for HandDeck.</p>
@@ -210,12 +246,15 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
   <section class="box hidden" id="keyBox">
    <h2><span id="keyTitle">Key</span><span class="sp"></span><button class="btn" id="keyDone">Done</button></h2>
    <div class="what" id="keyWhat"></div>
-   <div class="row"><label for="label">Label</label><input type="text" id="label" maxlength="12"></div>
+   <div class="row"><label for="label" id="labelName">Label</label><input type="text" id="label" maxlength="12"></div>
    <div class="row hidden" id="gotoRow"><label for="target">Opens</label><select id="target"></select></div>
    <div class="row hidden" id="lookRow"><label for="look">Looks</label><select id="look"><option value="number">Number</option><option value="bar">Number and bar</option><option value="fill">Fills up</option><option value="ring">Ring</option><option value="arc">Arc</option></select></div>
    <div class="row hidden" id="viewRow"><label for="startView">Starts on</label><select id="startView"></select></div>
    <div class="row" id="holdRow"><label><input type="checkbox" id="hold"> Hold to confirm (1.5 s)</label><label><input type="checkbox" id="held"> Keep it held down 1.5 s</label></div>
-   <div id="iconRow"><label>Icon</label><div class="icons" id="icons"></div></div>
+   <div id="iconRow"><label>Icon</label><div class="icons" id="icons"></div>
+    <div class="packbar hidden" id="packBar"><select id="packSel" aria-label="Icon pack"></select><input type="search" id="packQ" placeholder="Search the pack" aria-label="Search the icon pack"></div>
+    <div class="icons hidden" id="packIcons"></div></div>
+   <div class="row hidden" id="piRow"><label>The plugin's own settings</label><iframe id="piFrame" title="The plugin's settings for this key"></iframe></div>
    <div class="row"><button class="btn" id="keyDel">Remove key</button></div>
   </section>
   <section class="box hidden" id="hdBox">
@@ -261,6 +300,28 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
  <section class="box"><h2 id="svTitle">Settings</h2><div id="svRows"></div></section>
 </div>
 </main>
+<main id="plView" class="hidden">
+<p class="intro">Stream Deck plugins and icon packs on HandDeck's keys. A plugin you add here works on HandDeck as on a Stream Deck: put its keys on a page (KEYS, the Plugins cards), set each one up there and save. Icon packs give any key a picture.</p>
+<div class="plgrid">
+ <section class="box">
+  <h2>Plugins</h2>
+  <div class="how warnbox" id="plNotice"><b>Plugins are other people's programs.</b> HandDeck runs a plugin you add on this PC, passes your own key presses to it and shows what it sends back. HandDeck never presses a plugin's key by itself. What a plugin does is up to the plugin's maker and to you: a plugin that presses keys in Star Citizen for you may be against the game's rules. Add only plugins you trust.<label><input type="checkbox" id="plOk"> I understand</label></div>
+  <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn gold" id="plAdd" disabled>Add a plugin file…</button><input type="file" id="plFile" accept=".streamDeckPlugin,.zip" class="hidden"><button class="btn" id="plRefresh">Look again</button></div>
+  <div id="plNode"></div>
+  <div id="plList"></div>
+  <h3>From your Stream Deck app</h3>
+  <p class="hint" id="plAppHint"></p>
+  <div id="plApp"></div>
+ </section>
+ <section class="box">
+  <h2>Icon packs</h2>
+  <p class="hint">Icon packs from your Stream Deck app (free or bought on Elgato Marketplace) show up here by themselves. Their icons go on any key: tap a key on the KEYS page and pick a pack under Icon. Animated icons move on the panel. HandDeck only reads the packs on this PC; each pack's licence says how you may use its icons.</p>
+  <div class="row" style="display:flex;gap:8px;margin:10px 0"><button class="btn" id="packAdd">Add an icon pack file…</button><input type="file" id="packFile" accept=".streamDeckIconPack,.zip" class="hidden"></div>
+  <div id="packList"></div>
+ </section>
+</div>
+<div class="licbox hidden" id="licBox" role="dialog" aria-label="Icon pack licence"><b id="licName"></b><pre id="licText"></pre><button class="btn" id="licClose">Close</button></div>
+</main>
 <input type="file" id="myIcon" accept="image/png,image/jpeg" class="hidden">
 <div id="trash">Drop here to remove</div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -304,12 +365,26 @@ function iconOf(k){if(!k)return null;if(k.icon)return k.icon;
  if(k.kind==="goto"){const t=String(k.target||"");return t.startsWith("SOCIAL")?"goto_social":"goto_"+t.toLowerCase()}
  if(k.kind==="trigger"){const a=actionOf(k.action);if(a&&a.icon)return a.icon;if(a&&a.guess)return a.guess;return k.action.startsWith("emote_")?"emote":null}
  if(k.kind==="toggle")return FIELD_ICON[k.field]||k.field;return k.kind}
-const MY=[];const isMine=n=>typeof n==="string"&&n.startsWith("my:");
-const iconUrl=n=>n&&isMine(n)?(MY.includes(n)?"/myicons/"+n.slice(3)+".png":null):n&&C.icons.includes(n)?"icons/"+n+".png":null;
+const MY=[];const isPack=n=>typeof n==="string"&&n.startsWith("pack:");const isMine=n=>typeof n==="string"&&(n.startsWith("my:")||isPack(n));
+const packUrl=n=>{const r=n.slice(5),i=r.indexOf("/");return i<0?null:"/pack/"+encodeURIComponent(r.slice(0,i))+"/"+r.slice(i+1).split("/").map(encodeURIComponent).join("/")};
+const iconUrl=n=>n&&isPack(n)?(HDL?packUrl(n):null):n&&isMine(n)?(MY.includes(n)?"/myicons/"+n.slice(3)+".png":null):n&&C.icons.includes(n)?"icons/"+n+".png":null;
+/* Stream Deck plugins (Customize HandDeck only): the plugins HandDeck has, their actions, a key's own id (ctx) */
+const PL={plugins:[],app:[],packs:[],bad:[],node:null};const PACKS={};
+const newCtx=()=>{const a=new Uint8Array(8);crypto.getRandomValues(a);return Array.from(a,b=>b.toString(16).padStart(2,"0")).join("")};
+const fresh=k=>{const n=clone(k);if(n&&n.kind==="plugin"&&!n.ctx)n.ctx=newCtx();return n};
+const plugOf=u=>PL.plugins.find(p=>p.uuid===u);const actOf=(u,a)=>{const p=plugOf(u);return p&&p.actions.find(x=>x.uuid===a)};
+const plIcon=(u,a)=>"/plugin-icon/"+encodeURIComponent(u)+"/"+encodeURIComponent(a)+".png";
 const SAMPLE=f=>{const x=DK.fields[f];if(!x)return "--";return x.kind==="Ratio01"||x.kind==="Gauge"?"100%":x.kind==="Bool"?"ON":x.kind==="Enum"?"···":"0"};
 function keyEl(k){const e=document.createElement("div");
  if(!k){e.className="k empty";const b=document.createElement("b");b.textContent="+";e.appendChild(b);return e}
  const add=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;e.appendChild(x);return x};
+ if(k.kind==="plugin"){e.className="k plug";const a=actOf(k.plugin,k.action),p=plugOf(k.plugin);
+  if(HDL){const im=add("img","plk");im.alt="";const fb=plIcon(k.plugin,k.action);const mine=k.icon&&iconUrl(k.icon);
+   im.src=mine||(k.ctx?"/plugin-key/"+k.ctx+".png?t="+Date.now():fb);if(!mine&&k.ctx)im.dataset.ctx=k.ctx;
+   im.onload=()=>{e.classList.toggle("live",im.src.indexOf("/plugin-key/")>=0)};
+   im.onerror=()=>{e.classList.remove("live");if(im.src.indexOf("/plugin-icon/")<0)im.src=fb;else im.style.visibility="hidden"}}
+  add("b","pt",k.title!=null&&k.title!==""?k.title:k.label||"");add("small","","PLUGIN");
+  e.title=(a?a.name:k.action)+" · "+(p?p.name:"a plugin HandDeck doesn't have");return e}
  if(k.kind==="gauge"){e.className="k disp"+(k.look==="fill"?" fill":"");if(k.look==="fill")e.style.setProperty("--fc",k.color||(k.field==="health"?"#aa0000":"var(--on0)"));add("b","",k.label||"");
   if(k.look==="ring"){add("span","gring",k.field==="qt"?"":SAMPLE(k.field))}else if(k.look==="arc"){add("span","garc")}else add("span","gv",k.field==="qt"?"READY":SAMPLE(k.field));
   if(k.look==="bar")add("span","gbar");e.title="shows "+(DK.fields[k.field]?DK.fields[k.field].long:"quantum travel")+" (display only)";return e}
@@ -375,6 +450,7 @@ function remove(){if(sel===null||!slotsOf(page)[sel])return;const k=slotsOf(page
 
 /* ===== cards ===== */
 function allCards(){const out=[];
+ if(HDL)for(const p of PL.plugins){if(p.problem)continue;for(const a of p.actions)if(a.keypad)out.push({g:"Plugins",k:{kind:"plugin",plugin:p.uuid,action:a.uuid,label:a.name.toUpperCase().slice(0,12)},long:p.name+" "+(a.tooltip||"")+" "+a.name})}
  if(isSD()){for(const [f,x] of Object.entries(DK.fields))if(x.toggle)out.push({g:"Switches",k:{kind:"toggle",field:f,label:x.label}})}
  else for(const t of C.toggles)out.push({g:"Switches",k:{kind:"toggle",field:t.field,label:t.label}});
  for(const s of C.specials)out.push({g:"Switches",k:{kind:s.kind,label:s.label}});
@@ -390,7 +466,7 @@ function allCards(){const out=[];
  for(const a of C.actions){const k={kind:"trigger",action:a.action,label:a.label};if(a.hold)k.hold=true;if(a.guess)k.icon=a.guess;out.push({g:a.group,k,a})}
  return out}
 let CARDS=[];
-function drawChips(){const c=$("chips");c.innerHTML="";const list=[["for","For "+pname(page)],["all","All"],["Displays","Displays"],["Switches","Switches"],["Pages","Pages"]].concat(GROUPS.map(g=>[g,g]));
+function drawChips(){const c=$("chips");c.innerHTML="";const list=[["for","For "+pname(page)],["all","All"],["Displays","Displays"],["Switches","Switches"],["Pages","Pages"]].concat(CARDS.some(x=>x.g==="Plugins")?[["Plugins","Plugins"]]:[]).concat(GROUPS.map(g=>[g,g]));
  for(const [id,txt] of list){const b=document.createElement("button");b.type="button";b.textContent=txt;b.className=chip===id?"on":"";b.onclick=()=>{chip=id;$("q").value="";drawChips();drawCards()};c.appendChild(b)}}
 function onPage(k){return slotsOf(page).some(x=>x&&JSON.stringify(x)===JSON.stringify(k))}
 function drawCards(){const box=$("cards");box.innerHTML="";const q=$("q").value.trim().toLowerCase();const sections=[];
@@ -416,32 +492,37 @@ function drawCards(){const box=$("cards");box.innerHTML="";const q=$("q").value.
 function fits(k,i){return !isDial(i)||k.kind==="panel"||k.kind==="master_mode"}
 function tapCard(k){let i=sel!==null?sel:firstEmpty(page);if(i<0){toast("No empty key on "+pname(page)+": tap a key first, or drag the card onto one");return}
  if(!fits(k,i)){toast("Only dial panels go on the touch strip");return}
- place(page,i,clone(k));sel=i;drawAll();toast((k.label||"Card")+" → "+(isDial(i)?"dial "+(i-nKeys()+1):"key "+(i+1)))}
+ place(page,i,fresh(k));sel=i;drawAll();toast((k.label||"Card")+" → "+(isDial(i)?"dial "+(i-nKeys()+1):"key "+(i+1)))}
 
 /* ===== key settings ===== */
-function drawKeyBox(){const k=sel===null?null:slotsOf(page)[sel];$("keyBox").classList.toggle("hidden",!k);if(!k)return;
+function drawKeyBox(){const k=sel===null?null:slotsOf(page)[sel];$("keyBox").classList.toggle("hidden",!k);if(!k){if(HDL)piClose();return}
  $("keyTitle").textContent=(isDial(sel)?"Dial "+(sel-nKeys()+1):"Key "+(sel+1))+" · "+pname(page);
  const a=k.kind==="trigger"&&actionOf(k.action);const w=$("keyWhat");w.innerHTML="";
  const F=k.field&&DK.fields[k.field];
  const t={trigger:"Sends the game action ",toggle:"A switch that shows on / off: ",goto:"Opens a page",back:"Goes back to the page before",pageinfo:"Shows the page name (does nothing when pressed)",master_mode:"Switches NAV / SCM and shows which is on",quantum:"Quantum drive: shows when it is ready",
   gauge:"Shows "+(F?F.long:"quantum travel")+". Display only: pressing it does nothing.",annunciator:"A warning light ("+(F?F.long:"")+"). Display only.",panel:"A dial panel like on a Stream Deck +: in VR, tap it for its next view. Display only.",
-  opmode:"Shows the operator mode; a press steps to the next mode.",status:"Shows the link to the game. Display only.",foreign:"A key of another Stream Deck plugin: HandDeck shows its name, greyed out."}[k.kind]||k.kind;
+  opmode:"Shows the operator mode; a press steps to the next mode.",status:"Shows the link to the game. Display only.",foreign:"A key of another Stream Deck plugin: HandDeck shows its name, greyed out.",
+  plugin:"A key of a Stream Deck plugin: your press goes to the plugin and the key shows what the plugin sends. What the plugin does is up to the plugin and you. "}[k.kind]||k.kind;
  w.appendChild(document.createTextNode(t));if(k.kind==="trigger"||k.kind==="toggle"){const c=document.createElement("code");c.textContent=k.kind==="trigger"?k.action:k.field;w.appendChild(c);if(a)w.appendChild(document.createTextNode(" · "+a.group))}
- $("label").value=k.label||"";
+ const plk=k.kind==="plugin";$("labelName").textContent=plk?"Title":"Label";$("label").classList.toggle("free",plk);$("label").maxLength=plk?40:12;
+ $("label").value=plk?(k.title!=null?k.title:""):k.label||"";$("label").placeholder=plk?"the plugin's own":"";
+ if(plk){const a=actOf(k.plugin,k.action),p=plugOf(k.plugin);const c=document.createElement("code");c.textContent=(a?a.name:k.action)+" · "+(p?p.name+(p.author?" by "+p.author:""):"plugin not in HandDeck");w.appendChild(c)}
+ piShow(k);
  $("gotoRow").classList.toggle("hidden",k.kind!=="goto");if(k.kind==="goto"){fillTargets();$("target").value=k.target}
  $("lookRow").classList.toggle("hidden",k.kind!=="gauge");if(k.kind==="gauge")$("look").value=k.look||"number";
  $("viewRow").classList.toggle("hidden",k.kind!=="panel");if(k.kind==="panel"){const sv=$("startView");sv.innerHTML="";for(const v of (k.panel==="flight"?["AUTO"]:[]).concat(PANELS[k.panel])){const o=document.createElement("option");o.value=v;o.textContent=v==="AUTO"?"AUTO (altitude near a planet, G in space)":v;sv.appendChild(o)}sv.value=(k.start||PANELS[k.panel][0]).toUpperCase()}
  $("holdRow").classList.toggle("hidden",k.kind!=="trigger");$("hold").checked=!!k.hold;$("held").checked=!!k.hold_ms;
- const iconable=["trigger","toggle","goto","master_mode","quantum"].includes(k.kind);$("iconRow").classList.toggle("hidden",!iconable);
+ const iconable=["trigger","toggle","goto","master_mode","quantum","plugin"].includes(k.kind);$("iconRow").classList.toggle("hidden",!iconable);
  const box=$("icons");box.innerHTML="";if(!iconable)return;
  const auto=document.createElement("button");auto.type="button";auto.textContent="AUTO";auto.className=k.icon?"":"on";auto.onclick=()=>setProp(n=>{delete n.icon});box.appendChild(auto);
  if(HDL){for(const n of MY){const b=document.createElement("button");b.type="button";b.title=n.slice(3)+" (your picture)";b.className="mine"+(k.icon===n?" on":"");const i=document.createElement("i");i.style.setProperty("--u","url("+iconUrl(n)+")");b.appendChild(i);b.onclick=()=>setProp(x=>{x.icon=n});box.appendChild(b)}
   const add=document.createElement("button");add.type="button";add.className="add";add.textContent="+ YOUR PICTURE";add.title="Add a PNG or JPG of your own (made 144 px at most)";add.onclick=()=>$("myIcon").click();box.appendChild(add)}
+ packPick(k);
  for(const n of C.icons){const b=document.createElement("button");b.type="button";b.title=n;b.className=k.icon===n?"on":"";const i=document.createElement("i");i.style.setProperty("--u","url(icons/"+n+".png)");b.appendChild(i);b.onclick=()=>setProp(x=>{x.icon=n});box.appendChild(b)}}
 function fillTargets(){const tg=$("target");tg.innerHTML="";for(const p of pageNames()){const o=document.createElement("option");o.value=p;o.textContent=pname(p);tg.appendChild(o)}}
 function setProp(fn){const k=slotsOf(page)[sel];if(!k)return;const n=clone(k);fn(n);before();setSlot(page,sel,n);tidy();store();drawAll()}
-let labelT=0;$("label").oninput=()=>{const v=$("label").value.toUpperCase().slice(0,12);clearTimeout(labelT);
- const k=slotsOf(page)[sel];if(!k)return;const n=clone(k);n.label=v;if(!labelT)before();setSlot(page,sel,n);tidy();store();drawGrid();drawTabs();labelT=setTimeout(()=>labelT=0,800)};
+let labelT=0;$("label").oninput=()=>{const k0=slotsOf(page)[sel];const plk=k0&&k0.kind==="plugin";const v=plk?$("label").value.slice(0,40):$("label").value.toUpperCase().slice(0,12);clearTimeout(labelT);
+ const k=slotsOf(page)[sel];if(!k)return;const n=clone(k);if(plk){if(v)n.title=v;else delete n.title;n.label=(v||n.label).toUpperCase().slice(0,12)}else n.label=v;if(!labelT)before();setSlot(page,sel,n);tidy();store();drawGrid();drawTabs();labelT=setTimeout(()=>labelT=0,800)};
 $("hold").onchange=()=>setProp(n=>{if($("hold").checked)n.hold=true;else delete n.hold});
 $("held").onchange=()=>setProp(n=>{if($("held").checked)n.hold_ms=1500;else delete n.hold_ms});
 $("look").onchange=()=>setProp(n=>{n.look=$("look").value});
@@ -478,7 +559,7 @@ function end(ok){const d=drag;drag=null;clearTimeout(d.timer);clearTimeout(d.dwe
 function drop(d,t){
  if(t.id==="trash"){if(d.src==="slot"){before();setSlot(d.page,d.slot,null);tidy();sel=null;commit();toast((d.key&&d.key.label||"Key")+" removed")}return}
  if(t.dataset.slot!==undefined){const i=+t.dataset.slot;
-  if(d.src==="card"){if(!fits(d.key,i)){toast("Only dial panels go on the touch strip");drawGrid();return}place(page,i,clone(d.key));sel=null;toast((d.key.label||"Card")+" → "+(isDial(i)?"dial "+(i-nKeys()+1):"key "+(i+1)));return}
+  if(d.src==="card"){if(!fits(d.key,i)){toast("Only dial panels go on the touch strip");drawGrid();return}place(page,i,fresh(d.key));sel=null;toast((d.key.label||"Card")+" → "+(isDial(i)?"dial "+(i-nKeys()+1):"key "+(i+1)));return}
   if(d.page===page&&d.slot===i){drawGrid();return}
   const here=slotsOf(page)[i];
   if(!fits(d.key||{},i)||(here&&!fits(here,d.slot))){toast("Only dial panels go on the touch strip");drawGrid();return}
@@ -488,7 +569,7 @@ function drop(d,t){
   if(d.src==="slot"&&d.page===p){drawGrid();return}
   if(d.key&&d.key.kind==="panel"&&isSD()&&D.dials){const x=pg(p);const j=x.dials.findIndex(z=>!z);if(j>=0){before();x.dials[j]=clone(d.key);if(d.src==="slot")setSlot(d.page,d.slot,null);commit();toast((d.key.label||"Panel")+" → "+pname(p));return}}
   const i=firstEmpty(p);if(i<0){toast(pname(p)+" is full: open it and drop the key on one to swap");drawGrid();return}
-  before();setSlot(p,i,clone(d.key));if(d.src==="slot")setSlot(d.page,d.slot,null);tidy();commit();toast((d.key.label||"Key")+(d.src==="slot"?" moved to ":" added to ")+pname(p))}}
+  before();setSlot(p,i,fresh(d.key));if(d.src==="slot")setSlot(d.page,d.slot,null);tidy();commit();toast((d.key.label||"Key")+(d.src==="slot"?" moved to ":" added to ")+pname(p))}}
 
 /* ===== theme ===== */
 function setTheme(n){const t=C.themes[n]||C.themes.handdeck;const r=document.documentElement.style;
@@ -511,12 +592,12 @@ function drawDeckSel(){const s=$("deckSel");s.innerHTML="";const add=(v,t)=>{con
 
 /* ===== a Stream Deck profile (.streamDeckProfile = zip) -> deck ===== */
 async function inflate(u8){const z=new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));return new Uint8Array(await new Response(z).arrayBuffer())}
-async function unzip(buf,want){const dv=new DataView(buf);let e=buf.byteLength-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error("not a zip");
+async function unzip(buf,want,bin){const dv=new DataView(buf);let e=buf.byteLength-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error("not a zip");
  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={};const td=new TextDecoder();
  for(let i=0;i<n;i++){if(dv.getUint32(p,true)!==0x02014b50)break;const method=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lho=dv.getUint32(p+42,true);
   const name=td.decode(new Uint8Array(buf,p+46,nl));p+=46+nl+xl+cl;if(!want(name))continue;
   const ln=dv.getUint16(lho+26,true),le=dv.getUint16(lho+28,true);const data=new Uint8Array(buf,lho+30+ln+le,cs);
-  out[name]=td.decode(method===0?data:await inflate(data))}
+  const raw=method===0?data:await inflate(data);out[name]=bin&&bin(name)?raw:td.decode(raw)}
  return out}
 const PLUGIN="com.cloudimperiumgames.stardeck.",OPEN_CHILD="com.elgato.streamdeck.profile.openchild",BACK_TO_PARENT="com.elgato.streamdeck.profile.backtoparent";
 const PANEL_OF={"encoder-pilot":"pilot","encoder-navigation":"nav","encoder-mission":"mission","encoder-instruments":"flight","encoder-game":"game","encoder-ship":"ship",pilot:"pilot",navigation:"nav",mission:"mission","flight-instrument":"flight",game:"game","ship-status":"ship"};
@@ -525,6 +606,8 @@ const ROLES={flight:"flight",pilot:"flight",ship:"ship","on foot":"foot",foot:"f
 const SHORT={flight:"PILOT","on foot":"SELF",mining:"MINE",salvage:"SALV",scanning:"SCAN","ship weapons":"WEP","ship ifcs":"IFCS"};
 const DANGER=new Set(["v_eject","v_emergency_exit","v_self_destruct","v_jettison_volatile_cargo"]);
 function mapKey(action,s,title,names,folders){s=s||{};const F=DK.fields;
+ if(HDL&&action&&!action.startsWith(PLUGIN)&&action!==OPEN_CHILD&&action!==BACK_TO_PARENT){const p=PL.plugins.find(p=>!p.problem&&p.actions.some(a=>a.uuid===action&&a.keypad));
+  if(p){const k={kind:"plugin",plugin:p.uuid,action,ctx:newCtx(),label:(title||action.split(".").pop()).slice(0,12).toUpperCase(),settings:s};if(title)k.title=String(title).slice(0,80);return k}}
  if(action===OPEN_CHILD){const t=folders[String(s.ProfileUUID||"").toLowerCase()];return t?{kind:"goto",target:t,label:(title||t).slice(0,12).toUpperCase()}:null}
  if(action===BACK_TO_PARENT)return {kind:"back",label:"< BACK"};
  if(!action.startsWith(PLUGIN))return action?{kind:"foreign",label:(title||action.split(".").pop()).slice(0,12).toUpperCase()}:null;
@@ -549,11 +632,13 @@ function fromManifests(top,readPage){const model=(top.Device||{}).Model||"";let 
  if(!cols){for(const [,pm] of raw.concat(fraw))for(const c of pm.Controllers||[])for(const at of Object.keys(c.Actions||{})){const [x,y]=at.split(",").map(Number);if(c.Type==="Encoder")nd=Math.max(nd,x+1);else{cols=Math.max(cols,x+1);rows=Math.max(rows,y+1)}}cols=Math.max(1,Math.min(10,cols));rows=Math.max(1,Math.min(6,rows));nd=Math.min(8,nd)}
  const seen=new Set(),uniq=n=>{while(seen.has(n))n+="+";seen.add(n);return n};
  const names=raw.map(([,pm],i)=>uniq((pm.Name||"PAGE "+(i+1)).trim()));const folders={};fraw.forEach(([id,pm],i)=>{folders[id]=uniq((pm.Name||"FOLDER "+(i+1)).trim())});
- const page=(name,pm,tab)=>{const keys=Array(cols*rows).fill(null),dials=Array(nd).fill(null);
-  for(const c of pm.Controllers||[])for(const [at,a] of Object.entries(c.Actions||{})){const [x,y]=at.split(",").map(Number);const st=a.States||[{}];const title=((st[Math.min(a.State||0,st.length-1)]||{}).Title)||a.Name;
-   const k=mapKey(a.UUID||"",a.Settings,title,names,folders);if(c.Type==="Encoder"){if(x<nd)dials[x]=k}else if(x<cols&&y<rows)keys[y*cols+x]=k}
+ const page=(name,pm,tab,pid)=>{const keys=Array(cols*rows).fill(null),dials=Array(nd).fill(null);
+  for(const c of pm.Controllers||[])for(const [at,a] of Object.entries(c.Actions||{})){const [x,y]=at.split(",").map(Number);const st=a.States||[{}];const s0=st[Math.min(a.State||0,st.length-1)]||{};const title=s0.Title||a.Name;
+   const k=mapKey(a.UUID||"",a.Settings,title,names,folders);
+   if(k&&HDL&&typeof s0.Image==="string"&&s0.Image&&c.Type!=="Encoder"&&["trigger","toggle","goto","master_mode","quantum","plugin"].includes(k.kind)&&!k.icon)k._img=[pid,s0.Image,title||""];
+   if(c.Type==="Encoder"){if(x<nd)dials[x]=k}else if(x<cols&&y<rows)keys[y*cols+x]=k}
   return {name,label:(SHORT[name.toLowerCase()]||name.toUpperCase()).slice(0,8),role:ROLES[name.trim().toLowerCase()]||null,tab,keys,dials}};
- const pages=raw.map(([,pm],i)=>page(names[i],pm,true)).concat(fraw.map(([id,pm])=>page(folders[id],pm,false)));
+ const pages=raw.map(([id,pm],i)=>page(names[i],pm,true,id)).concat(fraw.map(([id,pm])=>page(folders[id],pm,false,id)));
  if(!pages.length)throw new Error("no pages");
  return {version:1,name:top.Name||"My Stream Deck",deck:did,cols,rows,dials:nd,pages,source:"Your Stream Deck profile: "+(top.Name||"")}}
 async function openProfile(file){const buf=await file.arrayBuffer();
@@ -562,8 +647,21 @@ async function openProfile(file){const buf=await file.arrayBuffer();
  if(!tops.length)throw new Error("no profile in the file");const top=tops[0],pre=top.slice(0,-"manifest.json".length);
  const lower={};for(const n of Object.keys(files))lower[n.toLowerCase()]=n;
  const read=id=>{const n=lower[(pre+"Profiles/"+id+"/manifest.json").toLowerCase()];try{return n?JSON.parse(files[n]):null}catch(e){return null}};
- const deck=fromManifests(JSON.parse(files[top]),read);before();D=deck;mode="sd";page=D.pages[0].name;sel=null;CARDS=allCards();commit();
- toast("Opened "+deck.name+": "+deck.pages.length+" pages");$("name").value=deck.name.slice(0,40);ls.set("hd_name",$("name").value)}
+ const deck=fromManifests(JSON.parse(files[top]),read);
+ const pics=await keyPictures(buf,deck,pre,lower);
+ before();D=deck;mode="sd";page=D.pages[0].name;sel=null;CARDS=allCards();commit();
+ toast("Opened "+deck.name+": "+deck.pages.length+" pages"+(pics?", "+pics+" key picture"+(pics===1?"":"s")+" from your Stream Deck":""));$("name").value=deck.name.slice(0,40);ls.set("hd_name",$("name").value)}
+/* the pictures you put on your Stream Deck's keys come along (Customize HandDeck keeps them in its pack "My Stream Deck keys") */
+async function keyPictures(buf,deck,pre,lower){const all=[];for(const p of deck.pages)for(const k of (p.keys||[]).concat(p.dials||[]))if(k&&k._img){all.push(k)}
+ if(!HDL||!all.length){for(const k of all)delete k._img;return 0}
+ const path=k=>{const mp=lower[(pre+"Profiles/"+k._img[0]+"/manifest.json").toLowerCase()];return mp?(mp.slice(0,-"manifest.json".length)+k._img[1]).toLowerCase():null};
+ const want=new Set(all.map(path).filter(Boolean));let files={};try{files=await unzip(buf,n=>want.has(n.toLowerCase()),()=>true)}catch(e){}
+ const byLow={};for(const n of Object.keys(files))byLow[n.toLowerCase()]=files[n];const got={};let n=0;
+ for(const k of all){const pth=path(k);const data=pth&&byLow[pth];if(data&&data.length<=4194304){
+   if(!(pth in got)){try{const r=await fetch("/api/upload?kind=keypic&name="+encodeURIComponent(k._img[1].split("/").pop())+"&title="+encodeURIComponent(k._img[2].slice(0,60))+"&tag="+encodeURIComponent(deck.name||""),
+     {method:"POST",headers:{"X-HandDeck-Token":HDL.t,"Content-Type":"application/octet-stream"},body:data});const j=await r.json();got[pth]=r.ok&&j.icon?j.icon:null}catch(e){got[pth]=null}}
+   if(got[pth]){k.icon=got[pth];n++}}delete k._img}
+ if(n){try{plKeep(await api("plugins",{}))}catch(e){}}return n}
 function cleanDeck(d){if(!d||typeof d!=="object")return null;const cols=+d.cols,rows=+d.rows,nd=+(d.dials||0);if(!(cols>=1&&cols<=10&&rows>=1&&rows<=6&&nd>=0&&nd<=8))return null;
  const names=(d.pages||[]).filter(p=>p&&typeof p.name==="string").map(p=>p.name);const pages=[];
  for(const p of d.pages||[]){if(!p||typeof p.name!=="string"||pages.some(q=>q.name===p.name))continue;
@@ -585,7 +683,10 @@ function clean(k,names){if(!k||typeof k!=="object")return null;const label=Strin
  else if(k.kind==="annunciator"&&DK.fields[k.field]&&String(k.field).startsWith("ann_"))o={kind:"annunciator",field:k.field,label:label||k.field.toUpperCase()};
  else if(k.kind==="panel"&&PANELS[k.panel]){o={kind:"panel",panel:k.panel,label:label||PANEL_LABEL[k.panel]};if(typeof k.start==="string")o.start=k.start.toUpperCase().slice(0,8)}
  else if(k.kind==="foreign")o={kind:"foreign",label};
- if(o&&typeof k.icon==="string"&&(C.icons.includes(k.icon)||(isMine(k.icon)&&MY.includes(k.icon))))o.icon=k.icon;return o}
+ else if(k.kind==="plugin"&&ID_RE.test(k.plugin||"")&&ID_RE.test(k.action||"")&&/^[A-Za-z0-9_~.-]{4,80}$/.test(k.ctx||"")){o={kind:"plugin",plugin:k.plugin,action:k.action,ctx:k.ctx,label:label||k.action.split(".").pop().toUpperCase().slice(0,12)};
+  if(typeof k.title==="string")o.title=k.title.slice(0,80);if(k.settings&&typeof k.settings==="object"&&JSON.stringify(k.settings).length<=65536)o.settings=k.settings}
+ if(o&&typeof k.icon==="string"&&(C.icons.includes(k.icon)||(isPack(k.icon)&&k.icon.length<240)||(isMine(k.icon)&&MY.includes(k.icon))))o.icon=k.icon;return o}
+const ID_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 function cleanPages(pages){const out={};for(const [p,ks] of Object.entries(pages||{}))if(C.pages.includes(p)&&Array.isArray(ks))out[p]=ks.concat(Array(16).fill(null)).slice(0,16).map(k=>clean(k,C.pages));return out}
 function payload(){const name=$("name").value.trim()||undefined,theme=ls.get("hd_theme","handdeck");
  if(isSD())return Object.assign(clone(D),{name:name||D.name,theme,made_with:"HandDeck editor (shogy-hr.com/handdeck/editor)"});
@@ -595,10 +696,12 @@ const b64u={enc(u8){let s="";for(let i=0;i<u8.length;i++)s+=String.fromCharCode(
 async function pack(o){const u8=new TextEncoder().encode(JSON.stringify(o));
  if(window.CompressionStream){try{const z=new Blob([u8]).stream().pipeThrough(new CompressionStream("deflate-raw"));return "z"+b64u.enc(new Uint8Array(await new Response(z).arrayBuffer()))}catch(e){}}return "j"+b64u.enc(u8)}
 async function unpack(t){let u8=b64u.dec(t.slice(1));if(t[0]==="z")u8=await inflate(u8);return JSON.parse(new TextDecoder().decode(u8))}
-async function link(){const o=payload();delete o.made_with;return location.origin+location.pathname+"#l="+await pack(o)}
+const noSecrets=o=>{const c=clone(o);const strip=ks=>(ks||[]).forEach(k=>{if(k&&k.kind==="plugin")delete k.settings});
+ if(c.pages&&!Array.isArray(c.pages))Object.values(c.pages).forEach(strip);else(c.pages||[]).forEach(p=>{strip(p.keys);strip(p.dials)});return c};
+async function link(){const o=noSecrets(payload());delete o.made_with;return location.origin+location.pathname+"#l="+await pack(o)}
 function nothing(){if(isSD()||HDL)return false;if(!C.pages.some(changed)){toast("Change a page first: this is still the standard HandDeck");return true}return false}
 function download(obj,name){const blob=new Blob([JSON.stringify(obj,null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
-$("exportBtn").onclick=()=>{if(nothing())return;download(payload(),isSD()?"deck.json":"layout.json")};
+$("exportBtn").onclick=()=>{if(nothing())return;download(noSecrets(payload()),isSD()?"deck.json":"layout.json")};
 $("importBtn").onclick=()=>$("importFile").click();$("profBtn").onclick=()=>$("profFile").click();
 async function fileIn(inp){const f=inp.files[0];if(!f)return;try{if(/\.json$/i.test(f.name))loadAny(JSON.parse(await f.text()));else await openProfile(f)}catch(e){toast("That file is not a Stream Deck profile, deck.json or layout.json")}inp.value=""}
 $("importFile").onchange=()=>fileIn($("importFile"));$("profFile").onchange=()=>fileIn($("profFile"));
@@ -645,10 +748,10 @@ async function hdSave(asNew){const name=$("hdName").value.trim()||$("name").valu
 /* ===== SETTINGS (Customize HandDeck only): the same settings as SET on the panel, in pages ===== */
 const SV={pages:[],page:0,vr:false};
 const SV_SUB={"Panel":"Look and pages","Place in VR":"Where it opens, how big","Hands & touch":"Pressing keys","Alerts":"Warnings: light, voice or off","Voice & sound":"Voices and where sounds play","Desktop & phone":"The panel without VR","App":"Updates and starting"};
-function view(v){const keys=v!=="settings";$("keysView").classList.toggle("hidden",!keys);$("setView").classList.toggle("hidden",keys);
- for(const b of document.querySelectorAll(".vt"))b.classList.toggle("on",b.dataset.v===(keys?"keys":"settings"));
+function view(v){v=["keys","settings","plugins"].includes(v)?v:"keys";const keys=v==="keys";$("keysView").classList.toggle("hidden",!keys);$("setView").classList.toggle("hidden",v!=="settings");$("plView").classList.toggle("hidden",v!=="plugins");
+ for(const b of document.querySelectorAll(".vt"))b.classList.toggle("on",b.dataset.v===v);
  for(const s of document.querySelectorAll("header .sel"))s.classList.toggle("hidden",!keys);
- document.body.classList.toggle("svon",!keys);if(!keys)svLoad()}
+ document.body.classList.toggle("svon",!keys);if(v==="settings")svLoad();if(v==="plugins")plLoad();if(!keys)piClose()}
 async function svLoad(){try{const j=await api("settings");SV.pages=j.pages||[];SV.vr=!!j.vr;svDraw()}catch(e){$("svRows").textContent="HandDeck didn't answer: "+e.message}}
 function svDraw(){const nav=$("svNav");nav.innerHTML="";
  SV.pages.forEach((p,i)=>{const b=document.createElement("button");b.type="button";b.className=i===SV.page?"on":"";b.textContent=p.name;const s=document.createElement("small");s.textContent=SV_SUB[p.name]||"";b.appendChild(s);b.onclick=()=>{SV.page=i;svDraw()};nav.appendChild(b)});
@@ -680,9 +783,86 @@ function svRow(it){const r=document.createElement("div");r.className="srow"+(it.
  const s=document.createElement("select");s.setAttribute("aria-label",it.label);s.disabled=!!it.off;
  ch.forEach((o,i)=>{const e=document.createElement("option");e.value=String(i);e.textContent=o.t;if(o.v===it.value)e.selected=true;s.appendChild(e)});
  s.onchange=()=>{const o=ch[+s.value];send({value:o.v},o.t)};c.appendChild(s);return r}
+/* ===== PLUGINS & ICONS (Customize HandDeck only): Stream Deck plugins, their settings pages, icon packs ===== */
+let PIC=null;
+function piShow(k){const row=$("piRow");if(!HDL||!k||k.kind!=="plugin"){piClose();return}
+ const a=actOf(k.plugin,k.action);if(!a||!a.pi){piClose();return}
+ row.classList.remove("hidden");if(PIC===k.ctx)return;PIC=k.ctx;const cols=isSD()?D.cols:4;
+ api("pi",{ctx:k.ctx,plugin:k.plugin,action:k.action,page,col:sel%cols,row:Math.floor(sel/cols),title:k.title||null})
+  .then(j=>{if(PIC===k.ctx)$("piFrame").src=j.url}).catch(e=>{PIC=null;row.classList.add("hidden");toast(e.message)})}
+function piClose(){PIC=null;$("piRow").classList.add("hidden");const f=$("piFrame");if(f.getAttribute("src")&&f.getAttribute("src")!=="about:blank")f.src="about:blank"}
+$("piFrame").onload=()=>{const f=$("piFrame");clearInterval(f._t);const fit=()=>{try{const d=f.contentDocument;if(d&&d.documentElement)f.style.height=Math.min(900,Math.max(160,d.documentElement.scrollHeight+8))+"px"}catch(e){}};fit();f._t=setInterval(fit,700)};
+function packPick(k){const bar=$("packBar"),grid=$("packIcons");
+ if(!HDL||!PL.packs.length){bar.classList.add("hidden");grid.classList.add("hidden");return}
+ bar.classList.remove("hidden");const ps=$("packSel");
+ if(ps.options.length!==PL.packs.length+1){const was=ps.value;ps.innerHTML="";const o0=document.createElement("option");o0.value="";o0.textContent="Icon packs ("+PL.packs.length+")…";ps.appendChild(o0);
+  for(const x of PL.packs){const o=document.createElement("option");o.value=x.id;o.textContent=x.name+" ("+x.count+")";ps.appendChild(o)}ps.value=was}
+ const cur=isPack(k.icon)?k.icon.slice(5).split("/")[0]:"";if(cur&&!ps.value)ps.value=cur;drawPack(k)}
+async function drawPack(k){const grid=$("packIcons");grid.innerHTML="";const id=$("packSel").value;if(!id){grid.classList.add("hidden");return}grid.classList.remove("hidden");
+ const note=t=>{const m=document.createElement("div");m.className="more";m.textContent=t;grid.appendChild(m);return m};
+ if(!PACKS[id]){const m=note("Reading the pack…");try{PACKS[id]=(await api("pack",{id})).pack_icons||[]}catch(e){m.textContent=e.message;return}grid.innerHTML=""}
+ const q=$("packQ").value.trim().toLowerCase();const list=PACKS[id].filter(x=>!q||x.name.toLowerCase().includes(q)||x.tags.some(t=>t.toLowerCase().includes(q)));
+ for(const x of list.slice(0,150)){const n="pack:"+id+"/"+x.path;const b=document.createElement("button");b.type="button";b.className="pk"+(k.icon===n?" on":"");b.title=x.name+(x.animated?" (it moves)":"");
+  const i=document.createElement("i");i.style.setProperty("--u","url("+packUrl(n)+")");b.appendChild(i);b.onclick=()=>setProp(y=>{y.icon=n});grid.appendChild(b)}
+ if(list.length>150)note((list.length-150)+" more: search to find them");if(!list.length)note("Nothing found")}
+$("packSel").onchange=()=>{const k=sel===null?null:slotsOf(page)[sel];if(k)drawPack(k)};
+$("packQ").oninput=()=>{const k=sel===null?null:slotsOf(page)[sel];if(k)drawPack(k)};
+let plTimer=0;
+async function plLoad(){if(!HDL)return;try{plKeep(await api("plugins",{}))}catch(e){$("plList").textContent="HandDeck didn't answer: "+e.message}
+ clearTimeout(plTimer);if(!$("plView").classList.contains("hidden")||(PL.node&&PL.node.busy))plTimer=setTimeout(plLoad,2000)}
+function plKeep(j){if(j.plugins){PL.plugins=j.plugins;PL.app=j.app||[];PL.bad=j.bad||[];PL.node=j.node||null}if(j.packs){PL.packs=j.packs;PL.packs_app=!!j.packs_app}
+ if(C&&DK){CARDS=allCards();drawChips();drawCards();drawGrid()}if(!$("plView").classList.contains("hidden"))plDraw()}
+function plRow(img,title,sub){const row=document.createElement("div");row.className="plrow";
+ if(img){const i=document.createElement("img");i.src=img;i.alt="";i.onerror=()=>{i.style.visibility="hidden"};row.appendChild(i)}
+ const pn=document.createElement("div");pn.className="pn";const b=document.createElement("b");b.textContent=title;pn.appendChild(b);const s=document.createElement("small");s.textContent=sub;pn.appendChild(s);row.appendChild(pn);
+ const acts=document.createElement("div");acts.className="acts";row.appendChild(acts);
+ return {row,pn,chip(c,t){const x=document.createElement("span");x.className="chip "+c;x.textContent=t;pn.appendChild(x);return x},
+  btn(t,fn,gold){const x=document.createElement("button");x.type="button";x.className="btn"+(gold?" gold":"");x.textContent=t;x.onclick=fn;acts.appendChild(x);return x}}}
+function plDraw(){const ok=ls.get("hd_plugins_ok","")==="1";$("plOk").checked=ok;$("plAdd").disabled=!ok;
+ const nd=$("plNode");nd.innerHTML="";const n=PL.node;
+ if(n&&(PL.plugins.some(p=>p.kind==="node")||n.busy)){const box=document.createElement("div");box.className="how";
+  if(n.busy){const pc=n.busy.total?Math.round(100*n.busy.got/n.busy.total):0;box.textContent="Getting Node.js "+n.version+" from nodejs.org… "+pc+"%"}
+  else if(n.have&&n.have.length)box.textContent="Node.js "+n.version+" is ready for the JavaScript plugins.";
+  else{box.textContent=(n.error?"Node.js could not be fetched: "+n.error+". ":"")+"JavaScript plugins need Node.js "+n.version+" (about "+n.mb+" MB from nodejs.org, checked by HandDeck before it is used). ";
+   const b=document.createElement("button");b.type="button";b.className="btn gold";b.textContent=n.error?"Try again":"Get Node.js";b.onclick=async()=>{try{plKeep(await api("node",{}));plLoad()}catch(e){toast(e.message)}};box.appendChild(b)}
+  nd.appendChild(box)}
+ const L=$("plList");L.innerHTML="";
+ if(!PL.plugins.length&&!PL.bad.length){const p=document.createElement("p");p.className="hint";p.textContent="No plugins in HandDeck yet: add a .streamDeckPlugin file, or use one your Stream Deck app has (below).";L.appendChild(p)}
+ for(const p of PL.plugins){const r=plRow(plIcon(p.uuid,(p.actions[0]||{}).uuid||"x"),p.name+" "+p.version,(p.author?"by "+p.author+" · ":"")+p.actions.length+" kind"+(p.actions.length===1?"":"s")+" of key · "+(p.kind==="node"?"Node.js":p.kind==="exe"?"Windows program":p.kind==="html"?"web page":"?"));
+  const st=p.problem?["bad","can't run: "+p.problem]:p.running?["ok","running"]:p.state==="failed"?["bad",p.why||"stopped"]:p.state==="not used"?["","on no key yet"]:["","starting"];
+  r.chip(st[0],st[1]);if(p.keys)r.chip("",p.keys+" key"+(p.keys===1?"":"s")+" on your pages");
+  if(p.risky){const w=document.createElement("div");w.className="plwarn";w.textContent="This plugin looks like it can press keys or run macros for you. In Star Citizen that may be against the game's rules: your call.";r.pn.appendChild(w)}
+  if(p.keys&&!p.problem)r.btn("Restart",async()=>{try{plKeep(await api("plugin_restart",{uuid:p.uuid}));toast(p.name+" starts again")}catch(e){toast(e.message)}});
+  r.btn("Remove",async()=>{if(!confirm("Remove "+p.name+" from HandDeck? Its keys stay on your pages, greyed out, until you add it again."))return;try{plKeep(await api("plugin_remove",{uuid:p.uuid}));toast(p.name+" removed")}catch(e){toast(e.message)}});
+  L.appendChild(r.row)}
+ for(const b of PL.bad)L.appendChild(plRow(null,b.folder,"HandDeck can't read it: "+b.why).row);
+ const A=$("plApp");A.innerHTML="";
+ $("plAppHint").textContent=PL.app.length?"Plugins your Stream Deck app has. HandDeck uses a copy of its own (the app's stays as it is). Open your Stream Deck profile on the KEYS page and those keys come along with their settings.":"No Stream Deck app plugins on this PC.";
+ for(const p of PL.app){const r=plRow(null,p.name+" "+p.version,(p.author?"by "+p.author:"")+(p.problem?" · can't run in HandDeck: "+p.problem:""));
+  if(p.added)r.chip("ok","in HandDeck");
+  if(!p.problem){const b=r.btn(p.added?"Copy again":"Use in HandDeck",async()=>{if(ls.get("hd_plugins_ok","")!=="1"){toast("First tick I understand (above)");return}
+   b.disabled=true;b.textContent="Copying…";try{plKeep(await api("plugin_import",{uuid:p.uuid}));toast(p.name+" is in HandDeck: its keys are under Cards › Plugins")}catch(e){toast(e.message);b.disabled=false;b.textContent="Use in HandDeck"}},!p.added)}
+  A.appendChild(r.row)}
+ const P=$("packList");P.innerHTML="";
+ if(!PL.packs.length){const p=document.createElement("p");p.className="hint";p.textContent="No icon packs yet: add a .streamDeckIconPack file, or install packs with the Stream Deck app.";P.appendChild(p)}
+ for(const x of PL.packs){const r=plRow("/pack-icon/"+encodeURIComponent(x.id)+".png",x.name+(x.version?" "+x.version:""),(x.author?"by "+x.author+" · ":"")+x.count+" icon"+(x.count===1?"":"s")+" · "+(x.where==="app"?"from the Stream Deck app":"added to HandDeck"));
+  if(x.has_license)r.btn("Licence",async()=>{try{const j=await api("pack_license",{id:x.id});$("licName").textContent=x.name;$("licText").textContent=j.text;$("licBox").classList.remove("hidden")}catch(e){toast(e.message)}});
+  if(x.where==="own")r.btn("Remove",async()=>{if(!confirm("Remove the icon pack "+x.name+" from HandDeck? Keys with its icons show their own again."))return;try{plKeep(await api("pack_remove",{id:x.id}));delete PACKS[x.id];toast(x.name+" removed")}catch(e){toast(e.message)}});
+  P.appendChild(r.row)}}
+async function upFile(kind,f){if(!f)return;if(f.size>(kind==="plugin"?400:300)*1048576){toast("That file is too big");return}
+ toast(kind==="plugin"?"Adding the plugin…":"Adding the icon pack…");
+ try{const r=await fetch("/api/upload?kind="+kind+"&name="+encodeURIComponent(f.name),{method:"POST",headers:{"X-HandDeck-Token":HDL.t,"Content-Type":"application/octet-stream"},body:f});
+  let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.ok===false)throw new Error(j.error||"HandDeck didn't answer ("+r.status+")");plKeep(j);plLoad();
+  toast(kind==="pack"?"Icon pack added: pick its icons under Icon":j.plugin&&j.plugin.problem?j.plugin.name+" can't run in HandDeck: "+j.plugin.problem:(j.plugin?j.plugin.name:"The plugin")+" is in HandDeck: its keys are under Cards › Plugins")}catch(e){toast(e.message)}}
+$("plAdd").onclick=()=>$("plFile").click();$("plFile").onchange=()=>{const f=$("plFile").files[0];$("plFile").value="";upFile("plugin",f)};
+$("packAdd").onclick=()=>$("packFile").click();$("packFile").onchange=()=>{const f=$("packFile").files[0];$("packFile").value="";upFile("pack",f)};
+$("plOk").onchange=()=>{ls.set("hd_plugins_ok",$("plOk").checked?"1":"");plDraw()};
+$("plRefresh").onclick=()=>plLoad();$("licClose").onclick=()=>$("licBox").classList.add("hidden");
+setInterval(()=>{if(!HDL||document.hidden||$("keysView").classList.contains("hidden"))return;   // the plugin keys as HandDeck shows them, live
+ for(const im of document.querySelectorAll("img.plk[data-ctx]")){const u="/plugin-key/"+im.dataset.ctx+".png?t="+Date.now();const t=new Image();t.onload=()=>{im.style.visibility="";im.src=u};t.src=u}},2000);
 async function localInit(){document.title="Customize HandDeck";document.querySelector("header h1").innerHTML="<small>HandDeck · on this PC</small>Customize HandDeck";
  const back=document.querySelector("header .back");if(back)back.classList.add("hidden");
- document.querySelector(".intro").textContent="Change HandDeck's keys and pages here: drag a card onto a key, drag a key onto another to swap them, tap a key to rename it or give it a picture of your own. Pick Deck at the top for the shape of any Stream Deck. Save to HandDeck and the panel in VR changes at once.";
+ document.querySelector(".intro").textContent="Change HandDeck's keys and pages here: drag a card onto a key, drag a key onto another to swap them, tap a key to rename it or give it a picture of your own. Pick Deck at the top for the shape of any Stream Deck. Save to HandDeck and the panel in VR changes at once. Stream Deck plugins and icon packs: the PLUGINS & ICONS page.";
  $("vtabs").classList.remove("hidden");for(const b of document.querySelectorAll(".vt"))b.onclick=()=>view(b.dataset.v);
  window.addEventListener("focus",()=>{if(!$("setView").classList.contains("hidden"))svLoad()});
  $("hdBox").classList.remove("hidden");$("howHD").classList.add("hidden");$("howSD").classList.add("hidden");$("suggestBtn").classList.add("hidden");
@@ -690,6 +870,7 @@ async function localInit(){document.title="Customize HandDeck";document.querySel
  $("myIcon").onchange=async()=>{const f=$("myIcon").files[0];$("myIcon").value="";if(!f)return;if(f.size>1048576)return toast("That picture is too big (1 MB at most)");
   const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
   try{const j=await api("icon",{name:f.name,png:b64});hdKeep(j);if(sel!==null&&slotsOf(page)[sel])setProp(x=>{x.icon=j.icon});toast("Your picture is on the key")}catch(e){toast(e.message)}};
+ try{plKeep(await api("plugins",{}))}catch(e){}
  try{const s=await api("state");hdKeep(s);const c=s.current||{};
   $("hdNow").textContent="HandDeck uses now: "+(c.name||"?")+(c.kind==="deck"?" (Stream Deck shape"+(c.source==="sync"?", following your Stream Deck app live: saving here uses this copy instead":"")+")":" (HandDeck 4×4)");
   if(c.theme&&C.themes[c.theme])setTheme(c.theme);

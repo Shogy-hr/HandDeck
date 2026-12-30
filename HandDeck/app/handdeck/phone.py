@@ -285,7 +285,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, "text/plain", b"")
             return
         if path == "/status":
-            self._send(200, "application/json", json.dumps({"paired": self._paired()}).encode())
+            # v: HandDeck's version; the page loads itself again when it changed (an update brings a new page)
+            self._send(200, "application/json", json.dumps({"paired": self._paired(), "v": self.app.version}).encode())
             return
         if path == "/connect":                 # the QR code page: only for this PC itself (the tray icon opens it)
             if ipaddress.ip_address(self.client_address[0].split("%")[0]).is_loopback:

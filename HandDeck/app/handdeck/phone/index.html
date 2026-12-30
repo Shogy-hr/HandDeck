@@ -71,8 +71,18 @@ function load(s) {
   im.src = '/panel.png?s=' + s;
 }
 
-let offTimer = 0, retryTimer = 0;
+let offTimer = 0, retryTimer = 0, pageV = null;
 function online() { lastBeat = Date.now(); clearTimeout(offTimer); offTimer = 0; off.hidden = true; }
+// a HandDeck of another version answers now (it was updated): this page is old, load the new one
+function sameVersion(d) {
+  if (!d || !d.v) return true;
+  if (pageV === null) { pageV = d.v; return true; }
+  if (d.v !== pageV) { location.reload(); return false; }
+  return true;
+}
+async function versionCheck() {
+  try { sameVersion(await fetch('/status', {cache: 'no-store'}).then(x => x.json())); } catch (e) { /* offline */ }
+}
 function offline() {
   // RECONNECTING only when the link is still gone after 2 s: a quick reconnect shows nothing
   if (!offTimer && off.hidden) offTimer = setTimeout(() => { offTimer = 0; off.hidden = false; }, 2000);
@@ -84,7 +94,7 @@ function watch() {
   es.addEventListener('pic', e => { online(); load(e.data.split(',')[0]); });
   es.addEventListener('beat', online);              // HandDeck says it is there while the panel stands still
   es.onmessage = online;
-  es.onopen = online;
+  es.onopen = () => { online(); versionCheck(); };
   es.onerror = () => {
     offline();
     check();
@@ -96,6 +106,7 @@ async function check() {
   try {
     const r = await fetch('/status', {cache: 'no-store'});
     const d = await r.json();
+    if (!sameVersion(d)) return;
     if (!d.paired) { clearTimeout(retryTimer); if (es) { es.close(); es = null; } say('Type the code HandDeck shows.', true); }
   } catch (e) { offline(); }
 }
@@ -115,6 +126,7 @@ async function start() {
   }
   const r = await fetch('/status', {cache: 'no-store'}).then(x => x.json()).catch(() => null);
   if (!r) { say('HandDeck is not reachable. Is the phone on the same Wi-Fi as the PC?', false); setTimeout(start, 3000); return; }
+  if (!sameVersion(r)) return;
   if (!r.paired) { say('Type the code HandDeck shows.', true); return; }
   say('Connecting…', false);
   watch();

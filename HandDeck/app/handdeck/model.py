@@ -5,6 +5,7 @@ Field paths, toggle actions and the on/off reading of each state follow CIG's St
 (sc-field-catalog/fields.toml and keys/state_toggle.rs), so a button here behaves like the same key
 on a Stream Deck.
 """
+import re
 
 # Mirrored states of a toggle
 UNKNOWN, OFF, ON, DEPLOYING, RETRACTING = "unknown", "off", "on", "deploying", "retracting"
@@ -442,6 +443,8 @@ def button_view(btn, frame, allowed):
         return (ON if m == "NAVIGATION" else OFF if m == "SCM" else UNKNOWN), sub, act, ok
     if kind in DISPLAY:
         return "display", "", None, False
+    if kind == "plugin":
+        return "plugin", "", None, True
     if kind == "opmode":
         op = enum_text(frame, "actor.state.operator_mode")
         act = "v_operator_mode_cycle_forward"
@@ -656,10 +659,39 @@ def _key_from_json(k):
         b["label"] = label or b["label"]
     elif kind == "opmode":
         b = opmode()
+    elif kind == "plugin":
+        b = plugin_key(k)
+        if b is None:
+            return None
     else:
         return None
     if icon:
         b["icon"] = icon
+    return b
+
+
+_PLUGIN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+_CTX = re.compile(r"^[A-Za-z0-9_~.-]{4,80}$")
+
+
+def plugin_key(k):
+    """A key of a Stream Deck plugin (sdplugins.py), checked; None when something is wrong with it."""
+    if not isinstance(k, dict):
+        return None
+    pl, act, ctx = k.get("plugin"), k.get("action"), k.get("ctx")
+    if not all(isinstance(x, str) and _PLUGIN_ID.match(x) for x in (pl, act)) or not (isinstance(ctx, str) and _CTX.match(ctx)):
+        return None
+    b = {"kind": "plugin", "plugin": pl, "action": act, "ctx": ctx,
+         "label": str(k.get("label") or act.rsplit(".", 1)[-1]).upper()[:12]}
+    if isinstance(k.get("title"), str):
+        b["title"] = k["title"][:80]
+    if isinstance(k.get("settings"), dict):
+        import json
+        try:
+            if len(json.dumps(k["settings"])) <= 64 * 1024:
+                b["settings"] = k["settings"]          # only the first settings: HandDeck keeps them after that
+        except (TypeError, ValueError):
+            pass
     return b
 
 

@@ -1,0 +1,68 @@
+{
+  "Name": "HandDeck Test",
+  "Version": "1.0.0.0",
+  "Author": "HandDeck test bench",
+  "Description": "Only for HandDeck's own tests: made with Elgato's Stream Deck SDK.",
+  "UUID": "com.handdeck.test",
+  "Icon": "imgs/plugin",
+  "Category": "HandDeck Test",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24",
+    "Debug": "enabled"
+  },
+  "PropertyInspectorPath": "ui/settings.html",
+  "ApplicationsToMonitor": {
+    "windows": [
+      "notepad.exe"
+    ]
+  },
+  "Actions": [
+    {
+      "UUID": "com.handdeck.test.counter",
+      "Name": "Counter",
+      "Icon": "imgs/counter",
+      "Tooltip": "Counts your presses",
+      "States": [
+        {
+          "Image": "imgs/counter",
+          "Title": "0",
+          "TitleAlignment": "middle"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "com.handdeck.test.toggle",
+      "Name": "Toggle",
+      "Icon": "imgs/toggle",
+      "States": [
+        {
+          "Image": "imgs/off"
+        },
+        {
+          "Image": "imgs/on"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ]
+    }
+  ]
+}

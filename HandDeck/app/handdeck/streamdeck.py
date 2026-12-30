@@ -12,10 +12,12 @@ It comes from one of three places:
   * a deck.json made with the HandDeck editor (also from an uploaded .streamDeckProfile), or a profile file
     imported from the tray icon (right-click > Import Stream Deck profile ...)
 
-Only StarDeck's keys (CIG's Star Citizen plugin) can be mirrored: they talk to the game through its telemetry,
-like HandDeck. Keys of other plugins show their title, greyed out, and do nothing.
+StarDeck's keys (CIG's Star Citizen plugin) are mirrored: they talk to the game through its telemetry, like
+HandDeck. A key of another plugin works when HandDeck has that plugin too (CUSTOMIZE HANDDECK > PLUGINS, sdplugins.py:
+it gets the key's own settings); without the plugin it shows its title, greyed out, and does nothing.
 """
 import glob
+import hashlib
 import json
 import os
 
@@ -57,11 +59,25 @@ def _labels():
     return LABELS
 
 
+PLUGIN_LOOKUP = None     # set by HandDeck: action UUID -> the uuid of a plugin HandDeck has for it (sdplugins), or None
+PICTURES = None          # set by HandDeck: (picture bytes, file name, key title, tags) -> a "pack:" picture, or None
+PICTURE_KINDS = ("trigger", "toggle", "goto", "master_mode", "quantum", "plugin")   # keys that show a picture
+
+
 def map_key(action, settings, title=None, pages=None, folders=None):
     """One Stream Deck key or dial -> a HandDeck key (dict) or None.
-    action: the action's UUID (StarDeck's, or Elgato's folder actions); settings: its settings."""
+    action: the action's UUID (StarDeck's, Elgato's folder actions, or another plugin's); settings: its settings.
+    Another plugin's key works when HandDeck has that plugin (CUSTOMIZE HANDDECK > PLUGINS); else it shows greyed out."""
     s = settings or {}
     F = _fields()
+    if not action.startswith(PLUGIN) and action not in (OPEN_CHILD, BACK_TO_PARENT) and PLUGIN_LOOKUP:
+        pl = PLUGIN_LOOKUP(action)
+        if pl:
+            k = {"kind": "plugin", "plugin": pl, "action": action, "ctx": "sd-pending",
+                 "label": (title or action.rsplit(".", 1)[-1])[:12].upper(), "settings": s if isinstance(s, dict) else {}}
+            if title:
+                k["title"] = title[:80]
+            return k
     if action == OPEN_CHILD:
         target = (folders or {}).get(str(s.get("ProfileUUID", "")).lower())
         return {"kind": "goto", "target": target, "label": (title or target or "FOLDER")[:12].upper()} if target else None
@@ -246,12 +262,30 @@ def stamp(folder):
     return t
 
 
+def _safe_rel(rel):
+    parts = [p for p in str(rel or "").replace("\\", "/").split("/") if p not in ("", ".")]
+    return parts if parts and ".." not in parts and ":" not in parts[0] else None
+
+
 def from_profile_dir(folder):
     """A Stream Deck app profile folder (*.sdProfile) -> deck, or None."""
     m = _read(os.path.join(folder, "manifest.json"))
     if not m:
         return None
-    return from_manifests(m, lambda pid: _read(_page_path(folder, pid)), os.path.basename(folder))
+
+    def read_file(pid, rel):                   # a key's picture: next to its page's manifest.json
+        parts = _safe_rel(rel)
+        if not parts:
+            return None
+        p = os.path.join(os.path.dirname(_page_path(folder, pid)), *parts)
+        try:
+            if os.path.getsize(p) > 4 * 1024 * 1024:
+                return None
+            with open(p, "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+    return from_manifests(m, lambda pid: _read(_page_path(folder, pid)), os.path.basename(folder), read_file)
 
 
 def from_profile_file(path):
@@ -285,15 +319,31 @@ def from_profile_file(path):
         base = top[:-len("manifest.json")]
         pref = base + "profiles/"
 
-        def read_page(pid):
+        def page_key(pid):
             exact = pref + pid.lower() + "/manifest.json"
             if exact in lower:
-                return rd(lower[exact])
-            for k, n in lower.items():         # ProfilesV2 spells the page folder differently
+                return exact
+            for k in lower:                    # ProfilesV2 spells the page folder differently
                 if k.startswith(pref) and k.endswith("/manifest.json") and k[len(pref):].startswith(pid.lower()[:8]):
-                    return rd(n)
+                    return k
             return None
-        d = from_manifests(topm, read_page, os.path.splitext(os.path.basename(path))[0])
+
+        def read_page(pid):
+            k = page_key(pid)
+            return rd(lower[k]) if k else None
+
+        def read_file(pid, rel):               # a key's picture: next to its page's manifest.json in the zip
+            k, parts = page_key(pid), _safe_rel(rel)
+            if not k or not parts:
+                return None
+            n = lower.get((k[:-len("manifest.json")] + "/".join(parts)).lower())
+            try:
+                if n is None or z.getinfo(n).file_size > 4 * 1024 * 1024:
+                    return None
+                return z.read(n)
+            except (KeyError, OSError, zipfile.BadZipFile):
+                return None
+        d = from_manifests(topm, read_page, os.path.splitext(os.path.basename(path))[0], read_file)
     return clean(d) if d else None
 
 
@@ -322,8 +372,9 @@ def _page_path(folder, pid):
     return p
 
 
-def from_manifests(top, read_page, fallback_name=""):
-    """Converts a profile: top = the profile's manifest.json, read_page(page_uuid) -> that page's manifest."""
+def from_manifests(top, read_page, fallback_name="", read_file=None):
+    """Converts a profile: top = the profile's manifest.json, read_page(page_uuid) -> that page's manifest,
+    read_file(page_uuid, path) -> the bytes of a file next to it (a key's own picture; HandDeck keeps it, PICTURES)."""
     model = (top.get("Device") or {}).get("Model", "")
     did, cols, rows, ndial, label = MODELS.get(model, ("custom", 0, 0, 0, model or "Stream Deck"))
     listed = [p.lower() for p in (top.get("Pages") or {}).get("Pages", [])]
@@ -368,14 +419,40 @@ def from_manifests(top, read_page, fallback_name=""):
         seen.add(n)
         fnames[fid] = n
 
-    def page(name, pm, tab):
+    pictures = {}
+
+    def picture(pid, st, title, page_name):
+        """The picture you put on a Stream Deck key, kept by HandDeck (PICTURES): a "pack:" picture or None."""
+        img = st.get("Image") if isinstance(st, dict) else None
+        if not (img and isinstance(img, str) and read_file and PICTURES):
+            return None
+        if (pid, img) not in pictures:
+            raw = read_file(pid, img)
+            try:
+                pictures[(pid, img)] = PICTURES(raw, img, title, [top.get("Name") or fallback_name, page_name]) if raw else None
+            except Exception:
+                pictures[(pid, img)] = None
+        return pictures[(pid, img)]
+
+    def page(name, pm, tab, pid=None):
         keys, dials = [None] * (cols * rows), [None] * ndial
         for c in pm.get("Controllers") or []:
             for at, a in (c.get("Actions") or {}).items():
                 x, y = _at(at)
                 states = a.get("States") or [{}]
-                title = (states[min(a.get("State", 0) or 0, len(states) - 1)] or {}).get("Title") or a.get("Name")
+                st = states[min(a.get("State", 0) or 0, len(states) - 1)] or {}
+                title = st.get("Title") or a.get("Name")
                 k = map_key(a.get("UUID", ""), a.get("Settings"), title, names, fnames)
+                if k and k.get("kind") in PICTURE_KINDS and c.get("Type") != "Encoder" and not k.get("icon"):
+                    pic = picture(pid, st, title, name)
+                    if pic:
+                        k["icon"] = pic
+                if k and k.get("kind") == "plugin":
+                    if c.get("Type") == "Encoder":
+                        k = {"kind": "foreign", "label": k["label"]}       # a plugin's dial: nothing like it here
+                    else:                                                   # the same key keeps its settings
+                        seed = "%s|%s|%s|%s" % (top.get("Name") or fallback_name, name, at, k["action"])
+                        k["ctx"] = "sd" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]
                 if c.get("Type") == "Encoder":
                     if x < ndial:
                         dials[x] = k
@@ -383,8 +460,8 @@ def from_manifests(top, read_page, fallback_name=""):
                     keys[y * cols + x] = k
         return {"name": name, "label": _short(name), "role": _role(name), "tab": tab, "keys": keys, "dials": dials}
 
-    pages = [page(n, pm, True) for n, (_pid, pm) in zip(names, pages_raw)]
-    pages += [page(fnames[fid], pm, False) for fid, pm in folders_raw]
+    pages = [page(n, pm, True, pid) for n, (pid, pm) in zip(names, pages_raw)]
+    pages += [page(fnames[fid], pm, False, fid) for fid, pm in folders_raw]
     if not pages:
         return None
     return {"version": 1, "name": top.get("Name") or fallback_name, "deck": did, "cols": cols, "rows": rows,
@@ -401,7 +478,7 @@ def _short(name):
 
 # --- checking a deck (from a file or the editor) ------------------------------------------------------
 KINDS = ("trigger", "toggle", "gauge", "annunciator", "panel", "quantum", "master_mode", "opmode", "status", "goto",
-         "back", "pageinfo", "foreign")
+         "back", "pageinfo", "foreign", "plugin")
 
 
 def clean(deck):
@@ -442,7 +519,12 @@ def _clean_key(k, names, F):
     kind = k["kind"]
     label = str(k.get("label", "")).upper()[:12]
     o = {"kind": kind, "label": label}
-    if kind == "trigger":
+    if kind == "plugin":
+        from . import model
+        o = model.plugin_key(k)
+        if o is None:
+            return None
+    elif kind == "trigger":
         a = k.get("action")
         if not isinstance(a, str) or not a.replace("_", "").isalnum() or len(a) > 80:
             return None
@@ -478,7 +560,7 @@ def _clean_key(k, names, F):
             return None
         if isinstance(t, str) and t in names:
             o["target"] = t
-    if isinstance(k.get("icon"), str) and len(k["icon"]) < 60:
+    if isinstance(k.get("icon"), str) and len(k["icon"]) < (240 if k["icon"].startswith("pack:") else 60):
         o["icon"] = k["icon"]
     return o
 

@@ -9,7 +9,15 @@ the zip version downloads it at the first start):
 - typing_extensions - PSF-2.0
 - pystray - LGPL-3.0 (the icon next to the clock); six - MIT
 - qrcodegen (Project Nayuki) - MIT (the QR code for a phone or a tablet)
+- resvg_py 0.6.0 (baseplate-admin) - MIT, with resvg 0.51 and the Rust crates it is built from (MIT / Apache-2.0 /
+  BSD / Zlib / Unicode-3.0; listed in the package's own SBOM): draws SVG pictures of icon packs and plugins
 - Python 3.12 embeddable package - PSF-2.0
+
+STREAM DECK PLUGINS: for a JavaScript plugin you add, HandDeck fetches Node.js (MIT, https://nodejs.org) from
+nodejs.org once, checks it by its SHA-256 and keeps it in HandDeck\runtime with Node.js' own LICENSE file. Plugins
+and icon packs you add are their makers' (each with its own licence) and stay on your PC. Stream Deck is Elgato's;
+HandDeck is not connected to Elgato. The test bench's test plugin bundles Elgato's Stream Deck SDK (MIT; licences
+in tests/fixtures/com.handdeck.test.sdPlugin/LICENSES.txt); it is not part of the setup.
 
 The telemetry protocol definitions (sc/game/telemetry/v1), and the game action names, short labels and field paths
 taken from CIG's StarDeck (actions.toml, assets.toml, fields.toml, and its standard Stream Deck profiles in

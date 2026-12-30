@@ -860,6 +860,9 @@ def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):
         _center(d, (x0, y0 + 10, x1, y0 + 40), "TELEMETRY", font(17), DIM)
         _center(d, (x0, y0 + 40, x1, y1 - 20), "LINKED" if online else "OFFLINE", font(26), col)
         return
+    if kind == "plugin":
+        _draw_plugin_key(d, img, box, btn, hov, prs)
+        return
     if kind == "foreign":
         x0, y0, x1, y1 = box
         d.rounded_rectangle(box, radius=14, outline=EMPTY, width=2)
@@ -917,6 +920,106 @@ def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):
         lc = lamp if ok or state != "trigger" else DIM
         d.ellipse((x0 + 14, y1 - 33, x0 + 26, y1 - 21), fill=lc if state in (model.ON, model.DEPLOYING, model.RETRACTING) else None, outline=lc, width=2)
         d.text((x0 + 33, y1 - 37), sub, font=font(18), fill=PRESS_INK if prs else lc)
+
+
+# --- keys of Stream Deck plugins (sdplugins.py): what the plugin sends, drawn as on a Stream Deck key ------------
+PLUGINS = None                 # set by HandDeck: the plugin host (None: no plugins)
+_PIC_CACHE = {}
+
+
+def _scaled(pic, side, dark):
+    """A plugin's picture sized for the key, with rounded corners (cached while the picture stays the same)."""
+    k = (id(pic), side, dark)
+    hit = _PIC_CACHE.get(k)
+    if hit is not None and hit[0] is pic:
+        return hit[1]
+    im = pic.convert("RGBA").resize((side, side), Image.LANCZOS)
+    mask = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, side - 1, side - 1), radius=max(4, side // 9), fill=255)
+    a = im.getchannel("A")
+    from PIL import ImageChops
+    im.putalpha(ImageChops.multiply(a, mask))
+    if dark:
+        shade = Image.new("RGBA", im.size, (0, 0, 0, 110))
+        im = Image.alpha_composite(im, Image.composite(shade, Image.new("RGBA", im.size, (0, 0, 0, 0)), im.getchannel("A")))
+    if len(_PIC_CACHE) > 96:
+        _PIC_CACHE.clear()
+    _PIC_CACHE[k] = (pic, im)
+    return im
+
+
+def _shade(img, box, radius, alpha):
+    """A see-through dark band over part of the panel (blended: the panel itself stays solid)."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    if x1 <= x0 or y1 <= y0:
+        return
+    band = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+    ImageDraw.Draw(band).rounded_rectangle((0, 0, x1 - x0 - 1, y1 - y0 - 1), radius=radius, fill=(0, 0, 0, alpha))
+    img.alpha_composite(band, (x0, y0))
+
+
+def _plugin_title(d, v, px, py, side):
+    """A plugin key's title over its picture, as a Stream Deck draws it (top, middle or bottom; its colour)."""
+    title = v.get("title") or ""
+    if not (v.get("show", True) and title):
+        return
+    size = max(12, min(40, int(round((v.get("size") or 12) * side / 72.0))))
+    lines = title.split("\n")[:4]
+    f = font(size, bold=True)
+    while size > 12 and max(d.textlength(t, font=f) for t in lines) > side - 6:
+        size -= 1
+        f = font(size, bold=True)
+    lh = size + 3
+    total = lh * len(lines)
+    al = v.get("align") or "bottom"
+    ty = py + 4 if al == "top" else (py + side - total - 4 if al == "bottom" else py + (side - total) // 2)
+    col = _hex(v.get("color"), (255, 255, 255, 255))
+    for i, t in enumerate(lines):
+        w = d.textlength(t, font=f)
+        d.text((px + side / 2 - w / 2, ty + i * lh), t, font=f, fill=col, stroke_width=2, stroke_fill=(0, 0, 0, 255))
+
+
+def plugin_key_picture(ctx, px=144):
+    """A plugin key as the plugin shows it (its picture and title, no key frame) for CUSTOMIZE HANDDECK, or None."""
+    if PLUGINS is None:
+        return None
+    v = PLUGINS.view(ctx)
+    if v.get("pic") is None and not v.get("title"):
+        return None
+    img = Image.new("RGBA", (px, px), (10, 21, 21, 255))
+    if v.get("pic") is not None:
+        img.alpha_composite(_scaled(v["pic"], px, False), (0, 0))
+    _plugin_title(ImageDraw.Draw(img), v, 0, 0, px)
+    return img
+
+
+def _draw_plugin_key(d, img, box, btn, hov, prs):
+    x0, y0, x1, y1 = [int(v) for v in box]
+    v = PLUGINS.view(btn["ctx"]) if PLUGINS is not None else {"pic": None, "title": btn.get("label") or "",
+                                                               "note": "PLUGINS OFF", "mark": None, "show": True}
+    down = prs or v.get("pressed")
+    d.rounded_rectangle(box, radius=14, fill=COL[model.OFF][0], outline=GOLD if hov else EDGE, width=4 if hov else 2)
+    side = max(20, min(x1 - x0, y1 - y0) - 12)
+    px, py = (x0 + x1) // 2 - side // 2, (y0 + y1) // 2 - side // 2
+    if v.get("pic") is not None:
+        img.alpha_composite(_scaled(v["pic"], side, bool(down)), (px, py))
+    elif down:
+        d.rounded_rectangle((px, py, px + side, py + side), radius=max(4, side // 9), fill=PRESS)
+    _plugin_title(d, v, px, py, side)
+    note = v.get("note")
+    if note:
+        _shade(img, (x0 + 6, y1 - 30, x1 - 6, y1 - 6), 8, 170)
+        _center(d, (x0 + 6, y1 - 30, x1 - 6, y1 - 6), note, font(_fit_size(d, note, x1 - x0 - 20, 15, 10)), WARN)
+    mark = v.get("mark")
+    if mark:
+        ms = int(side * 0.6)
+        ic = icons.get("ui_ok" if mark == "ok" else "ui_alert", ms, OK if mark == "ok" else WARN)
+        if ic is not None:
+            _shade(img, (px, py, px + side, py + side), max(4, side // 9), 150)
+            img.alpha_composite(ic, ((x0 + x1) // 2 - ms // 2, (y0 + y1) // 2 - ms // 2))
+    plug = icons.get("ui_plugin", 18, HANDLE)               # it is a plugin's key (not HandDeck's, not the game's)
+    if plug is not None:
+        img.alpha_composite(plug, (x0 + 7, y0 + 7))
 
 
 # --- display keys: gauges, lamps and the dial panels (they never send anything to the game) ---------------

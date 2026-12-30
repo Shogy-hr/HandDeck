@@ -1,0 +1,14 @@
+{
+  "Name": "HandDeck Web Test",
+  "Version": "1.0",
+  "Author": "HandDeck test bench",
+  "Description": "An old-style web-page plugin, for HandDeck's tests.",
+  "Icon": "icon",
+  "CodePath": "plugin.html",
+  "SDKVersion": 2,
+  "Software": {"MinimumVersion": "5.0"},
+  "OS": [{"Platform": "windows", "MinimumVersion": "10"}, {"Platform": "mac", "MinimumVersion": "10.11"}],
+  "Actions": [
+    {"UUID": "com.handdeck.webtest.tick", "Name": "Tick", "Icon": "icon", "States": [{"Image": "icon", "Title": "web"}]}
+  ]
+}

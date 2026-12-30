@@ -3,6 +3,7 @@
 Every icon is drawn on a 100 x 100 grid at 4x size and scaled down, so the lines come out smooth.
 """
 import math
+import time
 
 from PIL import Image, ImageDraw
 
@@ -491,6 +492,24 @@ def _phone(p):         # a phone with waves: connect a phone or a tablet
     p.arc(60, 50, 31, 300, 60, 6)
 
 
+def _plug(p):          # a plug: a key of a Stream Deck plugin
+    p.line([(36, 10), (36, 30)], 8)
+    p.line([(64, 10), (64, 30)], 8)
+    p.rect(22, 30, 78, 58, 7, fill=True, r=10)
+    p.line([(50, 58), (50, 74), (40, 90)], 8)
+
+
+def _ok_mark(p):       # a plugin's OK
+    p.circle(50, 50, 42, 8)
+    p.line([(30, 52), (44, 66), (72, 36)], 10)
+
+
+def _alert_mark(p):    # a plugin's alert
+    p.poly([(50, 10), (92, 86), (8, 86)], fill=False, w=8)
+    p.line([(50, 38), (50, 60)], 10)
+    p.circle(50, 74, 5, fill=True)
+
+
 def _face(p):          # emotes
     p.circle(50, 50, 38, 7)
     p.circle(36, 40, 5, fill=True)
@@ -510,7 +529,7 @@ DRAW.update({
     "v_salvage_increase_beam_spacing": _space(True), "v_salvage_toggle_beam_spacing_axis": _axis,
     "tractor_beam_vehicle_decrease_distance": _tractor, "v_toggle_docking_request": _docking,
     "foip_cyclechannel": _radio, "foip_viewownplayer": _camera, "headtrack_enabled": _head,
-    "headtrack_recenter_device": _head_reset, "ui_phone": _phone,
+    "headtrack_recenter_device": _head_reset, "ui_phone": _phone, "ui_plugin": _plug, "ui_ok": _ok_mark, "ui_alert": _alert_mark,
 })
 
 
@@ -749,8 +768,27 @@ PAGE_ICON = {"flight": "master_mode", "pilot": "master_mode", "mining": "goto_mi
 MY_DIR = None        # the HandDeck folder's icons folder: your own key pictures (CUSTOMIZE HANDDECK), "my:<name>"
 
 
+HOME = None          # the HandDeck folder: icon packs ("pack:<pack id>/<file>", iconpacks.py)
+
+
 def is_mine(name):
-    return isinstance(name, str) and name.startswith("my:")
+    """A picture of your own: one you added ("my:<name>") or one from an icon pack ("pack:<pack id>/<file>")."""
+    return isinstance(name, str) and (name.startswith("my:") or name.startswith("pack:"))
+
+
+def animated(name):
+    """The icon pack picture moves (an animated GIF or WEBP): the panel draws it again ~10 times a second."""
+    if not (isinstance(name, str) and name.startswith("pack:") and name.lower().endswith((".gif", ".webp"))):
+        return False
+    pic = _pack_pic(name, 72)
+    return bool(pic and pic.animated)
+
+
+def frame_no(name, now=None):
+    """Which frame of a moving pack picture shows now (part of what makes the panel draw again)."""
+    import time
+    pic = _pack_pic(name, 72)
+    return pic.index_at(time.time() if now is None else now) if pic and pic.animated else 0
 
 
 def key_for(btn):
@@ -773,6 +811,9 @@ def key_for(btn):
 
 def get(name, size, color):
     """The icon as an RGBA image (None when there is no icon of that name)."""
+    if isinstance(name, str) and name.startswith("pack:"):
+        pic = _pack_pic(name, size)
+        return pic.frame_at(time.time()) if pic else None
     if is_mine(name):
         return _mine(name[3:], size)
     k = (name, size, color)
@@ -811,3 +852,12 @@ def _mine(base, size):
     out.alpha_composite(im, ((size - im.width) // 2, (size - im.height) // 2))
     _CACHE[k] = out
     return out
+
+
+def _pack_pic(name, size):
+    """An icon pack picture (still or moving), fitted into size x size, its own colours; None if the pack is gone."""
+    if HOME is None:
+        return None
+    from . import iconpacks, sdimage
+    path = iconpacks.resolve(HOME, name)
+    return sdimage.load(path, size) if path else None

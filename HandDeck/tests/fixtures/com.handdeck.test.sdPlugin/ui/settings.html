@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Counter settings</title></head>
+<body><p id="out">waiting</p>
+<script>
+var ws;
+function connectElgatoStreamDeckSocket(port, uuid, event, info, actionInfo) {
+  var a = JSON.parse(actionInfo);
+  ws = new WebSocket("ws://127.0.0.1:" + port);
+  ws.onopen = function () { ws.send(JSON.stringify({event: event, uuid: uuid})); ws.send(JSON.stringify({event: "getSettings", context: uuid})); };
+  ws.onmessage = function (e) { document.getElementById("out").textContent = e.data; };
+}
+</script></body></html>
