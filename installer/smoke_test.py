@@ -101,6 +101,9 @@ def plugin_check():
         return
     fix = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "HandDeck", "tests", "fixtures",
                        "com.handdeck.test.sdPlugin")
+    if not os.path.isdir(fix) or not os.path.isfile(os.path.join(DIR, "app", "handdeck", "sdplugins.py")):
+        say(True, "a Stream Deck plugin (skipped: this version has no plugins)")
+        return
     dest = os.path.join(DIR, "plugins", "com.handdeck.test.sdPlugin")
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(fix, dest)
