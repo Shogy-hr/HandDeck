@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       promote:
-        description: "Promote a tested pre-release (e.g. 1.0.3) to the latest release: the same files, no new build"
+        description: "Promote a tested pre-release (e.g. 1.0.4) to the latest release: the same files, no new build"
         required: false
         default: ""
   push:

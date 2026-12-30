@@ -3035,7 +3035,7 @@ def _():
     return not shadowed, "module names made local in main(): %s" % (shadowed or "none")
 
 
-@test(83, "1.0.3: a crash says so on the screen (1.0.1 closed without a word); the phone page loads itself again "
+@test(83, "1.0.3 / 1.0.4: a crash says so on the screen (1.0.1 closed without a word); the phone page loads itself again "
             "when HandDeck was updated (an old page kept the screen from staying on)")
 def _():
     from handdeck import main as M, phone as P
@@ -3070,7 +3070,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-# --- 1.0.3: STREAM DECK ICON PACKS and PLUGINS on HandDeck's keys ------------------------------------------------
+# --- 1.0.4: STREAM DECK ICON PACKS and PLUGINS on HandDeck's keys ------------------------------------------------
 FIX = os.path.join(HERE, "fixtures")
 
 
@@ -3113,7 +3113,7 @@ def _make_pack(base, pid="com.handdeck.testpack", bad_member=None):
     return path
 
 
-@test(84, "1.0.3: ICON PACKS: a .streamDeckIconPack is added safely and the Stream Deck app's packs are read where "
+@test(84, "1.0.4: ICON PACKS: a .streamDeckIconPack is added safely and the Stream Deck app's packs are read where "
           "they are; their PNG, SVG and animated GIF icons go on keys ('pack:<id>/<file>'), the GIF moves")
 def _():
     from handdeck import iconpacks, icons, sdimage
@@ -3182,7 +3182,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(85, "1.0.3: PLUGINS: a plugin's manifest is read as the Stream Deck app reads it (Node.js or a program, its keys, "
+@test(85, "1.0.4: PLUGINS: a plugin's manifest is read as the Stream Deck app reads it (Node.js or a program, its keys, "
           "its states and settings page); what can't run says why; one that presses keys for you is flagged")
 def _():
     from handdeck import sdplugins as S
@@ -3229,7 +3229,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(86, "1.0.3: PLUGINS: the WebSocket the plugins talk on: this PC only, a web page from elsewhere is refused, "
+@test(86, "1.0.4: PLUGINS: the WebSocket the plugins talk on: this PC only, a web page from elsewhere is refused, "
           "messages of any size and in parts, pings answered")
 def _():
     import base64
@@ -3310,7 +3310,7 @@ def _plugin_home():
     return home
 
 
-@test(87, "1.0.3: PLUGINS: a real plugin (made with Elgato's own Stream Deck SDK) runs in HandDeck: its keys show what "
+@test(87, "1.0.4: PLUGINS: a real plugin (made with Elgato's own Stream Deck SDK) runs in HandDeck: its keys show what "
           "it sends, a press reaches it, its settings and its settings page work, it stops with HandDeck")
 def _():
     import shutil
@@ -3444,7 +3444,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(91, "1.0.3: PLUGINS: an older web-page plugin runs in Microsoft Edge with no window (from CUSTOMIZE HANDDECK's "
+@test(91, "1.0.4: PLUGINS: an older web-page plugin runs in Microsoft Edge with no window (from CUSTOMIZE HANDDECK's "
           "server, this PC only): it connects, shows its title, gets your press, and Edge closes with it")
 def _():
     import shutil
@@ -3495,7 +3495,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(88, "1.0.3: PLUGINS: a .streamDeckPlugin file is added safely, the Stream Deck app's plugins are copied (the app's "
+@test(88, "1.0.4: PLUGINS: a .streamDeckPlugin file is added safely, the Stream Deck app's plugins are copied (the app's "
           "stay), CUSTOMIZE HANDDECK serves their pictures and settings pages only from their own folder")
 def _():
     import shutil
@@ -3597,7 +3597,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(89, "1.0.3: PLUGINS on the panel: a plugin key shows its picture and title (STARTING, PLUGIN STOPPED, the OK "
+@test(89, "1.0.4: PLUGINS on the panel: a plugin key shows its picture and title (STARTING, PLUGIN STOPPED, the OK "
           "mark), only your press reaches the plugin, and a key of an imported Stream Deck profile works when HandDeck "
           "has that plugin")
 def _():
@@ -3672,7 +3672,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(90, "1.0.3: PLUGINS: Node.js for JavaScript plugins comes from nodejs.org and only when it matches its SHA-256 "
+@test(90, "1.0.4: PLUGINS: Node.js for JavaScript plugins comes from nodejs.org and only when it matches its SHA-256 "
           "(on the build machine: fetched for real)")
 def _():
     from handdeck import sdplugins as S
@@ -3707,7 +3707,7 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test(92, "1.0.3: the pictures you put on your Stream Deck's keys come along: a profile followed live, a profile file "
+@test(92, "1.0.4: the pictures you put on your Stream Deck's keys come along: a profile followed live, a profile file "
           "or one opened in CUSTOMIZE HANDDECK keeps them in HandDeck's own pack (once), and the keys show them")
 def _():
     import io
