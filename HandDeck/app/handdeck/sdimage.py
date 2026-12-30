@@ -137,7 +137,7 @@ def from_data_url(url, px=144):
     m = DATA_URL.match(s)
     if not m:
         return None
-    mime, _params, b64, data = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
+    mime, b64, data = m.group(1).lower(), m.group(3), m.group(4)
     try:
         if b64:
             raw = base64.b64decode(data + "=" * (-len(data) % 4), validate=False)

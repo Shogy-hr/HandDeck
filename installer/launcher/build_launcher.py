@@ -71,7 +71,7 @@ def run(*cmd):
 def main():
     main_py = os.path.join(STAGE, "app", "handdeck", "main.py")
     v = re.search(r'^VERSION = "([^"]+)"', open(main_py, encoding="utf-8").read(), re.M).group(1)
-    nums = [int(x) for x in v.split(".")] + [0, 0, 0]
+    nums = [int(x) for x in v.split("-")[0].split(".")] + [0, 0, 0]     # a test build 1.2.3-test.4: 1,2,3,0
     os.makedirs(OUT, exist_ok=True)
     rc = os.path.join(OUT, "handdeck.rc")
     with open(rc, "w", encoding="ascii") as f:

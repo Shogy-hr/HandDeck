@@ -3,7 +3,8 @@
 Python comes from python.org and the packages from PyPI, each checked against a fixed SHA-256, so the setup
 holds exactly these files and nothing is downloaded when a player first starts HandDeck.
 
-    python installer/stage.py [version]      (no version = the one in HandDeck/app/handdeck/main.py)
+    python installer/stage.py [version]      (no version = the one in HandDeck/app/handdeck/main.py; a test build
+                                             is 1.2.3-test.4, a release 1.2.3)
 """
 import hashlib
 import os
@@ -36,8 +37,8 @@ def main():
     main_py = os.path.join(SRC, "app", "handdeck", "main.py")
     src_version = re.search(r'^VERSION = "([^"]+)"', open(main_py, encoding="utf-8").read(), re.M).group(1)
     version = (sys.argv[1].strip() if len(sys.argv) > 1 else "") or src_version
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        sys.exit("version must look like 1.2.3, not %r" % version)
+    if not re.fullmatch(r"\d+\.\d+\.\d+(-test\.\d+)?", version):
+        sys.exit("version must look like 1.2.3 (a release) or 1.2.3-test.4 (a test build), not %r" % version)
     shutil.rmtree(BUILD, ignore_errors=True)
     os.makedirs(STAGE)
 
@@ -93,6 +94,7 @@ def main():
     if env:
         with open(env, "a") as f:
             f.write("HD_VERSION=%s\n" % version)
+            f.write("HD_NUMVER=%s\n" % version.split("-")[0])      # Windows' version fields take numbers only
 
 
 if __name__ == "__main__":

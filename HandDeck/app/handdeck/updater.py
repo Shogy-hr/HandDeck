@@ -25,7 +25,15 @@ EVERY_S = 15 * 60          # a new version shows within a quarter of an hour (an
 
 
 def vtuple(v):
-    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
+    """A version to compare: "1.0.4" -> (1, 0, 4, 1, 0). A test build "1.0.4-test.2" -> (1, 0, 4, 0, 2): after 1.0.3 and
+    after 1.0.4-test.1, but before 1.0.4 itself, so a tester is offered 1.0.4 when it is out (and never 1.0.3 again)."""
+    core, _sep, test = str(v).strip().partition("-")
+    nums = [int(x) for x in re.findall(r"\d+", core)[:3]]
+    nums += [0] * (3 - len(nums))
+    if not test:
+        return tuple(nums) + (1, 0)
+    n = re.findall(r"\d+", test)
+    return tuple(nums) + (0, int(n[0]) if n else 0)
 
 
 class Updater:

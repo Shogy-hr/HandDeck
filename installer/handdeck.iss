@@ -4,6 +4,9 @@
 #ifndef HD_VERSION
   #define HD_VERSION "0.0.0"
 #endif
+#ifndef HD_NUMVER
+  #define HD_NUMVER HD_VERSION
+#endif
 
 [Setup]
 AppId={{8D3F2A61-5B7C-4E2A-9C1D-6F0B3E7A4C25}
@@ -15,9 +18,11 @@ AppPublisherURL=https://shogy-hr.com/handdeck
 AppSupportURL=https://shogy-hr.com/handdeck/feedback
 AppUpdatesURL=https://github.com/Shogy-hr/HandDeck/releases
 AppCopyright=HandDeck by ShoGy-HR, GPL-3.0. Not made or endorsed by Cloud Imperium Games.
-VersionInfoVersion={#HD_VERSION}.0
+VersionInfoVersion={#HD_NUMVER}.0
+VersionInfoTextVersion={#HD_VERSION}
 VersionInfoProductName=HandDeck
-VersionInfoProductVersion={#HD_VERSION}
+VersionInfoProductVersion={#HD_NUMVER}
+VersionInfoProductTextVersion={#HD_VERSION}
 VersionInfoDescription=HandDeck setup (Star Citizen finger panel for SteamVR)
 VersionInfoCompany=ShoGy-HR
 PrivilegesRequired=lowest
@@ -89,6 +94,7 @@ Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"" -
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\py"
 Type: files; Name: "{app}\config.ini"
+Type: files; Name: "{app}\config.ini.unreadable.txt"
 Type: files; Name: "{app}\hand_offsets.json"
 Type: files; Name: "{app}\finger_calibration.json"
 Type: files; Name: "{app}\HandDeck_update_log.txt"

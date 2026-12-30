@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version (empty = the one in main.py)"
+        description: "Version (empty = the one in main.py): a test build 1.2.3-test.4, a release 1.2.3"
         required: false
         default: ""
       publish:
@@ -43,17 +43,23 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r installer/requirements-win.txt
+          python -m pip install --require-hashes --only-binary=:all: -r installer/requirements-check.txt
+          python -m pyflakes (Get-ChildItem HandDeck\app\handdeck\*.py).FullName
+          if ($LASTEXITCODE -ne 0) { Write-Error "pyflakes found something in HandDeck's code (above)"; exit 1 }
           python HandDeck/tests/test_bench.py
 
       - name: Stage files (Python and packages checked by SHA-256)
         shell: pwsh
         env:
           IN_VERSION: ${{ github.event.inputs.version }}
+          EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           $v = "$env:IN_VERSION"
-          if ($env:REF_TYPE -eq "tag") { $v = $env:REF_NAME.TrimStart("v") }
+          # a pushed tag names its version; a manual run from a tag (a release built from a tested test build's
+          # code) takes the version typed in
+          if ($env:EVENT -eq "push" -and $env:REF_TYPE -eq "tag") { $v = $env:REF_NAME.TrimStart("v") }
           python installer/stage.py $v
 
       - name: HandDeck.exe (pythonw.exe under HandDeck's own name and icon, built here from installer/launcher)
@@ -75,7 +81,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc "/DHD_VERSION=$env:HD_VERSION" installer\handdeck.iss
+          & $iscc "/DHD_VERSION=$env:HD_VERSION" "/DHD_NUMVER=$env:HD_NUMVER" installer\handdeck.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = "dist\HandDeck-Setup-$env:HD_VERSION.exe"
           $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
@@ -84,6 +90,8 @@ jobs:
 
       - name: Install and run test (the real setup, used like a player; nothing is published if it fails)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python installer\smoke_test.py "dist\HandDeck-Setup-$env:HD_VERSION.exe" "$env:HD_VERSION"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -124,6 +132,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ($env:HD_VERSION -match "-") { Write-Error "a release is 1.2.3, not a test build ($env:HD_VERSION)"; exit 1 }
           $h = (Get-Content "dist\HandDeck-Setup-$env:HD_VERSION.exe.sha256").Split(" ")[0]
           $nf = "installer\release-notes\$env:HD_VERSION.md"
           if (-not (Test-Path $nf)) { Write-Error "no release notes: $nf"; exit 1 }
@@ -132,8 +141,8 @@ jobs:
           gh release create "v$env:HD_VERSION" dist/* --latest --target "$env:GITHUB_SHA" --title "HandDeck $env:HD_VERSION" --notes-file release-notes.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Draft release (tags only)
-        if: github.ref_type == 'tag'
+      - name: Draft release (a pushed tag only)
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

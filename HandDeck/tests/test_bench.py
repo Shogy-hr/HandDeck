@@ -3920,6 +3920,56 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
+
+@test(94, "1.0.4: test builds are named 1.2.3-test.4: they come after the version before and before their own release, "
+          "so a tester is offered the release when it is out (and never the version before); the setup's Windows "
+          "version fields take only the numbers")
+def _():
+    import re
+    from handdeck import updater as U
+    res = {}
+    order = ["0.9.18", "1.0.0", "1.0.3", "1.0.4-test.1", "1.0.4-test.2", "1.0.4-test.10", "1.0.4", "1.0.5-test.1",
+             "1.0.10", "1.1.0"]
+    res["the order of versions"] = all(U.vtuple(a) < U.vtuple(b) for a, b in zip(order, order[1:]))
+    res["HandDeck's own version is a release or a test build"] = bool(re.fullmatch(r"\d+\.\d+\.\d+(-test\.\d+)?", M.VERSION))
+
+    # what a tester's HandDeck says about the site's version
+    def offered(mine, site):
+        u = U.Updater(mine, tempfile.mkdtemp(), LOG.append)
+
+        class R:
+            def __init__(self, b):
+                self.b = b
+
+            def read(self, n=-1):
+                return self.b
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        u._get = lambda url, timeout=15, fresh=False: R(json.dumps({"stable": {"version": site}}).encode())
+        u._check()
+        return u.state == "available"
+    res["a tester on 1.0.4-test.2 is not offered 1.0.3"] = not offered("1.0.4-test.2", "1.0.3")
+    res["... and is offered 1.0.4 when it is out"] = offered("1.0.4-test.2", "1.0.4")
+    res["a player on 1.0.3 is offered 1.0.4"] = offered("1.0.3", "1.0.4")
+    res["... not 1.0.3 again"] = not offered("1.0.3", "1.0.3")
+    repo = os.path.abspath(os.path.join(HERE, "..", ".."))
+    st = os.path.join(repo, "installer", "stage.py")
+    if os.path.exists(st):
+        stage = open(st, encoding="utf-8").read()
+        iss = open(os.path.join(repo, "installer", "handdeck.iss"), encoding="utf-8").read()
+        la = open(os.path.join(repo, "installer", "launcher", "build_launcher.py"), encoding="utf-8").read()
+        res["the build takes 1.2.3-test.4"] = r"(-test\.\d+)?" in stage and "HD_NUMVER" in stage
+        res["... the setup's Windows version fields only the numbers"] = "VersionInfoVersion={#HD_NUMVER}.0" in iss and \
+            "VersionInfoProductVersion={#HD_NUMVER}" in iss
+        res["... and HandDeck.exe's"] = 'v.split("-")[0].split(".")' in la
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:
