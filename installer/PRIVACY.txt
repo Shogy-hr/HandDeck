@@ -31,6 +31,16 @@ In your home network, only if you turn it on (SET > PHONE / TABLET, off by defau
   code (it keeps a cookie instead; NEW PHONE CODE locks every device out). It sends the panel picture and takes where
   you touch, nothing else. Nothing goes over the internet.
 
+Only if you add them (CUSTOMIZE HANDDECK > Plugins & icons):
+- Stream Deck plugins: a plugin is another author's program. HandDeck starts it on your PC and passes it the presses
+  of its own keys and the settings you give it on its settings page. What a plugin does itself (over the internet
+  too) is up to the plugin and its author, the same as in the Stream Deck app: you choose which plugins you add and
+  use, and you are responsible for that. HandDeck tells you when a plugin says it presses keys for you.
+- Node.js for JavaScript plugins: downloaded only when you add a plugin that needs it, from https://nodejs.org,
+  and checked by its SHA-256 before it is used. The site sees your IP address, as with any download.
+- Icon packs and the pictures on your Stream Deck's keys are read on your PC only (also from the Stream Deck app's
+  folders) and are only drawn on your panel.
+
 Over the internet, two things:
 - Update check: at start, every 15 minutes and when you open SET HandDeck downloads one small file,
   https://shogy-hr.com/handdeck/version.json, to see whether a newer HandDeck exists. Like any download,
