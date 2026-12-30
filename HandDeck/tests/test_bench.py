@@ -3617,7 +3617,8 @@ def _():
         from PIL import Image
         img = Image.new("RGBA", (300, 200), (0, 0, 0, 255))
         P._draw_plugin_key(ImageDraw.Draw(img), img, (10, 10, 190, 140), {"kind": "plugin", "ctx": "ctxP0001"}, False, False)
-        res["drawn on the panel"] = img.getpixel((100, 75))[:3] != (0, 0, 0)
+        px = img.getpixel((60, 30))[:3]                     # the picture's corner, away from its title (fonts differ)
+        res["drawn on the panel (%s)" % (px,)] = all(abs(a - b) < 40 for a, b in zip(px, (34, 68, 102)))
         h.keys["ctxP0001"].mark = ("ok", time.time() + 1)
         res["the OK mark"] = h.view("ctxP0001")["mark"] == "ok"
         s1 = h.sig(["ctxP0001"])
