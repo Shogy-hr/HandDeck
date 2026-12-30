@@ -68,7 +68,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.1"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.2"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -1532,7 +1532,7 @@ def main():
             if args.force:
                 end_our_python(os.path.join(HOME, "py"))
         if args.force:                  # the uninstaller: START WITH WINDOWS goes with HandDeck
-            from handdeck import winstart
+            # (no import here: a local import made winstart a local name of main(), and 1.0.1 stopped at its start)
             if winstart.ours(winstart.current()):
                 winstart.apply(False)
         return

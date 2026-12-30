@@ -3014,6 +3014,24 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
+@test(82, "1.0.2: main() never makes a module-level import a local name (1.0.1 imported winstart inside main() and "
+            "stopped at every start with UnboundLocalError)")
+def _():
+    import ast
+    from handdeck import main as M
+    src = open(M.__file__, encoding="utf-8").read()
+    top = set()
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Import):
+            top.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            top.update(a.asname or a.name for a in node.names)
+    c = M.main.__code__
+    local = set(c.co_varnames) | set(c.co_cellvars)
+    shadowed = sorted((top & local) - {"configparser"})     # configparser: imported right before its one use
+    return not shadowed, "module names made local in main(): %s" % (shadowed or "none")
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:
