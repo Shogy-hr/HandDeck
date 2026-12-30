@@ -2191,6 +2191,7 @@ def _extras():
         def close(self):
             pass
     ex.inp, ex.desk = Inp(), _FakeBox()
+    ex.front = lambda: D.GAME_EXE           # the game in front (on Windows the real one would be the test's window)
     return ex, pressed, saved, said, cfg
 
 
