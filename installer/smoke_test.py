@@ -118,7 +118,9 @@ def main():
     setup, version = os.path.abspath(sys.argv[1]), sys.argv[2]
 
     # 1. the version players have now
-    info = json.load(urllib.request.urlopen(SITE, timeout=30))["stable"]
+    # asked the way HandDeck's own update check asks (its name, not Python's: the site turns Python's default away)
+    ask = urllib.request.Request(SITE, headers={"User-Agent": "HandDeck/%s" % version, "Cache-Control": "no-cache"})
+    info = json.load(urllib.request.urlopen(ask, timeout=30))["stable"]
     old = os.path.join(os.path.dirname(DIR), "HandDeck-Setup-%s.exe" % info["version"])
     urllib.request.urlretrieve(info["url"], old)
     with open(old, "rb") as f:
