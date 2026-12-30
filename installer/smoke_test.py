@@ -78,9 +78,9 @@ def clean(part):
     return not bad, (part[part.find(bad[0]):][:1500] if bad else "")
 
 
-def node_running():
+def node_count():
     out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq node.exe", "/NH"], capture_output=True, text=True).stdout
-    return "node.exe" in out
+    return out.lower().count("node.exe")
 
 
 def plugin_check():
@@ -99,7 +99,7 @@ def plugin_check():
         json.dump({"version": 1, "name": "plugin test", "pages": {"PILOT": [
             {"kind": "plugin", "plugin": "com.handdeck.test", "action": "com.handdeck.test.counter",
              "ctx": "smoke0001", "label": "COUNTER"}]}}, f)
-    before = node_running()
+    before = node_count()                               # node.exe that runs already (not HandDeck's)
     start = len(log_text())
     env = dict(os.environ, HANDDECK_NODE=node)          # the build machine's Node.js (players get nodejs.org's)
     subprocess.Popen([EXE, MAIN], cwd=DIR, env=env)
@@ -107,16 +107,31 @@ def plugin_check():
     ok, why = clean(part)
     say(ok and "plugins: HandDeck Test connected" in part, "a Stream Deck plugin on a key starts and connects", why or
         ("" if "connected" in part else part[-1200:]))
-    say(node_running(), "the plugin runs (node.exe)")
+    say(node_count() > before, "the plugin runs (node.exe)", "%d node.exe before, %d now" % (before, node_count()))
     stop("with a plugin")
     time.sleep(3)
-    say(before or not node_running(), "the plugin stops with HandDeck")
+    say(node_count() <= before, "the plugin stops with HandDeck", "%d node.exe before, %d now" % (before, node_count()))
     os.remove(lay)
 
 
 def main():
     setup, version = os.path.abspath(sys.argv[1]), sys.argv[2]
+    os.makedirs(os.path.dirname(DIR), exist_ok=True)
+    try:
+        steps(setup, version)
+    except Exception:
+        import traceback
+        say(False, "the test went on to its end", traceback.format_exc().strip())
+        if running():
+            stop("after the test stopped")
+    bad = [w for ok, w in RESULTS if not ok]
+    print("\n%d of %d passed" % (len(RESULTS) - len(bad), len(RESULTS)))
+    if bad:
+        print("\nthe HandDeck log, last part:\n" + log_text()[-6000:])
+    return 1 if bad else 0
 
+
+def steps(setup, version):
     # 1. the version players have now
     # asked the way HandDeck's own update check asks (its name, not Python's: the site turns Python's default away)
     ask = urllib.request.Request(SITE, headers={"User-Agent": "HandDeck/%s" % version, "Cache-Control": "no-cache"})
@@ -126,7 +141,7 @@ def main():
     with open(old, "rb") as f:
         got = hashlib.sha256(f.read()).hexdigest()
     if not say(got == info["sha256"], "the setup players have now (%s) matches its SHA-256" % info["version"]):
-        return 1
+        return
     subprocess.run([old] + SILENT, timeout=600, check=True)
     part = wait_for(0, ["=== HandDeck start === version %s" % info["version"], "runs without VR"])
     ok, why = clean(part)
@@ -180,12 +195,6 @@ def main():
     except OSError:
         gone = True
     say(gone, "the uninstaller removes START WITH WINDOWS")
-
-    bad = [w for ok, w in RESULTS if not ok]
-    print("\n%d of %d passed" % (len(RESULTS) - len(bad), len(RESULTS)))
-    if bad:
-        print("\nthe HandDeck log, last part:\n" + log_text()[-4000:])
-    return 1 if bad else 0
 
 
 if __name__ == "__main__":
