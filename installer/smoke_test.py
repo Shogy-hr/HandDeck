@@ -78,6 +78,16 @@ def clean(part):
     return not bad, (part[part.find(bad[0]):][:1500] if bad else "")
 
 
+def cfg_readable():
+    import configparser
+    try:
+        cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+        cp.read(os.path.join(DIR, "config.ini"), encoding="utf-8")
+        return cp
+    except configparser.Error:
+        return None
+
+
 def node_count():
     out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq node.exe", "/NH"], capture_output=True, text=True).stdout
     return out.lower().count("node.exe")
@@ -147,6 +157,17 @@ def steps(setup, version):
     ok, why = clean(part)
     say(ok and "runs without VR" in part, "%s installed and started by itself" % info["version"], why)
 
+    # 1b. what players of 1.0.0 - 1.0.2 have after their first saved setting: that version's own save cut a line of the
+    #     new config.ini in two, and HandDeck stopped at every start after it. The update has to mend it.
+    cfg_ini = os.path.join(DIR, "config.ini")
+    code = ("import sys; sys.path.insert(0, %r); from handdeck import settings; "
+            "settings.save(%r, 'panel', 'opacity', '0.85')" % (os.path.join(DIR, "app"), cfg_ini))
+    subprocess.run([os.path.join(DIR, "py", "python.exe"), "-c", code], cwd=DIR, timeout=60, check=True)
+    if info["version"] in ("1.0.0", "1.0.1", "1.0.2"):
+        say(cfg_readable() is None, "%s's own save of a setting leaves config.ini broken (as players have it)" % info["version"])
+    else:
+        say(cfg_readable() is not None, "%s's own save of a setting keeps config.ini readable" % info["version"])
+
     # 2. the update, the way HandDeck's own update runs the new setup (silently, over the running copy)
     start = len(log_text())
     subprocess.run([setup] + SILENT, timeout=600, check=True)
@@ -155,6 +176,10 @@ def steps(setup, version):
     say(ok and ("=== HandDeck start === version %s" % version) in part and "runs without VR" in part,
         "update %s -> %s: the new HandDeck starts by itself and runs" % (info["version"], version), why)
     say(os.path.exists(EXE), "HandDeck.exe is there")
+    cp = cfg_readable()
+    say(cp is not None and cp.get("panel", "opacity", fallback="").split(";")[0].strip() == "0.85",
+        "the update mended config.ini and kept the setting", "log: " + "; ".join(
+            l for l in part.splitlines() if "config.ini" in l)[:300])
     time.sleep(8)                                   # a few seconds of running: the desktop loop, the tray, the phone
     part = log_text()[start:]
     ok, why = clean(part)
