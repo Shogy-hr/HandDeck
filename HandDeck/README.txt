@@ -97,7 +97,7 @@ Start HandDeck without SteamVR (Start menu or the SC HandDeck shortcut) and it r
 pages, themes, Stream Deck layouts, alerts with their voices, updates and CUSTOMIZE HANDDECK, only without the VR
 parts (SET leaves those out and shows the desktop settings first). HandDeck never starts SteamVR by itself; when
 you start SteamVR, HandDeck switches to VR by itself (SteamVR and the game keep running). When SteamVR closes,
-HandDeck closes with it.
+HandDeck goes back to the desktop (one that SteamVR started, with START WITH STEAMVR, closes with it).
 DESKTOP PANEL (SET, config.ini [desktop] panel):
   OVER THE GAME  the panel over the game, shown and hidden with the OVERLAY KEY (it shows once at the start, so you
                  see where it is)
@@ -117,6 +117,9 @@ together (Ctrl + Shift + Alt + right click, a modifier button + a stick button .
 back. The left mouse button alone can't be used (every click would open the panel). OVERLAY KEY MODE: PRESS (once to
 open, once to close) or HOLD TO SHOW. If the same input is in your own Star Citizen binds (actionmaps.xml, only read),
 HandDeck says so: the game also gets that key, so pick one the game doesn't use.
+The overlay key works while Star Citizen is in front (in a browser MOUSE 4 is BACK, so it doesn't open the panel
+there). The panel over the game goes away when you switch to another program and comes back when you switch back to
+the game. The tray icon's "Show the panel on the desktop" shows it anywhere.
 
 HAT NAVIGATION (SET)
 Keys pressed without the mouse, hands on the sticks: a hat moves a gold frame over the keys, a button presses the
@@ -126,13 +129,15 @@ then press the button that presses keys. < turns it off. The game still sees tha
 doesn't use.
 
 PHONE OR TABLET
-SET > PHONE / TABLET: ON (or right-click HandDeck's icon > Connect a phone or tablet ...): HandDeck shows a QR code.
-Scan it with the phone's camera (on the same Wi-Fi as the PC) and the panel opens in the phone's browser, no app
-needed: the same picture as on the panel, live, touch a key to press it, hold the red-edged ones. The two round buttons
-beside the panel: FULL SCREEN (on an iPhone: add the page to the home screen instead), and TURN, a quarter turn each
-tap, so the panel can lie sideways (bigger) while the phone stays upright; the phone remembers it. Add the page to the
-phone's home screen to open it straight away next time. Windows asks once whether HandDeck (Python) may use the
-network: allow it on private networks. SET > SHOW PHONE CODE shows the code again; NEW PHONE CODE (hold) makes a new
+Tap the phone key at the right end of the tab row (next to the gear), or SET > PHONE / TABLET: ON, or right-click
+HandDeck's icon > Connect a phone or tablet ...: HandDeck shows a QR code. Scan it with the phone's camera (on the
+same Wi-Fi as the PC) and the panel opens in the phone's browser, no app needed and nothing to type (the code is in
+the QR code); the QR code closes by itself when the phone is connected. The same picture as on the panel, live, touch
+a key to press it, hold the red-edged ones. The phone's screen stays on while the panel is open. The two round
+buttons beside the panel: FULL SCREEN (on an iPhone: add the page to the home screen instead), and TURN, a quarter
+turn each tap, so the panel can lie sideways (bigger) while the phone stays upright; the phone remembers it. Add the
+page to the phone's home screen to open it straight away next time. Windows asks once whether HandDeck may use the
+network (in the portable copy it says Python): allow it on private networks. SET > SHOW PHONE CODE shows the code again; NEW PHONE CODE (hold) makes a new
 one and every phone must scan again. The phone gets in only with that code, and only in your home network.
 
 ONE WINDOW
@@ -435,7 +440,7 @@ and gold handles show. Pinch one (thumb and index finger together on it) and pul
                 tap its tabs to change the page it shows) and its keys work like the panel's.
   a corner      the panel gets bigger or smaller (the same as SET > SIZE), the opposite corner stays where it is.
 Open your fingers to let go; HandDeck keeps it (config.ini [panel] side_left, side_right, width_m). Without hand
-tracking: SET > SIDE PAGES (page 18 in VR) adds or takes away side pages on the right. On the arm the side pages wait and
+tracking: SET > SIDE PAGES (page 19 in VR) adds or takes away side pages on the right. On the arm the side pages wait and
 come back when the panel is in front of you again.
 
 MOVING THE PANEL
@@ -467,6 +472,12 @@ listed by their shop name (the game's log puts an item code in front, like "SHLD
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is
 still HandDeck_log.txt) and the panel shows only while Star Citizen is running.
+
+START WITH WINDOWS
+Off at first. Turn it on in SET, in CUSTOMIZE HANDDECK > SETTINGS > App or with a right-click on HandDeck's icon >
+Start with Windows: HandDeck then starts quietly when you sign in to Windows (its icon next to the clock, no panel
+until the overlay key) and waits for the game. It never starts SteamVR. It is one entry for your Windows user
+(Settings > Apps > Startup lists it as HandDeck); turning it off, or uninstalling HandDeck, takes it away.
 Settings (panel position, size, press depth, main hand): HandDeck\config.ini, created on the first start.
 Clicking into the black HandDeck window no longer pauses it.
 

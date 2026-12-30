@@ -25,13 +25,15 @@ Cloud Imperium Games, Roberts Space Industries or Valve.
 - Pages like CIG's StarDeck: **PILOT**, **SHIP**, **WORK** (mining, salvage, scanning), **FOOT** and **SOCIAL**
   (34 emotes). They switch by themselves with your seat and job.
 - In front of you, or on your **forearm** (raise the arm, press with the other hand).
-- **HandDeck Overlay (no VR)**: the same panel on your screen, over the game (MOUSE 4 or a key of your own shows it;
-  the game runs in Borderless or Windowed mode) or in a window of its own for a second screen or a touch screen.
-  Clicking it never takes the focus from the game; **HAT NAVIGATION** moves through the keys with a stick's hat.
-  HandDeck never starts SteamVR by itself: without SteamVR it runs on the desktop and switches to VR when SteamVR
-  is ready.
-- **HandDeck Mobile**: the panel live on a phone or tablet in your home network (scan the QR code, type the code
-  once), with FULL SCREEN and TURN. Off until you switch it on; nothing goes through the internet.
+- **HandDeck Overlay (no VR)**: the same panel on your screen, over the game (MOUSE 4 or a key of your own shows it
+  while the game is in front; the game runs in Borderless or Windowed mode) or in a window of its own for a second
+  screen or a touch screen. Clicking it never takes the focus from the game; **HAT NAVIGATION** moves through the
+  keys with a stick's hat. HandDeck never starts SteamVR by itself: without SteamVR it runs on the desktop, switches
+  to VR when SteamVR is ready and goes back to the desktop when SteamVR closes. **START WITH WINDOWS** (off at first)
+  starts it quietly in the tray.
+- **HandDeck Mobile**: the panel live on a phone or tablet in your home network: tap the phone key and scan the QR
+  code (nothing to type), with FULL SCREEN and TURN; the phone's screen stays on. Off until you switch it on;
+  nothing goes through the internet.
 - **Settings in a window**: right-click the tray icon › Customize HandDeck … › **SETTINGS** has every SET setting
   in pages, each with a line on what it does, plus **SOUND OUTPUT** (HandDeck's sounds on the output you choose,
   even when Windows changes its default) and **VOLUME**.
@@ -96,7 +98,9 @@ Combat actions are not available through the interface.
 
 Download `HandDeck-Setup-<version>.exe` from [Releases](https://github.com/Shogy-hr/HandDeck/releases) or
 [shogy-hr.com/handdeck](https://shogy-hr.com/handdeck). It installs for the current Windows user (no administrator
-rights), with Python and all packages inside, and has an uninstaller (Windows Settings › Apps). The setup is built
+rights), with Python and all packages inside, and has an uninstaller (Windows Settings › Apps). HandDeck runs with
+`HandDeck.exe`, a few lines of C that do what Python's own pythonw.exe does ([installer/launcher](installer/launcher)),
+so Windows names it HandDeck, not Python. The setup is built
 from this repository by GitHub Actions ([setup.yml](.github/workflows/setup.yml), [installer/](installer)); the
 SHA-256 of each setup is published with it. Updates: SET › CHECK FOR UPDATES in VR (tap twice to install), or right-click the HandDeck icon next to the clock.
 

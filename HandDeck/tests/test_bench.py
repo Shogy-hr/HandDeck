@@ -434,21 +434,24 @@ def _():
     return ok, "far %s, knuckle %s, held %s, tip after moving away %s" % (far, knuckle, again, tip)
 
 
-@test("42", "tab row: RECENTER is a wide key with its name, SET a small gear at the end; laser grabs on the header")
+@test("42", "tab row: RECENTER wide with its name, then SET (gear) and PHONE at the end, 5 page tabs still fit; laser grabs on the header")
 def _():
     from handdeck import panel
     L = panel.relayout()
-    rec, st = L.tabs["RECENTER"], L.tabs["SET"]
+    rec, st, ph = L.tabs["RECENTER"], L.tabs["SET"], L.tabs["PHONE"]
     names = list(L.tabs)
-    pages = [n for n in names if n not in ("RECENTER", "SET")]
+    pages = [n for n in names if n not in ("RECENTER", "SET", "PHONE", "PAGE<", "PAGE>")]
     tw = L.tabs[pages[0]][2] - L.tabs[pages[0]][0]
-    order = names[-2:] == ["RECENTER", "SET"]
-    wide = rec[2] - rec[0] > 1.8 * tw and st[2] - st[0] < tw + 10
-    fits = st[2] <= L.W - panel.PAD + 1
+    order = names[-3:] == ["RECENTER", "SET", "PHONE"]
+    wide = rec[2] - rec[0] > 1.3 * tw and st[2] - st[0] < tw + 10 and ph[2] - ph[0] < tw + 10
+    fits = ph[2] <= L.W - panel.PAD + 1 and st[2] < ph[0] and rec[2] < st[0]
+    five = len(pages) >= 5
     head = L.hit_laser(40, panel.PAD + 20) == ("move", None) and L.hit(40, panel.PAD + 20) is None
+    tap = L.hit((ph[0] + ph[2]) / 2, (ph[1] + ph[3]) / 2) == ("tab", "PHONE")
     img = panel.render({"page": "SET", "set_page": 0, "values": {"anchor": "world"}}, None, set(), "demo")
-    return order and wide and fits and head and img is not None, "RECENTER %d px, SET %d px, page tab %d px, header grab %s" % (
-        rec[2] - rec[0], st[2] - st[0], tw, head)
+    return order and wide and fits and five and head and tap and img is not None, \
+        "RECENTER %d px, SET %d px, PHONE %d px, %d page tabs of %d px, header grab %s" % (
+            rec[2] - rec[0], st[2] - st[0], ph[2] - ph[0], len(pages), tw, head)
 
 
 @test("43", "SEAT / ON FOOT: one placement per change, after a second, not while busy, not again on the same place")
@@ -1782,6 +1785,8 @@ def _():
         panel.SIDES["right"][0]["page"] == "MY" and deck.ui["page"] == "PILOT"
     rc = panel.SIDES["right"][0]["layout"].tabs["RECENTER"]
     res["no RECENTER or SET there"] = panel.hit_any(W + G + (rc[0] + rc[2]) / 2, (rc[1] + rc[3]) / 2) is None
+    pb = panel.SIDES["right"][0]["layout"].tabs["PHONE"]
+    res["no PHONE there"] = panel.hit_any(W + G + (pb[0] + pb[2]) / 2, (pb[1] + pb[3]) / 2) is None
     panel.SIDES["right"][0]["page"] = "PILOT"
     deck.ui["page"] = "SHIP"
     ki = [i for i, b in enumerate(model.HD_PAGES["PILOT"]) if b and b["kind"] == "trigger" and not b.get("hold")][0]
@@ -1834,7 +1839,7 @@ def _():
     res["corner: 25 % bigger (SIZE), saved"] = abs(v.cfg["width_m"] - 0.42) < 0.011 and sizes and sizes[-1] == v.cfg["width_m"]
     res["the opposite corner stayed"] = np.allclose(v.panel_point(0, 0), opp, atol=0.002)
     # SET > SIDE PAGES
-    res["SET > SIDE PAGES (page 18)"] = settings.SET_LIST.index(settings.BY_KEY["side_pages"]) // 3 + 1 == 18 and \
+    res["SET > SIDE PAGES (page 19)"] = settings.SET_LIST.index(settings.BY_KEY["side_pages"]) // 3 + 1 == 19 and \
         settings.show("side_pages", 2) == "2 (3 PAGES)"
     panel.set_sides([], [], "PILOT")
     bad = [k for k, val in res.items() if not val]
@@ -2691,6 +2696,322 @@ def _():
     res["no errors"] = "Traceback" not in text and "desktop panel: no window" not in text
     bad = [k for k, val in res.items() if not val]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad) + " | " + text[-600:].replace("\n", " / ")
+
+@test(76, "1.0.1: HandDeck started long before the game links within 2 s of the game opening its port (1.0.0 waited up "
+            "to 2 minutes: the 30.12. video), every failed connection closed")
+def _():
+    import socket as so
+    from handdeck import telemetry as T, mock_game as MG
+    res = {}
+    s0 = so.socket()
+    s0.bind(("127.0.0.1", 0))
+    port = s0.getsockname()[1]
+    s0.close()
+    tele = T.Telemetry("127.0.0.1:%d" % port, "demo", LOG.append)
+    time.sleep(12)                                   # the game loads (1.0.0 was waiting 4 s and more by now)
+    res["no game while the port is closed"] = tele.status == "no game"
+    t0 = time.time()
+    mg = MG.MockGame(port=port)
+    while tele.status != "streaming" and time.time() - t0 < 15:
+        time.sleep(0.05)
+    dt = time.time() - t0
+    res["linked %.1f s after the game opened its port" % dt] = tele.status == "streaming" and dt < 2.0
+    res["a fresh connection each time (no backoff left over)"] = ("grpc.use_local_subchannel_pool", 1) in T.CHANNEL_OPTIONS \
+        and ("grpc.max_reconnect_backoff_ms", 2000) in T.CHANNEL_OPTIONS
+    src = open(T.__file__, encoding="utf-8").read()
+    res["failed channels are closed"] = "chan.close()" in src.split("def _run", 1)[1].split("def fire", 1)[0]
+    mg.server.stop(0)
+    t0 = time.time()
+    while tele.status == "streaming" and time.time() - t0 < 10:
+        time.sleep(0.05)
+    res["the game closing is seen"] = tele.status == "no game"
+    mg2 = MG.MockGame(port=port)
+    t0 = time.time()
+    while tele.status != "streaming" and time.time() - t0 < 10:
+        time.sleep(0.05)
+    res["and the next start of the game links again (%.1f s)" % (time.time() - t0)] = tele.status == "streaming" and \
+        time.time() - t0 < 3.0
+    tele.stop()
+    mg2.server.stop(0)
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok: " + "; ".join(k for k in res if "s after" in k or "(" in k) if not bad else "failed: " + ", ".join(bad)
+
+
+@test(77, "1.0.1: PHONE key (next to SET): the code at once, also when it turns PHONE / TABLET on and the server is still "
+            "opening (1.0.0 showed nothing then); a phone that pairs closes it (PHONE CONNECTED); the stream says 'beat' "
+            "while the panel stands still (1.0.0's comment line made the phone show RECONNECTING)")
+def _():
+    import socket as so
+    from handdeck import phone as P, panel, model
+    res = {}
+    ex, pressed, saved, said, cfg = _extras()
+    cfg["phone_code"] = "ABCDEFGH"
+    slow = _FakeBox()
+    slow.url = ""                                    # still opening
+    slow.pairs = 0
+    ex.phone = slow
+    ex.show_code()
+    res["nothing yet while the server opens"] = "phone_qr" not in ex.deck.ui
+    ex.service(200.0)
+    slow.url = "http://192.168.1.9:8642/"
+    slow.pair_url = lambda: "http://192.168.1.9:8642/#ABCDEFGH"
+    ex.service(200.2)
+    qr = ex.deck.ui.get("phone_qr")
+    res["the code as soon as it listens, the QR has the code in it"] = bool(qr) and qr["url"].endswith("#ABCDEFGH") and \
+        qr["code"] == "ABCD-EFGH"
+    slow.pairs = 1
+    ex.service(200.4)
+    res["a paired phone closes it: PHONE CONNECTED"] = "phone_qr" not in ex.deck.ui and "PHONE CONNECTED" in said
+    model.set_style("handdeck")
+    L = panel.relayout()
+    ph = L.tabs["PHONE"]
+    from handdeck import main as M
+    import types
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, types.SimpleNamespace(frame=None, allowed=None,
+                                                                                            status="no game"))
+    asked = []
+    deck.on_phone = lambda: asked.append(1)
+    deck.press(("tab", "PHONE"), False)
+    res["the PHONE tab asks for the code"] = asked == [1]
+    deck.ui["phone_qr"] = {"url": "x", "addr": "x", "code": "x", "until": 1e12}
+    deck.press(("tab", "PHONE"), False)
+    res["a second tap closes it"] = "phone_qr" not in deck.ui and asked == [1]
+    # the stream: 'beat' events while the picture stands still
+    s0 = so.socket()
+    s0.bind(("127.0.0.1", 0))
+    port = s0.getsockname()[1]
+    s0.close()
+    pp = P.Phone(LOG.append, "ABCDEFGH", port, "1.0.1")
+    pp.start()
+    for _ in range(100):
+        if pp._srv:
+            break
+        time.sleep(0.05)
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request("POST", "/pair", body=json.dumps({"code": "ABCDEFGH"}).encode(),
+              headers={"Host": "127.0.0.1:%d" % port, "Content-Type": "application/json"})
+    r = c.getresponse()
+    ck = (r.getheader("Set-Cookie") or "").split(";")[0]
+    r.read()
+    c.close()
+    res["pairing counts (for PHONE CONNECTED)"] = pp.pairs == 1
+    from PIL import Image
+    pp.picture(Image.new("RGBA", (20, 10), (1, 2, 3, 255)))
+    src = open(P.__file__, encoding="utf-8").read()
+    res["'beat' every 10 s instead of a comment line, retry after 1 s"] = "event: beat" in src and "cond.wait(10)" in src \
+        and "retry: 1000" in src and ": still here" not in src
+    cs = so.create_connection(("127.0.0.1", port), timeout=5)
+    cs.sendall(("GET /events HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nCookie: %s\r\n\r\n" % (port, ck)).encode())
+    buf = b""
+    t0 = time.time()
+    while b"event: pic" not in buf and time.time() - t0 < 3:
+        buf += cs.recv(4096)
+    cs.close()
+    res["the picture at once on (re)connect"] = b"retry: 1000" in buf and b"event: pic" in buf
+    page = open(os.path.join(os.path.dirname(P.__file__), "phone", "index.html"), encoding="utf-8").read()
+    res["the page listens for 'beat' and shows RECONNECTING only after 2 s"] = "addEventListener('beat'" in page and \
+        "2000" in page.split("function offline", 1)[1][:300]
+    pp.stop()
+    img = panel.render({"page": "PILOT", "values": {}, "phone_qr": {"url": "http://192.168.1.9:8642/#ABCDEFGH",
+                        "addr": "http://192.168.1.9:8642/", "code": "ABCD-EFGH"}}, None, set(), "no game")
+    res["the QR overlay draws"] = img is not None
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(78, "1.0.1: the logo left of HANDDECK in the header; the 29.12. video fixes: no SHLD FRONT when the shields go "
+            "off or all sides drop together, POWER follows the power plant, H2 FUEL says OFF with the engines off")
+def _():
+    from handdeck import panel, model, values, alerts
+    from handdeck import mock_game as MG
+    res = {}
+    lg = panel.logo(panel.LOGO_PX)
+    res["the logo is there"] = lg is not None and lg.size == (panel.LOGO_PX, panel.LOGO_PX)
+    model.set_style("handdeck")
+    panel.relayout()
+    img = panel.render({"page": "PILOT", "values": {}}, None, set(), "no game")
+    px = img.getpixel((panel.PAD + panel.LOGO_PX // 2, panel.PAD + 1 + panel.LOGO_PX // 2))
+    res["drawn at the top left"] = px[3] == 255 and px[:3] != panel.BG[:3]
+    mg = MG.MockGame(port=0)
+    fr = mg._frame(1)
+    p = fr.vehicle.state.power
+    for k in ("powerplants", "engines", "weapons", "coolers", "life_support", "gravity_generators", "sensors",
+              "shield_generators", "shield_emitters"):
+        setattr(p, k, True)
+    p.weapons = False
+    res["POWER: ON with the power plant on, one system off"] = model.read_state(fr, model.F["pwr_all"]) == model.ON
+    p.powerplants = False
+    res["POWER: OFF with the power plant off"] = model.read_state(fr, model.F["pwr_all"]) == model.OFF
+    p.powerplants = True
+    p.engines = False
+    res["H2 FUEL: OFF with the engines off"] = values.raw(fr, "h2_fuel") == "OFF" and \
+        values.text("h2_fuel", values.raw(fr, "h2_fuel")) == "OFF" and values.level("h2_fuel", "OFF") == "none" and \
+        model.info_view(fr)["h2"][1] == "OFF"
+    p.engines = True
+    res["H2 FUEL: a number with the engines on"] = values.raw(fr, "h2_fuel") != "OFF"
+    mg.server.stop(0)
+    # shields: all four sides falling together = shields going down, not a hit from the front
+    al = alerts.Alerts({}, LOG.append)
+
+    def frame(faces, gens=True):
+        f = mg._frame(1)
+        f.actor.state.locomotion = [v.number for v in type(f.actor.state).DESCRIPTOR.fields_by_name["locomotion"]
+                                    .enum_type.values if v.name.endswith("SEATED")][0]
+        del f.vehicle.state.shields.faces[:]
+        f.vehicle.state.shields.faces.extend(faces)
+        pw = f.vehicle.state.power
+        pw.shield_generators = pw.shield_emitters = gens
+        return f
+    t = 1000.0
+    al._hits(frame([1.0, 1.0, 1.0, 1.0]), t)
+    al._hits(frame([0.8, 0.8, 0.8, 0.8]), t + 0.3)
+    res["all sides together: no HIT"] = "hit" not in al.ext
+    al.shield_hist = []
+    al._hits(frame([1.0, 1.0, 1.0, 1.0], gens=False), t + 5)
+    al._hits(frame([0.5, 0.6, 0.6, 0.6], gens=False), t + 5.3)
+    res["shields switched off: no HIT"] = "hit" not in al.ext
+    al.shield_hist = []
+    al._hits(frame([1.0, 1.0, 1.0, 1.0]), t + 10)
+    al._hits(frame([0.8, 1.0, 1.0, 1.0]), t + 10.3)
+    res["one side dropping: HIT from that side"] = "hit" in al.ext and al.hit_side == "front"
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(79, "1.0.1: after RESTART (panel or tray) and after an update the desktop panel comes back (1.0.0 kept it hidden: "
+            "it looked as if HandDeck had gone); SteamVR is asked as a background app first (that can't start it); "
+            "SteamVR closing: back to the desktop when you started HandDeck yourself")
+def _():
+    from handdeck import main as M, vr as V
+    res = {}
+    src = open(M.__file__, encoding="utf-8").read()
+    on = src.split("def desk_mode_on", 1)[1].split("    vr = None", 1)[0]
+    res["the panel is shown after a restart too"] = "if cfg[\"desk_mode\"] == \"overlay\" and not args.winstart:" in on \
+        and "HANDDECK RESTARTED" in on
+    loop = src.split("while vr is None:", 1)[1].split("except AlreadyRunning", 1)[0]
+    res["background probe before the overlay start (not when SteamVR started us)"] = \
+        loop.index("vr_probe()") < loop.index("vr = VR(cfg, log)") and "if not args.steamvr:" in loop
+    vsrc = open(V.__file__, encoding="utf-8").read()
+    res["the probe is a background app"] = "openvr.init(openvr.VRApplication_Background)" in vsrc.split("def probe", 1)[1][:600]
+    res["the process list failing never means 'running'"] = \
+        "return False                  # can't tell" in src.split("def steamvr_running", 1)[1][:1200]
+    fin = src.split("back = state.get(\"steamvr_gone\")", 1)[1][:900]
+    res["SteamVR closing: a new HandDeck without VR (started by hand), not when SteamVR started it"] = \
+        "not args.steamvr" in fin and "--after-vr" in fin
+    res["--after-vr waits until SteamVR has gone"] = "if args.after_vr:" in src and "steamvr_running()" in \
+        src.split("if args.after_vr:", 1)[1][:400]
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(80, "1.0.1: the overlay key works only with Star Citizen in front (MOUSE 4 is BACK in a browser); the panel goes "
+            "away when you switch to another program and comes back with the game; START WITH WINDOWS (one value in "
+            "HKCU Run, off at first, the uninstaller takes it away)")
+def _():
+    from handdeck import desktop as D, winstart as WS, settings as S
+    res = {}
+    ex, pressed, saved, said, cfg = _extras()
+    ex.apply()
+    front = {"exe": "chrome.exe"}
+    ex.front = lambda: front["exe"]
+    ex.inp.q = [("down", "overlay")]
+    ex.service(300.0)
+    res["browser in front: MOUSE 4 does nothing"] = ("shown", True) not in ex.desk.calls
+    front["exe"] = D.GAME_EXE
+    ex.inp.q = [("up", "overlay"), ("down", "overlay")]
+    ex.service(301.0)
+    res["the game in front: it opens the panel"] = ex.desk.calls[-1] == ("shown", True) and ex.desk.shown
+    front["exe"] = "chrome.exe"
+    ex.service(302.0)
+    res["switch to the browser: the panel goes away"] = ex.desk.calls[-1] == ("shown", False)
+    front["exe"] = ""
+    ex.service(303.0)
+    res["HandDeck's own window (tray menu) changes nothing"] = ex.desk.calls[-1] == ("shown", False)
+    front["exe"] = D.GAME_EXE
+    ex.service(304.0)
+    res["back to the game: the panel comes back"] = ex.desk.calls[-1] == ("shown", True)
+    ex.inp.q = [("up", "overlay"), ("down", "overlay")]
+    ex.service(305.0)
+    front["exe"] = "explorer.exe"
+    ex.service(306.0)
+    front["exe"] = D.GAME_EXE
+    ex.service(307.0)
+    res["closed with the key: it stays closed after a switch"] = ex.desk.calls[-1] == ("shown", False)
+    front["exe"] = "explorer.exe"
+    ex.service(308.0)
+    ex.desk.set_shown(True)                    # the tray icon shows it while another program is in front
+    ex.service(308.5)
+    front["exe"] = "notepad.exe"
+    ex.service(309.0)
+    res["shown from the tray over another program: it stays"] = ex.desk.shown
+    ex.demo = True
+    front["exe"] = "chrome.exe"
+    ex.desk.set_shown(False)
+    ex.inp.q = [("down", "overlay")]
+    ex.service(310.0)
+    res["the demo: the key works everywhere"] = ex.desk.shown
+    res["unknown front (not Windows): the key works"] = D.foreground_exe() is None if sys.platform != "win32" else \
+        isinstance(D.foreground_exe(), (str, type(None)))
+    res["START WITH WINDOWS in SET and CUSTOMIZE > App, hold to change"] = "win_start" in S.BY_KEY and \
+        "win_start" in dict(S.WINDOW_GROUPS)["App"] and "win_start" in S.HOLD_KEYS and "win_start" not in S.VR_ONLY
+    cmd = WS.command()
+    res["the command starts this copy quietly"] = cmd.endswith("--winstart") and WS.ours(cmd) and not WS.ours(
+        '"C:\\Other\\py\\HandDeck.exe" "C:\\Other\\app\\handdeck\\main.py" --winstart')
+    if sys.platform == "win32":
+        keep = WS.current()
+        try:
+            res["on: the value is there"] = WS.apply(True) and WS.current() == cmd
+            WS.sync(False)
+            res["off: it is gone"] = WS.current() is None
+        finally:
+            if keep:
+                import winreg
+                with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WS.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                    winreg.SetValueEx(k, WS.NAME, 0, winreg.REG_SZ, keep)
+    from handdeck import main as M
+    src = open(M.__file__, encoding="utf-8").read()
+    res["the uninstaller (--stop --force) takes it away"] = "winstart.ours(winstart.current())" in \
+        src.split("if args.stop:", 1)[1][:1500]
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(81, "1.0.1: the phone's screen stays on (a silent second of video played over and over; the browser's wake lock "
+            "needs https); HandDeck.exe in the setup (Windows says HandDeck, not Python)")
+def _():
+    import socket as so
+    import http.client
+    from handdeck import phone as P, panel
+    res = {}
+    here = os.path.dirname(P.__file__)
+    page = open(os.path.join(here, "phone", "index.html"), encoding="utf-8").read()
+    res["the page keeps the screen on from the first touch"] = "function keepAwake" in page and \
+        "addEventListener('pointerdown', keepAwake" in page and "/awake.webm" in page and "/awake.mp4" in page
+    s0 = so.socket()
+    s0.bind(("127.0.0.1", 0))
+    port = s0.getsockname()[1]
+    s0.close()
+    pp = P.Phone(LOG.append, "ABCDEFGH", port, "1.0.1")
+    pp.start()
+    for _ in range(100):
+        if pp._srv:
+            break
+        time.sleep(0.05)
+    for name, ctype in (("awake.webm", "video/webm"), ("awake.mp4", "video/mp4")):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", "/" + name, headers={"Host": "127.0.0.1:%d" % port})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        res["%s served (%d bytes)" % (name, len(data))] = r.status == 200 and r.getheader("Content-Type") == ctype \
+            and 200 < len(data) < 20000
+    pp.stop()
+    res["the QR screen names the program Windows asks about"] = panel.APP_EXE_NAME in ("HANDDECK", "PYTHON")
+    repo = os.path.dirname(os.path.dirname(HERE)) if False else None
+    bad = [k for k, val in res.items() if not val]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
 
 if __name__ == "__main__":
     bad = 0

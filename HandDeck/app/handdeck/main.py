@@ -22,7 +22,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from handdeck import alerts, inputs, model, panel, settings  # noqa: E402
+from handdeck import alerts, inputs, model, panel, settings, winstart  # noqa: E402
 from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa: E402
 
 HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
@@ -68,7 +68,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.0"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.1"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -230,6 +230,9 @@ hand_tip_offset = 0.0 0.0 -0.12
 [app]
 ; 1 = SteamVR starts HandDeck by itself; it then shows the panel only while Star Citizen is running
 autostart = 0
+; 1 = HandDeck starts quietly with Windows (its icon next to the clock) and waits for the game; it never starts
+; SteamVR. Your Windows user only, no administrator; uninstalling HandDeck takes it away.
+win_start = 0
 ; 1 = look for a new HandDeck at start, every 15 minutes and when you open SET (only shogy-hr.com/handdeck/version.json is downloaded,
 ; nothing is sent); installing one is always your choice: SET > UPDATE, tap twice
 update_check = 1
@@ -241,6 +244,8 @@ update_check = 1
 panel = overlay
 ; what opens it: a key, a mouse button, or a button or hat of a joystick, HOTAS or gamepad, alone or together
 ; (SET > OVERLAY KEY: press it). Examples: mouse4, key:F10, key:LCONTROL+key:LSHIFT+mouse2, joy:231D-0200-1:button5
+; It works while Star Citizen is in front (in a browser MOUSE 4 is BACK); the panel goes away when you switch to
+; another program and comes back with the game.
 overlay_key = mouse4
 ; toggle = press once to open, once to close; hold = shown while you hold it
 overlay_mode = toggle
@@ -427,6 +432,7 @@ def load_cfg():
         "finger_when_pinned": g("panel", "finger_when_pinned") not in ("0", "no", "false"),
         "panel_size": (panel.W, panel.H), "ctl_off_s": None,
         "autostart": g("app", "autostart") in ("1", "yes", "true"),
+        "win_start": g("app", "win_start") in ("1", "yes", "true"),
         "update_check": g("app", "update_check") not in ("0", "no", "false"),
         "home": HOME, "cfg_path": path,
         "icon_png": os.path.join(ROOT, "input", "icon.png"), "dash_size": (panel.DW, panel.DH),
@@ -580,6 +586,7 @@ class Deck:
         self.ui = {"page": "PILOT", "hover": None, "pressed": None, "hold": None, "toast": "", "toast_until": 0,
                    "set_page": 0, "values": {}, "locked": cfg["locked"], "moving": False, "views": {}}
         self.on_setting = None   # set by main(): on_setting(key, +1|-1)
+        self.on_phone = None     # set by main(): the PHONE key (the phone code at once)
         self.on_side_change = None   # set by main(): a side page shows another page now (saved)
         self.last = {}           # group tab -> the page of it used last
         self.prev = {}           # folder page -> the page that opened it (its BACK key goes there)
@@ -694,6 +701,10 @@ class Deck:
         if kind == "tab":
             if val == "RECENTER":
                 return "recenter" if held else "hold"
+            if val == "PHONE":                             # the phone code (QR) at once; a tap on it closes it
+                if self.on_phone:
+                    self.on_phone()
+                return "done"
             if val in ("PAGE<", "PAGE>"):                  # the arrows only change what the bar shows
                 panel.LAYOUT.page_tabs(-1 if val == "PAGE<" else 1)
                 return "done"
@@ -1461,7 +1472,7 @@ def steamvr_running():
     k = _kernel32()
     snap = k.CreateToolhelp32Snapshot(0x2, 0)
     if not snap or snap == ctypes.c_void_p(-1).value:
-        return True
+        return False                  # can't tell: look again in 2 s (1.0.0 said yes, and could start SteamVR)
     try:
         pe = PE()
         pe.dwSize = ctypes.sizeof(PE)
@@ -1501,6 +1512,8 @@ def main():
     ap.add_argument("--steamvr", action="store_true", help="started by SteamVR (START WITH STEAMVR)")
     ap.add_argument("--restarted", action="store_true", help="started by RESTART HANDDECK: wait for the old copy to close")
     ap.add_argument("--updated", action="store_true", help="started by the setup after an update")
+    ap.add_argument("--after-vr", action="store_true", help="SteamVR closed: back to the desktop (waits until it is gone)")
+    ap.add_argument("--winstart", action="store_true", help="started with Windows (START WITH WINDOWS): quiet, in the tray")
     ap.add_argument("--stop", action="store_true", help="close every running HandDeck (SteamVR and the game keep running)")
     ap.add_argument("--force", action="store_true", help="with --stop (the uninstaller): end a HandDeck of this folder "
                     "that did not close by itself")
@@ -1518,9 +1531,20 @@ def main():
         else:
             if args.force:
                 end_our_python(os.path.join(HOME, "py"))
+        if args.force:                  # the uninstaller: START WITH WINDOWS goes with HandDeck
+            from handdeck import winstart
+            if winstart.ours(winstart.current()):
+                winstart.apply(False)
         return
     if args.updated:
         args.restarted = True
+    if args.after_vr:
+        # the HandDeck that was in VR started us as it closed: wait until SteamVR has really gone, so nothing here
+        # talks to it while it closes (that could start it again)
+        for _ in range(60):
+            if not steamvr_running():
+                break
+            time.sleep(0.5)
 
     no_quick_edit()
     import threading
@@ -1799,13 +1823,16 @@ def main():
         os._exit(0)
 
     import openvr
-    from handdeck.vr import VR, AlreadyRunning
+    from handdeck.vr import VR, AlreadyRunning, probe as vr_probe
     make_icon_png(cfg["icon_png"])
     from handdeck import updater
     upd = updater.Updater(VERSION, HOME, log, cfg["update_check"])
     upd.last = time.time() - updater.EVERY_S + 20      # first look 20 s after the start, not during it
     from handdeck import tray as tray_mod
     tray = tray_mod.Tray(VERSION, HOME, log, upd)
+    if not args.demo:
+        winstart.sync(cfg["win_start"], log)          # START WITH WINDOWS as config.ini says (its path follows HandDeck)
+    tray.win_start = lambda: cfg["win_start"]
 
     def _restart_now():               # before SteamVR is connected: start a new HandDeck and close this one
         import subprocess
@@ -1898,12 +1925,34 @@ def main():
     ex = desktop.Extras(cfg, log, VERSION, deck, lambda: play(deck.click, cfg["click"]),
                         lambda sec, key, text: settings.save(cfg["cfg_path"], sec, key, text),
                         lambda text, secs=2.0: deck.toast(text, secs), lambda: game_roots(cfg["game_dirs"]))
+    ex.demo = bool(args.demo)
     ex.start()
+
+    def phone_key():
+        """PHONE (the key next to SET): the phone code at once, to scan; turns PHONE / TABLET on first if it was off."""
+        if not cfg["phone"]:
+            cfg["phone"] = deck.ui["values"]["phone"] = True
+            settings.save(cfg["cfg_path"], "phone", "phone", "1")
+            ex.apply()
+            log("setting: phone = 1 (PHONE key)")
+        ex.show_code()
+    deck.on_phone = phone_key
     tray.show_desktop = lambda: state_q.append("desk_show")
     tray.connect_phone = lambda: state_q.append("phone")
+    tray.toggle_win_start = lambda: state_q.append("win_start")
     state_q = []                                  # wishes from the tray icon's thread, done on the main loop
     dstate = {"confirm": None, "confirm_t": 0.0, "leave": None, "last_sig": None, "last_draw": 0.0, "since": None,
               "tray_t": 0.0, "flag_check": 0.0, "pass_check": time.time(), "tele_was": None, "mutex": None}
+
+    def set_win_start(on):
+        """START WITH WINDOWS from the tray icon (SET and CUSTOMIZE go through the SET path)."""
+        if not winstart.apply(on, log):
+            deck.toast("START WITH WINDOWS: FAILED")
+            return
+        cfg["win_start"] = deck.ui["values"]["win_start"] = bool(on)
+        settings.save(cfg["cfg_path"], "app", "win_start", "1" if on else "0")
+        deck.toast("START WITH WINDOWS: %s" % ("ON" if on else "OFF"))
+        log("setting: win_start = %d (tray icon)" % bool(on))
 
     def tray_wishes():
         while state_q:
@@ -1914,6 +1963,8 @@ def main():
                     settings.save(cfg["cfg_path"], "desktop", "panel", "window")
                     ex.apply()
                 ex.desk.set_shown(not ex.desk.shown if cfg["desk_mode"] == "overlay" else True)
+            elif w == "win_start":
+                set_win_start(not cfg["win_start"])
             elif w == "phone":
                 if not cfg["phone"]:
                     cfg["phone"] = deck.ui["values"]["phone"] = True
@@ -1987,6 +2038,9 @@ def main():
             upd.on = bool(val)
             if val:
                 upd.check()
+        if key == "win_start" and not winstart.apply(val, log):
+            deck.toast("START WITH WINDOWS: FAILED")
+            return
         cfg[key] = val
         if key in ("voice", "radio_fx"):
             reload_voices()
@@ -2109,12 +2163,18 @@ def main():
         log("%s: HandDeck runs without VR (desktop panel: %s, overlay key: %s, phone: %s); it switches to VR when "
             "SteamVR is ready" % (cause, settings.show("desk_mode", cfg["desk_mode"]),
                                   inputs.describe(cfg["desk_key"], ex.inp.devices), "on" if cfg["phone"] else "off"))
-        if not args.restarted:
+        if not args.restarted and not args.after_vr and not args.winstart:
             tray.notify("HandDeck runs without VR. %s, or start SteamVR to use it in VR." % (
                 "Press %s for the panel over the game" % inputs.describe(cfg["desk_key"], ex.inp.devices).title()
                 if cfg["desk_mode"] == "overlay" else "The panel is on your desktop"))
-            if cfg["desk_mode"] == "overlay":
-                ex.desk.set_shown(True)            # once at the start: so you see where it is
+        if cfg["desk_mode"] == "overlay" and not args.winstart:
+            # once at the start, so you see where it is; after RESTART, an update and SteamVR closing too (1.0.0
+            # kept it hidden after a restart, and it looked as if HandDeck had gone). Started with Windows: quiet.
+            ex.desk.set_shown(True)
+            if args.after_vr:
+                deck.toast("STEAMVR CLOSED: PANEL ON THE DESKTOP", 4)
+            elif args.restarted:
+                deck.toast("HANDDECK RESTARTED" if not args.updated else "HANDDECK %s" % VERSION, 3)
 
     vr = None
     tries = 0
@@ -2122,6 +2182,8 @@ def main():
         try:
             if not args.steamvr and not steamvr_running():
                 raise NoSteamVR()             # the player plays without VR: never start SteamVR for them
+            if not args.steamvr:
+                vr_probe()                    # running and answering? (asks in a way that can't start SteamVR)
             vr = VR(cfg, log)
         except AlreadyRunning:
             # one started by SteamVR stays; one started by hand asks the running one to close and takes its place
@@ -2180,6 +2242,7 @@ def main():
         settings.SET_LIST[:] = settings.set_list()
         deck.ui["set_page"] = 0
         ex.desk.set_shown(False)
+        ex._away = False                         # it doesn't come back over the game by itself in VR
     elif instance_wait(DESK_MUTEX, False):
         log("a HandDeck without VR was running: it closed")
     from handdeck.obs import OBS
@@ -2321,6 +2384,9 @@ def main():
             val = settings.step(key, val, direction)     # no deck.json (made in the editor) here: skip "file"
         if key == "autostart" and not vr.set_autostart(val):
             deck.toast("START WITH STEAMVR: FAILED")
+            return
+        if key == "win_start" and not winstart.apply(val, log):
+            deck.toast("START WITH WINDOWS: FAILED")
             return
         if key == "umeframe_fingers":
             from handdeck import umeframe
@@ -2939,6 +3005,7 @@ def main():
         """One pass: hands, presses, panel picture, dashboard. Returns False when SteamVR is closing."""
         if vr.quit_requested():
             log("SteamVR is closing")
+            state["steamvr_gone"] = True
             return False
         if vr.heal == "restart" and not state.get("leave"):
             vr.heal = "asked"
@@ -3231,6 +3298,7 @@ def main():
                     log("SteamVR error (%r), carrying on (%d)" % (e, errors))
                 if errors > 900:          # about 15 s of nothing but errors: SteamVR is gone
                     log("SteamVR keeps failing; stopping")
+                    state["steamvr_gone"] = True
                     break
                 time.sleep(1 / 60)
     except KeyboardInterrupt:
@@ -3247,6 +3315,19 @@ def main():
             vr.shutdown()
         except Exception:
             pass
+        back = state.get("steamvr_gone") and not state.get("leave") and not args.demo and (
+            not args.steamvr or cfg.get("win_start"))
+        if back:
+            # started by hand (or with Windows): SteamVR closed, HandDeck goes back to the desktop and the phone
+            # (1.0.0 closed). Started by SteamVR: it closes with it, as before.
+            import subprocess
+            argv = [sys.executable] + [a for a in sys.argv if a not in ("--restarted", "--updated", "--after-vr",
+                                                                         "--steamvr")] + ["--after-vr"]
+            try:
+                subprocess.Popen(argv, cwd=HOME, close_fds=True)
+                log("SteamVR closed: HandDeck goes back to the desktop")
+            except OSError as e:
+                log("SteamVR closed; HandDeck could not start again without VR (%r)" % e)
         log("=== HandDeck stop ===")
         tray.close()
         if state.get("stopped_flag"):

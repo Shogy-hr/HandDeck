@@ -51,6 +51,14 @@ jobs:
           if ($env:REF_TYPE -eq "tag") { $v = $env:REF_NAME.TrimStart("v") }
           python installer/stage.py $v
 
+      - name: HandDeck.exe (pythonw.exe under HandDeck's own name and icon, built here from installer/launcher)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { Write-Error "no Visual Studio C++ tools on this machine"; exit 1 }
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && python installer\launcher\build_launcher.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Check the staged Python (every package and HandDeck itself import)
         shell: pwsh
         run: |

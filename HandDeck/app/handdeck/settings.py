@@ -73,6 +73,7 @@ ITEMS = [
     ("mix_sounds", "alerts", "sounds_together", "SOUNDS", "bool", None),
     ("locked", "panel", "locked", "LOCK POSITION", "bool", None),
     ("autostart", "app", "autostart", "START WITH STEAMVR", "bool", None),
+    ("win_start", "app", "win_start", "START WITH WINDOWS", "bool", None),
     ("update_check", "app", "update_check", "UPDATES", "bool", None),
     ("update", None, None, "CHECK FOR UPDATES", "action", None),
     # the panel without VR: on the desktop (over the game, or a window) and on a phone or a tablet
@@ -137,7 +138,7 @@ DEFAULT_POSITION = {"forward_m": 0.42, "right_m": 0.0, "down_m": 0.30}
 
 
 # settings whose < > keys must be held (like EXIT SEAT), so a stray tap or laser click can't change them
-HOLD_KEYS = {"window", "autostart", "umeframe_fingers", "phone_new"}   # UMEFRAME FINGERS off = no finger data at all
+HOLD_KEYS = {"window", "autostart", "win_start", "umeframe_fingers", "phone_new"}   # UMEFRAME FINGERS off = no finger data at all
 # settings chosen with one key per value on the SET page (left key, the two middle cells, right key)
 DIRECT = {"anchor": ("left", None, None, "right")}   # the middle only shows where the panel is
 
@@ -155,7 +156,7 @@ WINDOW_GROUPS = (
                 "al_blueprint", "edge_glow")),
     ("Voice & sound", ("sound_out", "volume", "voice", "radio_fx", "mix_sounds", "click")),
     ("Desktop & phone", ("desk_mode", "desk_key", "desk_hold", "desk_scale", "nav", "phone")),
-    ("App", ("update_check", "autostart", "ctl_off_s", "local_addon")),
+    ("App", ("update_check", "autostart", "win_start", "ctl_off_s", "local_addon")),
 )
 NEEDS_VR = {"autostart", "ctl_off_s", "side_pages"}     # SteamVR has to run for these to change
 HINTS = {
@@ -212,13 +213,17 @@ HINTS = {
     "mix_sounds": "TOGETHER: a voice can play over a beep. ONE AT A TIME: the more important sound first.",
     "click": "A click for every key you press.",
     "desk_mode": "Without VR: the panel over the game (shown with the overlay key), in a window of its own, or off.",
-    "desk_key": "The key that shows the panel over the game.",
+    "desk_key": "The key that shows the panel over the game. It works while Star Citizen is in front (in a "
+                "browser MOUSE 4 is BACK); the panel goes away when you switch to another program and comes back "
+                "with the game.",
     "desk_hold": "Press the overlay key to open and close the panel, or hold it to show the panel.",
     "desk_scale": "The size of the panel on the desktop (the mouse wheel over it works too).",
     "nav": "A hat or stick that moves from key to key and presses them.",
     "phone": "The panel on a phone or tablet in your home network.",
     "update_check": "HandDeck looks for a new version now and then.",
     "autostart": "HandDeck starts by itself when SteamVR starts.",
+    "win_start": "HandDeck starts quietly with Windows (its icon next to the clock) and waits for the game. It never "
+                 "starts SteamVR.",
     "ctl_off_s": "SteamVR's own setting: controllers switch off after this long unused.",
     "local_addon": "Your own add-on on this PC.",
 }

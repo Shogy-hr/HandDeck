@@ -125,6 +125,9 @@ class Phone:
         self.address = ""
         self.error = ""
         self.paired_at = 0.0
+        self.pairs = 0                    # phones paired with the code (each one closes the code on the panel)
+        self._conns = []                  # when phones (re)connected, the last minute: to see a link that keeps dropping
+        self._drop_logged = 0.0
 
     @property
     def url(self):
@@ -269,11 +272,15 @@ class Handler(BaseHTTPRequestHandler):
                  "icons": [{"src": "/icon.png", "sizes": "256x256", "type": "image/png"}]}
             self._send(200, "application/manifest+json", json.dumps(m).encode())
             return
-        if path == "/icon.png":
-            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone", "icon.png")
+        if path in ("/icon.png", "/awake.webm", "/awake.mp4"):
+            # awake.*: a silent second of black, played over and over while the panel is open: the phone's screen
+            # stays on (the browser's own wake lock needs https, which a home-network address doesn't have)
+            name = path[1:]
+            ctype = {"png": "image/png", "webm": "video/webm", "mp4": "video/mp4"}[name.rsplit(".", 1)[1]]
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone", name)
             try:
                 with open(p, "rb") as f:
-                    self._send(200, "image/png", f.read(), (("Cache-Control", "max-age=86400"),))
+                    self._send(200, ctype, f.read(), (("Cache-Control", "max-age=86400"),))
             except OSError:
                 self._send(404, "text/plain", b"")
             return
@@ -302,7 +309,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "text/plain", b"")
 
     def _events(self):
-        """Server-sent events: 'pic <n>,<w>,<h>' each time the panel changes, a comment line every 15 s."""
+        """Server-sent events: 'pic <n>,<w>,<h>' each time the panel changes, and 'beat' every 10 s while it doesn't
+        (1.0.0 sent a comment line, which the phone's browser never reports: a panel that stood still 35 s looked
+        like a lost link, and the phone showed RECONNECTING)."""
         app = self.app
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -310,30 +319,47 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
         code = app.code
+        ip = self.client_address[0]
+        now = time.time()
         app._watchers += 1
-        if app._watchers == 1 or time.time() - app.paired_at > 5:
-            app.log("phone: a phone is watching (%s)" % self.client_address[0])
-        app.paired_at = time.time()
+        if app._watchers == 1 or now - app.paired_at > 5:
+            app.log("phone: a phone is watching (%s)" % ip)
+        app.paired_at = now
+        app._conns = [t for t in app._conns if now - t < 60] + [now]
+        if len(app._conns) >= 6 and now - app._drop_logged > 60:
+            app._drop_logged = now
+            app.log("phone: the link to %s dropped %d times in a minute (weak Wi-Fi, or the phone saves power)"
+                    % (ip, len(app._conns) - 1))
         seen = -1
+        why = "the phone went away"
         try:
+            self.wfile.write(b"retry: 1000\n\n")            # the browser tries again after a second, not three
             while app._srv is not None and app.code == code:
                 with app.cond:
                     if app.sig == seen:
-                        app.cond.wait(15)
+                        app.cond.wait(10)
                     pic = app._pic
-                if app._srv is None or app.code != code:
+                if app._srv is None:
+                    why = "phone connection turned off"
+                    break
+                if app.code != code:
+                    why = "new phone code"
                     break
                 if pic and pic[0] != seen:
                     seen = pic[0]
                     w, h = pic[1].size
                     self.wfile.write(("event: pic\ndata: %d,%d,%d\n\n" % (seen, w, h)).encode())
                 else:
-                    self.wfile.write(b": still here\n\n")
+                    self.wfile.write(b"event: beat\ndata: 1\n\n")
                 self.wfile.flush()
         except (OSError, ValueError):
             pass
         finally:
             app._watchers = max(0, app._watchers - 1)
+            dur = time.time() - now
+            if dur > 30 and time.time() - app._drop_logged > 10:
+                app._drop_logged = time.time()
+                app.log("phone: %s stopped watching after %d s (%s)" % (ip, dur, why))
 
     def _raw_body(self, limit=4096):
         """What the request sent, read whole even when it isn't used: closing with it unread makes Windows reset the
@@ -373,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
             code = str(d.get("code", "")).strip().upper().replace("-", "")
             if code and hmac.compare_digest(code, app.code):
                 app._fails.pop(ip, None)
+                app.pairs += 1
                 app.log("phone: a phone paired (%s)" % ip)
                 self._send(200, "application/json", b'{"ok":true}', (
                     ("Set-Cookie", "hd=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict" % token_for(app.code)),))
@@ -422,5 +449,7 @@ p{color:#b9d6d1}small{color:#7fa7a2}</style></head><body><main><h1>HANDDECK ON Y
 <div class="qr">%s</div>
 <p>Or open <code>%s</code> on the phone and type the code <code>%s</code>.</p>
 <p><small>HandDeck %s answers only in your home network, and only a phone with this code. SET &gt; NEW PHONE CODE
-(hold) locks every phone out. If the phone can't reach it, allow HandDeck (Python) in the Windows firewall on
-private networks, and check that Windows treats this network as private.</small></p></main></body></html>""" % (svg, phone.url, code, version)
+(hold) locks every phone out. If the phone can't reach it, allow HandDeck (%s) in the Windows firewall on
+private networks, and check that Windows treats this network as private.</small></p></main></body></html>""" % (
+        svg, phone.url, code, version, "HandDeck.exe" if os.path.basename(sys.executable).lower() == "handdeck.exe"
+        else "Python")

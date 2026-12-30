@@ -27,6 +27,8 @@ class Tray:
         self.save_blackbox = lambda: None           # main() sets it: BLACK BOX, the last 2 minutes to a file
         self.show_desktop = lambda: None            # main() sets it: the panel on the desktop (show / hide)
         self.connect_phone = lambda: None           # main() sets it: the QR code for a phone or a tablet
+        self.win_start = lambda: False              # main() sets it: START WITH WINDOWS is on now
+        self.toggle_win_start = lambda: None        # main() sets it: turns START WITH WINDOWS on or off
 
     # --- icon ------------------------------------------------------------------------------------
     def start(self):
@@ -54,6 +56,7 @@ class Tray:
             I("Import Stream Deck profile ...", self._do(self._import)),
             I("Show the panel on the desktop", self._do(lambda: self.show_desktop())),
             I("Connect a phone or tablet ...", self._do(lambda: self.connect_phone())),
+            I("Start with Windows", self._do(lambda: self.toggle_win_start()), checked=lambda item: bool(self.win_start())),
             I("Save the last 2 minutes for a bug report", self._do(lambda: self.save_blackbox())),
             M.SEPARATOR,
             I(lambda item: self._update_text(), self._do(self._update_action)),

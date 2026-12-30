@@ -1,6 +1,7 @@
 """Draws the panel texture with Pillow and maps texture coordinates to buttons."""
 import math
 import os
+import sys
 import time
 
 from PIL import Image, ImageDraw, ImageFont
@@ -12,7 +13,7 @@ PAD = 16
 HEAD_H = 64
 TAB_H = 60
 GAP = 10
-TAB_MIN = 68           # a tab is at least this wide; the rest of the tabs wait behind the < > arrows
+TAB_MIN = 66           # a tab is at least this wide; the rest of the tabs wait behind the < > arrows
 STRIP_H = 230          # the Stream Deck + touch strip (dial panels)
 
 BG = (8, 24, 24, 235)
@@ -143,11 +144,12 @@ class Layout:
             W, H = 768, 720
         self.W, self.H = W, H
         self.page = None                          # set by HandDeck: which page the hits are for
-        # the tab row: < (tabs of one group) > RECENTER SET. The arrows page through the groups; the bar always
-        # keeps its places, so nothing moves under your finger.
-        sw = 62                                   # SET and the arrows: small keys
-        rw = 120                                  # RECENTER: a wider key with its icon and its name
-        free = W - 2 * PAD - 3 * sw - rw - 4 * GAP
+        # the tab row: < (tabs of one group) > RECENTER SET PHONE. The arrows page through the groups; the bar
+        # always keeps its places, so nothing moves under your finger.
+        sw, kw_, rw = 62, 62, 120                 # the arrows; SET and PHONE (an icon each); RECENTER (icon and name)
+        if not self.sd and W < 900:               # the narrow HandDeck style: a little smaller, so 5 tabs still fit
+            sw, kw_, rw = 54, 52, 98
+        free = W - 2 * PAD - 2 * sw - 2 * kw_ - rw - 5 * GAP
         cap = max(3, (free + GAP) // (TAB_MIN + GAP))
         self.slots = max(1, min(cap, len(model.PAGE_ORDER)))
         tw = (free - (self.slots - 1) * GAP) / self.slots
@@ -160,8 +162,9 @@ class Layout:
             x += tw + GAP
         self.fixed["PAGE>"] = (int(x), y0, int(x) + sw, y1)
         x = int(x) + sw + GAP
-        self.fixed["RECENTER"] = (x, y0, W - PAD - sw - GAP, y1)
-        self.fixed["SET"] = (W - PAD - sw, y0, W - PAD, y1)
+        self.fixed["RECENTER"] = (x, y0, W - PAD - 2 * kw_ - 2 * GAP, y1)
+        self.fixed["SET"] = (W - PAD - 2 * kw_ - GAP, y0, W - PAD - kw_ - GAP, y1)
+        self.fixed["PHONE"] = (W - PAD - kw_, y0, W - PAD, y1)    # the phone code (QR) at once, to connect a phone
         self.groups = model.tab_groups(self.slots)
         self.view = 0                             # which group the bar shows
         # grab handle: the middle of the header (hold it, or pinch it, to move the panel)
@@ -185,11 +188,12 @@ class Layout:
 
     @property
     def tabs(self):
-        """name -> box of what the tab row shows now (the tabs of the group on view, the arrows, RECENTER, SET)."""
+        """name -> box of what the tab row shows now (the tabs of the group on view, the arrows, RECENTER, SET,
+        PHONE)."""
         g = self.groups[self.view % len(self.groups)] if self.groups else []
         out = {"PAGE<": self.fixed["PAGE<"]}
         out.update({name: box for name, box in zip(g, self.slot_boxes)})
-        for k in ("PAGE>", "RECENTER", "SET"):
+        for k in ("PAGE>", "RECENTER", "SET", "PHONE"):
             out[k] = self.fixed[k]
         return out
 
@@ -400,10 +404,10 @@ def side_entry(key):
 
 
 def _side_hit(e, u, v):
-    """A tap on a side page: its tab bar (no RECENTER, SET or BLUEPRINTS there) or a key."""
+    """A tap on a side page: its tab bar (no RECENTER, SET, PHONE or BLUEPRINTS there) or a key."""
     L = e["layout"]
     for name, (x0, y0, x1, y1) in L.tabs.items():
-        if name in ("RECENTER", "SET", model.BP_TAB):
+        if name in ("RECENTER", "SET", "PHONE", model.BP_TAB):
             continue
         if x0 <= u <= x1 and y0 <= v <= y1:
             return ("tab", name)
@@ -452,7 +456,7 @@ def _render_side(e, num, ui, frame, allowed, status):
     d.rectangle((8, 8, W - 8, PAD + HEAD_H - 6), fill=BG)
     d.text((PAD + 4, PAD + 2), "PAGE %d" % num, font=font(28), fill=GOLD)
     d.text((PAD + 4, PAD + 36), "tap a tab to change it", font=font(16, False), fill=DIM)
-    for name in ("RECENTER", "SET"):
+    for name in ("RECENTER", "SET", "PHONE"):
         b = L.tabs.get(name)
         if b:
             d.rectangle((b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2), fill=BG)
@@ -578,7 +582,10 @@ def _phone_overlay(img, qr):
     y = PAD + 76 + side
     _center(d, (PAD, y, W - PAD, y + 34), qr["addr"].replace("http://", "").rstrip("/"), font(26), INK)
     _center(d, (PAD, y + 34, W - PAD, y + 70), "CODE  " + qr["code"], font(30), GOLD)
-    _center(d, (PAD, y + 72, W - PAD, y + 100), "SAME WI-FI AS THIS PC  ·  TAP TO CLOSE", font(18), DIM)
+    t1 = "SAME WI-FI AS THIS PC  ·  THE QR HAS THE CODE IN IT  ·  TAP TO CLOSE"
+    _center(d, (PAD, y + 72, W - PAD, y + 98), t1, font(_fit_size(d, t1, W - 2 * PAD - 24, 18, 12)), DIM)
+    t2 = "WINDOWS ASKS ABOUT %s? ALLOW IT (PRIVATE NETWORKS)" % APP_EXE_NAME
+    _center(d, (PAD, y + 98, W - PAD, y + 122), t2, font(_fit_size(d, t2, W - 2 * PAD - 24, 16, 12)), DIM)
 
 
 def _offer_overlay(img, ui):
@@ -642,6 +649,33 @@ def _moving_overlay(img, ui):
         d.rounded_rectangle((x0, y0 + bh - 18, x0 + (x1 - x0) * max(0.0, min(1.0, frac)), y0 + bh - 10), radius=4, fill=GOLD)
 
 
+_LOGO = {}
+LOGO_PX = 54
+# the name Windows shows for HandDeck (the firewall question, the sound mixer): HANDDECK with the setup's
+# HandDeck.exe, PYTHON in a copy that runs with pythonw.exe
+APP_EXE_NAME = "HANDDECK" if os.path.basename(sys.executable).lower() == "handdeck.exe" else "PYTHON"
+
+
+def logo(size):
+    """HandDeck's own logo (the same as on the website), size x size; None if the picture is missing."""
+    if size not in _LOGO:
+        try:
+            src = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone", "icon.png")).convert("RGBA")
+            _LOGO[size] = src.resize((size, size), Image.LANCZOS)
+        except (OSError, ValueError):
+            _LOGO[size] = None
+    return _LOGO[size]
+
+
+def _ellipsis(d, text, f, maxw):
+    """text cut to maxw pixels (with an ellipsis)."""
+    if d.textlength(text, font=f) <= maxw:
+        return text
+    while text and d.textlength(text + "…", font=f) > maxw:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
 def _render(ui, frame, allowed, status):
     _SHIP_FRAME[0] = frame
     LAYOUT.page = ui["page"]
@@ -649,8 +683,14 @@ def _render(ui, frame, allowed, status):
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, W - 1, H - 1), radius=22, fill=BG, outline=EDGE, width=3)
 
-    # header: name, ship, link status
-    d.text((PAD + 4, PAD + 2), "HANDDECK", font=font(30), fill=GOLD)
+    # header: the logo and the name (as on the website), the ship, the link status
+    lg = logo(LOGO_PX)
+    tx = PAD + 4
+    if lg is not None:
+        img.alpha_composite(lg, (PAD, PAD + 1))
+        tx = PAD + LOGO_PX + 10
+    d.text((tx, PAD + 2), "HANDDECK", font=font(30), fill=GOLD)
+    room = LAYOUT.handle[0] + 70 - tx          # up to the dots of HOLD & MOVE
     ship = ""
     if frame is not None and frame.HasField("vehicle"):
         ship = frame.vehicle.state.name or frame.vehicle.state.class_name
@@ -658,10 +698,11 @@ def _render(ui, frame, allowed, status):
     if ha:
         lab, rgb, lit = ha
         col = tuple(rgb) + (255,) if lit else tuple(int(v * 0.45) for v in rgb) + (255,)
-        d.ellipse((PAD + 4, PAD + 40, PAD + 18, PAD + 54), fill=col)
-        d.text((PAD + 24, PAD + 34), lab[:22], font=font(20), fill=col)
+        d.ellipse((tx, PAD + 40, tx + 14, PAD + 54), fill=col)
+        d.text((tx + 20, PAD + 34), _ellipsis(d, lab[:22], font(20), room - 20), font=font(20), fill=col)
     else:
-        d.text((PAD + 4, PAD + 36), (ship or "unofficial fan tool")[:40], font=font(18, False), fill=DIM)
+        d.text((tx, PAD + 36), _ellipsis(d, (ship or "unofficial fan tool")[:40], font(18, False), room),
+               font=font(18, False), fill=DIM)
     st_txt = {"streaming": "LINKED", "connected": "LINKED", "no game": "NO GAME", "no passphrase": "NO PASSPHRASE",
               "wrong passphrase": "WRONG PASSPHRASE", "starting": "STARTING", "demo": "DEMO"}.get(status, status.upper())
     st_col = OK if status in ("streaming", "connected", "demo") else WARN
@@ -725,6 +766,9 @@ def _render(ui, frame, allowed, status):
         elif name == "SET":
             ic = icons.get("ui_settings", 40, ink_t)
             img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 20), int((box[1] + box[3]) / 2 - 20)))
+        elif name == "PHONE":
+            ic = icons.get("ui_phone", 42, GOLD if ui.get("phone_qr") and not prs else ink_t)
+            img.alpha_composite(ic, (int((box[0] + box[2]) / 2 - 21), int((box[1] + box[3]) / 2 - 21)))
         elif name in ("PAGE<", "PAGE>"):
             n = len(LAYOUT.groups)
             col = PRESS_INK if prs else (ARROW_COL if n > 1 else EDGE)
@@ -1655,8 +1699,12 @@ def render_dash(values, shown, status, hover=None):
     img = Image.new("RGBA", (DW, DH), BG[:3] + (255,))
     d = ImageDraw.Draw(img)
     d.rectangle((0, 0, DW - 1, DH - 1), outline=EDGE, width=3)
-    d.text((40, 28), "HANDDECK", font=font(44), fill=GOLD)
-    d.text((40, 76), "Star Citizen finger panel · unofficial fan tool by ShoGy-HR", font=font(20, False), fill=DIM)
+    lg, tx = logo(80), 40
+    if lg is not None:
+        img.alpha_composite(lg, (36, 24))
+        tx = 130
+    d.text((tx, 28), "HANDDECK", font=font(44), fill=GOLD)
+    d.text((tx, 76), "Star Citizen finger panel · unofficial fan tool by ShoGy-HR", font=font(20, False), fill=DIM)
     st = {"streaming": "GAME LINKED", "connected": "GAME LINKED", "demo": "DEMO"}.get(status, "NO GAME" if status == "no game" else status.upper())
     d.text((DW - 40 - d.textlength(st, font=font(24)), 40), st, font=font(24),
            fill=OK if status in ("streaming", "connected", "demo") else WARN)

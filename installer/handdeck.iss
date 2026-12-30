@@ -60,28 +60,28 @@ Type: filesandordirs; Name: "{app}\py"
 Source: "..\build\stage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\HandDeck"; Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Comment: "Star Citizen finger panel for SteamVR (unofficial)"
-Name: "{group}\HandDeck demo (no game needed)"; Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --demo"; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"
-Name: "{group}\Stop HandDeck"; Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop"; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Comment: "Closes HandDeck; SteamVR and the game keep running"
+Name: "{group}\HandDeck"; Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Comment: "Star Citizen finger panel for SteamVR (unofficial)"
+Name: "{group}\HandDeck demo (no game needed)"; Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"" --demo"; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"
+Name: "{group}\Stop HandDeck"; Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop"; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Comment: "Closes HandDeck; SteamVR and the game keep running"
 Name: "{group}\HandDeck folder (settings and log)"; Filename: "{app}"
 Name: "{group}\Read me"; Filename: "{app}\README.txt"
 Name: "{group}\Support HandDeck - Buy Me a Coffee"; Filename: "https://buymeacoffee.com/shogy_hr"; Comment: "Voluntary support for ShoGy-HR, the maker of HandDeck (opens the website)"
 Name: "{group}\Uninstall HandDeck"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\SC HandDeck"; Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Tasks: desktopicon
+Name: "{autodesktop}\SC HandDeck"; Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; IconFilename: "{app}\handdeck.ico"; Tasks: desktopicon
 
 [Run]
 ; normal install: a "Start HandDeck" tick on the last page
-Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Description: "Start HandDeck"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Description: "Start HandDeck"; Flags: nowait postinstall skipifsilent
 ; not ticked: opens the page only if the player ticks it
 Filename: "https://buymeacoffee.com/shogy_hr"; Description: "Support HandDeck - Buy Me a Coffee (opens the website)"; Flags: postinstall shellexec skipifsilent unchecked nowait
 ; update from inside HandDeck (silent): start the new HandDeck straight away
-Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --updated"; WorkingDir: "{app}"; Flags: nowait; Check: SilentUpdate
+Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"" --updated"; WorkingDir: "{app}"; Flags: nowait; Check: SilentUpdate
 ; first install without questions (/SILENT): start it too
-Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Flags: nowait; Check: SilentFirst
+Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"""; WorkingDir: "{app}"; Flags: nowait; Check: SilentFirst
 
 [UninstallRun]
 ; close HandDeck first (also one still waiting for SteamVR); if it doesn't close, end it, so nothing stays locked
-Filename: "{app}\py\pythonw.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop --force"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopHandDeck"
+Filename: "{app}\py\HandDeck.exe"; Parameters: """{app}\app\handdeck\main.py"" --stop --force"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopHandDeck"
 
 [UninstallDelete]
 ; everything HandDeck made is removed; only HandDeck_log.txt stays (for a bug report, see the note added to it),

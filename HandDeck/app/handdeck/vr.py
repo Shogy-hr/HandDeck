@@ -80,6 +80,16 @@ class AlreadyRunning(Exception):
     """Another HandDeck already has its panel in SteamVR."""
 
 
+def probe():
+    """Is SteamVR's server up and answering? Asks as a background app, which never starts SteamVR (an overlay app
+    starts it when it isn't there, also while it is closing). Raises the OpenVR error when it isn't ready."""
+    openvr.init(openvr.VRApplication_Background)
+    try:
+        openvr.shutdown()
+    except Exception:
+        pass
+
+
 class VR:
     def __init__(self, cfg, log):
         self.cfg, self.log = cfg, log
@@ -247,9 +257,12 @@ class VR:
             self.log("global input priority refused (%r): finger data only while HandDeck has focus" % e)
 
     def _manifest(self, action_manifest):
-        """HandDeck's SteamVR app entry. SteamVR starts it with pythonw.exe (no window) when START WITH STEAMVR is on."""
+        """HandDeck's SteamVR app entry. SteamVR starts it with HandDeck.exe (pythonw.exe in copies without it; no
+        window) when START WITH STEAMVR is on."""
         home = self.cfg["home"]
-        pyw = os.path.join(home, "py", "pythonw.exe")
+        pyw = os.path.join(home, "py", "HandDeck.exe")
+        if not os.path.exists(pyw):
+            pyw = os.path.join(home, "py", "pythonw.exe")
         if not os.path.exists(pyw):
             pyw = os.path.abspath(sys.executable)
         vrm = os.path.join(self.cfg["actions_dir"], "handdeck.vrmanifest")

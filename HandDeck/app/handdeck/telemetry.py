@@ -8,6 +8,7 @@ button.
 import glob
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -20,6 +21,22 @@ import grpc  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 
 DEFAULT_ADDR = "127.0.0.1:2942"
+# Every connection starts fresh: gRPC shares one connection per address between channels and waits longer and
+# longer between tries (up to 2 minutes) while the game isn't there. HandDeck started before the game then
+# showed NO GAME for up to 2 minutes after the game was ready (1.0.0). Now it looks every second.
+CHANNEL_OPTIONS = [("grpc.max_receive_message_length", 1 << 20), ("grpc.enable_http_proxy", 0),
+                   ("grpc.use_local_subchannel_pool", 1), ("grpc.initial_reconnect_backoff_ms", 500),
+                   ("grpc.min_reconnect_backoff_ms", 500), ("grpc.max_reconnect_backoff_ms", 2000)]
+
+
+def port_open(addr, timeout=0.5):
+    """Does something listen on the game's telemetry port? A plain connect: cheap, and it says nothing to the game."""
+    host, _, port = addr.rpartition(":")
+    try:
+        with socket.create_connection((host.strip("[]") or "127.0.0.1", int(port)), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
 PASS_ATTR = "GameTelemetryPassphrase"
 
 STATUS_NAMES = {v.number: v.name.replace("TRIGGER_GAME_ACTION_STATUS_", "")
@@ -103,19 +120,24 @@ class Telemetry:
             self.version += 1
 
     def _run(self):
-        delay = 0.5
         while not self._stop.is_set():
             if not self.passphrase:
                 self._set("no passphrase")
-                time.sleep(2)
+                self._stop.wait(2)
                 continue
+            if not port_open(self.addr):
+                self._set("no game")                 # the game isn't running (or not that far yet): look every second
+                self._stop.wait(1)
+                continue
+            chan = grpc.insecure_channel(self.addr, options=CHANNEL_OPTIONS)
+            pause = 1.0
             try:
-                chan = grpc.insecure_channel(self.addr, options=[("grpc.max_receive_message_length", 1 << 20), ("grpc.enable_http_proxy", 0)])
                 grpc.channel_ready_future(chan).result(timeout=5)
                 stub = api_pb2_grpc.GameTelemetryServiceStub(chan)
                 with self._lock:
                     self._chan, self._stub = chan, stub
                 self._set("connected")
+                ok = True
                 try:
                     acts = stub.ListTriggerableActions(api_pb2.ListTriggerableActionsRequest(), metadata=self._md(), timeout=5)
                     self.allowed = {a.action_name for a in acts.actions}
@@ -125,28 +147,27 @@ class Telemetry:
                     self.log("ListTriggerableActions: %s %s" % (e.code().name, e.details()))
                     if e.code() == grpc.StatusCode.UNAUTHENTICATED:
                         self._set("wrong passphrase")
-                        chan.close()
-                        time.sleep(3)
-                        continue
-                self._contract = None
-                for fr in stub.TelemetryStream(api_pb2.TelemetryStreamRequest(), metadata=self._md()):
-                    try:
-                        fr = self.keep_contract(fr)
-                    except Exception as e:      # never lose the frame over this
-                        self.log("contract: %r" % e)
-                    self.frame, self.frame_time = fr, time.time()
-                    self.version += 1
-                    if self.status != "streaming":
-                        self._set("streaming")
-                    delay = 0.5
-                    if self._stop.is_set():
-                        break
+                        pause, ok = 3.0, False
+                if ok:
+                    self._contract = None
+                    for fr in stub.TelemetryStream(api_pb2.TelemetryStreamRequest(), metadata=self._md()):
+                        try:
+                            fr = self.keep_contract(fr)
+                        except Exception as e:      # never lose the frame over this
+                            self.log("contract: %r" % e)
+                        self.frame, self.frame_time = fr, time.time()
+                        self.version += 1
+                        if self.status != "streaming":
+                            self._set("streaming")
+                        if self._stop.is_set():
+                            break
             except grpc.FutureTimeoutError:
                 self._set("no game")
             except grpc.RpcError as e:
                 code = e.code()
                 if code == grpc.StatusCode.UNAUTHENTICATED:
                     self._set("wrong passphrase")
+                    pause = 3.0
                 elif code == grpc.StatusCode.UNAVAILABLE:
                     self._set("no game")
                 else:
@@ -155,12 +176,17 @@ class Telemetry:
             except Exception as e:  # keep running whatever happens
                 self.log("stream error: %r" % e)
                 self._set("no game")
-            with self._lock:
-                self._stub = None
-            self.frame = None
-            self.version += 1
-            time.sleep(delay)
-            delay = min(delay * 2, 5.0)
+            finally:
+                with self._lock:
+                    self._stub = None
+                    self._chan = None
+                try:
+                    chan.close()                     # 1.0.0 left every failed channel open
+                except Exception:
+                    pass
+                self.frame = None
+                self.version += 1
+            self._stop.wait(pause)
 
     def fire(self, action, hold_ms=None, done=None):
         """Sends one action the player pressed. done(status_text) is called from a worker thread."""

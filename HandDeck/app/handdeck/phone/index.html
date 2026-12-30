@@ -71,21 +71,33 @@ function load(s) {
   im.src = '/panel.png?s=' + s;
 }
 
+let offTimer = 0, retryTimer = 0;
+function online() { lastBeat = Date.now(); clearTimeout(offTimer); offTimer = 0; off.hidden = true; }
+function offline() {
+  // RECONNECTING only when the link is still gone after 2 s: a quick reconnect shows nothing
+  if (!offTimer && off.hidden) offTimer = setTimeout(() => { offTimer = 0; off.hidden = false; }, 2000);
+}
 function watch() {
+  clearTimeout(retryTimer);
   if (es) es.close();
   es = new EventSource('/events');
-  es.addEventListener('pic', e => { lastBeat = Date.now(); off.hidden = true; load(e.data.split(',')[0]); });
-  es.onmessage = () => { lastBeat = Date.now(); };
-  es.onopen = () => { lastBeat = Date.now(); off.hidden = true; };
-  es.onerror = () => { off.hidden = false; check(); };
+  es.addEventListener('pic', e => { online(); load(e.data.split(',')[0]); });
+  es.addEventListener('beat', online);              // HandDeck says it is there while the panel stands still
+  es.onmessage = online;
+  es.onopen = online;
+  es.onerror = () => {
+    offline();
+    check();
+    if (es.readyState === 2) retryTimer = setTimeout(() => { if (es) watch(); }, 1500);   // closed for good: a new one
+  };
 }
 
 async function check() {
   try {
     const r = await fetch('/status', {cache: 'no-store'});
     const d = await r.json();
-    if (!d.paired) { if (es) { es.close(); es = null; } say('Type the code HandDeck shows.', true); }
-  } catch (e) { off.hidden = false; }
+    if (!d.paired) { clearTimeout(retryTimer); if (es) { es.close(); es = null; } say('Type the code HandDeck shows.', true); }
+  } catch (e) { offline(); }
 }
 
 async function pair(code) {
@@ -191,7 +203,31 @@ for (const t of ['pointerup', 'pointercancel']) {
 img.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { check(); if (!es || es.readyState === 2) watch(); } });
-setInterval(() => { if (es && Date.now() - lastBeat > 35000) { off.hidden = false; watch(); } }, 5000);
+setInterval(() => { if (es && Date.now() - lastBeat > 35000) { offline(); watch(); } }, 5000);
+// the screen stays on while the panel is open: the browser's wake lock where it has one (https only), else a silent
+// second of black played over and over (a playing video keeps the screen on); it starts with the first touch
+let awake = null, wakeLock = null;
+async function keepAwake() {
+  if (document.hidden) return;
+  if ('wakeLock' in navigator) {
+    try { if (!wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } return; }
+    catch (e) { /* refused: the video below */ }
+  }
+  if (!awake) {
+    awake = document.createElement('video');
+    awake.setAttribute('playsinline', '');
+    awake.setAttribute('loop', '');
+    awake.setAttribute('title', 'HandDeck keeps the screen on');
+    for (const [src, type] of [['/awake.webm', 'video/webm'], ['/awake.mp4', 'video/mp4']]) {
+      const so = document.createElement('source'); so.src = src; so.type = type; awake.appendChild(so);
+    }
+    awake.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0.01;pointer-events:none';
+    document.body.appendChild(awake);
+  }
+  awake.play().catch(() => {});
+}
+document.addEventListener('pointerdown', keepAwake, {capture: true});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (awake || wakeLock !== null)) keepAwake(); });
 start();
 }
 </script>

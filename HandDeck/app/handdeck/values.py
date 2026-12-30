@@ -14,6 +14,8 @@ def raw(frame, fid):
     ex = f.get("extract")
     if ex:
         return _extract(frame, ex)
+    if fid == "h2_fuel" and model.engines_off(frame):
+        return "OFF"                  # the game sends 0 % with the engines off: OFF, not a red empty tank
     path = f["path"]
     v = model._get(frame, path)
     if v is None:

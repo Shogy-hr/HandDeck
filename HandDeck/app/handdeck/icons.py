@@ -483,6 +483,14 @@ def _head_reset(p):
     p.line([(84, 34), (86, 46), (74, 46)], 5)
 
 
+def _phone(p):         # a phone with waves: connect a phone or a tablet
+    p.rect(22, 10, 58, 90, 7, r=9)
+    p.line([(34, 21), (46, 21)], 6)
+    p.circle(40, 78, 4, fill=True)
+    p.arc(60, 50, 18, 300, 60, 6)
+    p.arc(60, 50, 31, 300, 60, 6)
+
+
 def _face(p):          # emotes
     p.circle(50, 50, 38, 7)
     p.circle(36, 40, 5, fill=True)
@@ -502,7 +510,7 @@ DRAW.update({
     "v_salvage_increase_beam_spacing": _space(True), "v_salvage_toggle_beam_spacing_axis": _axis,
     "tractor_beam_vehicle_decrease_distance": _tractor, "v_toggle_docking_request": _docking,
     "foip_cyclechannel": _radio, "foip_viewownplayer": _camera, "headtrack_enabled": _head,
-    "headtrack_recenter_device": _head_reset,
+    "headtrack_recenter_device": _head_reset, "ui_phone": _phone,
 })
 
 

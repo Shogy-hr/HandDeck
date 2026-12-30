@@ -63,9 +63,9 @@ def read_state(frame, field):
         p = _get(frame, "vehicle.state.power")
         if p is None:
             return UNKNOWN
-        on = all([p.powerplants, p.engines, p.weapons, p.coolers, p.life_support,
-                  p.gravity_generators, p.sensors, p.shield_generators, p.shield_emitters])
-        st = ON if on else OFF
+        # POWER follows the power plant, like the game's own power button (1.0.0 wanted all 9 systems on and said
+        # OFF while the ship ran with one system off)
+        st = ON if p.powerplants else OFF
     elif path == "@light_amp":
         if frame.HasField("turret"):
             st = ON if frame.turret.light_amplification else OFF
@@ -90,6 +90,12 @@ def read_state(frame, field):
     if field.get("invert") and st != UNKNOWN:
         st = {ON: OFF, OFF: ON, DEPLOYING: RETRACTING, RETRACTING: DEPLOYING}[st]
     return st
+
+
+def engines_off(frame):
+    """True when the ship's engines are switched off (the game then sends 0 % hydrogen fuel)."""
+    p = _get(frame, "vehicle.state.power") if frame is not None else None
+    return p is not None and not p.engines
 
 
 def enum_text(frame, path):
@@ -510,7 +516,10 @@ def info_view(frame):
     fq = _ratio(frame, "vehicle.state.flight.instruments.quantum_fuel")
     t["qfuel"] = ("QT FUEL", "%d%%" % round(fq * 100) if fq is not None else "--", "", fq, _level(fq, 0.5, 0.2))
     f2 = _ratio(frame, "vehicle.state.flight.instruments.hydrogen_fuel")
-    t["h2"] = ("H2 FUEL", "%d%%" % round(f2 * 100) if f2 is not None else "--", "", f2, _level(f2, 0.5, 0.2))
+    if engines_off(frame):            # the game sends 0 % with the engines off: say OFF, not a red empty tank
+        t["h2"] = ("H2 FUEL", "OFF", "", None, "none")
+    else:
+        t["h2"] = ("H2 FUEL", "%d%%" % round(f2 * 100) if f2 is not None else "--", "", f2, _level(f2, 0.5, 0.2))
     b = _ratio(frame, "vehicle.state.flight.instruments.boost.reserves")
     t["boost"] = ("BOOST", "%d%%" % round(b * 100) if b is not None else "--", "", b, _level(b, 0.3, 0.1))
     sh = _ratio(frame, "vehicle.state.shields.level")

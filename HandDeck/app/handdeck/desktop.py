@@ -6,9 +6,58 @@ A click, a touch or HAT NAVIGATION's press goes through the same Deck.press() as
 same hold for red-edged keys, the same telemetry actions. Nothing here sends anything to the game by itself.
 """
 import os
+import sys
 import time
 
 from handdeck import inputs, panel
+
+GAME_EXE = "starcitizen.exe"          # the game's program (Bin64\StarCitizen.exe)
+_W = {}
+
+
+def foreground_exe():
+    """The program of the window in front, as a lower-case file name; "" for HandDeck's own windows (its tray menu,
+    the panel); None when Windows doesn't say (or not on Windows)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes as wt
+        if not _W:
+            u, k = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+            u.GetForegroundWindow.restype = wt.HWND
+            u.GetWindowThreadProcessId.argtypes = (wt.HWND, ctypes.POINTER(wt.DWORD))
+            k.OpenProcess.restype = wt.HANDLE
+            k.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
+            k.QueryFullProcessImageNameW.argtypes = (wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD))
+            k.CloseHandle.argtypes = (wt.HANDLE,)
+            u.GetWindowTextW.argtypes = (wt.HWND, wt.LPWSTR, ctypes.c_int)
+            _W.update(u=u, k=k)
+        u, k = _W["u"], _W["k"]
+        hwnd = u.GetForegroundWindow()
+        if not hwnd:
+            return None
+        pid = wt.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == os.getpid():
+            return ""
+        h = k.OpenProcess(0x1000, False, pid.value)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            # a program that can't be looked at (the game's anti-cheat may refuse): its window title says
+            t = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(hwnd, t, 256)
+            return GAME_EXE if t.value.strip().lower().startswith("star citizen") else None
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = wt.DWORD(1024)
+            if not k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                return None
+            return os.path.basename(buf.value).lower()
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        return None
+
 
 LEARN_KEYS = ("desk_key", "nav")
 OWN_KEYS = ("desk_key", "nav", "phone_show", "phone_new")   # handled by setting()
@@ -111,6 +160,13 @@ class Extras:
         self.placed = None            # (x, y, scale, since): saved a moment after you stop moving it
         self.force = False            # draw a new picture now (the desktop panel was just shown, a phone came)
         self._wanted = False
+        self._qr_wait = 0.0           # the phone code was asked for while the phone server was still opening
+        self._pairs_seen = 0          # phones paired so far (a new one closes the code: PHONE CONNECTED)
+        self.demo = False             # main() sets it: the pretend game (the overlay key works everywhere then)
+        self.front = foreground_exe   # which program is in front (tests put in their own)
+        self._fg = (None, 0.0)        # (program in front, when looked)
+        self._fg_seen = None          # the program in front the last time the panel followed the game
+        self._away = False            # the panel went away when you left the game; it comes back with the game
 
     # --- start, settings
     def start(self):
@@ -216,9 +272,15 @@ class Extras:
         return False
 
     def show_code(self, secs=60.0):
-        """The QR code on the panel (scan it with the phone), with the address and the code to type."""
-        if self.phone is None or not self.phone.url:
+        """The QR code on the panel (scan it with the phone: the code is in it, nothing to type), with the address
+        and the code to type by hand. Asked for while the phone server is still opening (a moment after PHONE ON),
+        it comes as soon as the server listens (1.0.0 showed nothing then)."""
+        if self.phone is None:
             return
+        if not self.phone.url:
+            self._qr_wait = time.time() + 15
+            return
+        self._qr_wait = 0.0
         self.deck.ui["phone_qr"] = {"url": self.phone.pair_url(), "addr": self.phone.url,
                                     "code": self.cfg["phone_code"][:4] + "-" + self.cfg["phone_code"][4:],
                                     "until": time.time() + secs}
@@ -315,6 +377,9 @@ class Extras:
             elif kind == "learn_hint":
                 self.say(ev[2], 3)
             elif name == "overlay" and self.desk is not None:
+                if kind == "down" and not self.game_in_front(now):
+                    continue                  # MOUSE 4 is BACK in a browser: the key works only with the game in front
+                self._away = False
                 if self.cfg["desk_hold"] == "hold":
                     self.desk.set_shown(kind == "down")
                 elif kind == "down":
@@ -369,6 +434,7 @@ class Extras:
                         self.pointer.pressed = None
         r = self.pointer.tick(now)
         res = res or r
+        self._follow_game(now)
         # where the panel is shown: HAT NAVIGATION and the hover highlight only there
         want = self.wants_picture()
         if want and not self._wanted:
@@ -382,10 +448,54 @@ class Extras:
             self.save("desktop", "y", str(int(y)))
             self.save("desktop", "size", "%.3f" % s)
             self.deck.ui["values"]["desk_scale"] = self.cfg["desk_scale"]
+        if self._qr_wait:
+            if self.phone is not None and self.phone.url:
+                self.show_code()
+            elif self.phone is None or now > self._qr_wait:
+                self._qr_wait = 0.0
+                err = (getattr(self.phone, "error", "") if self.phone is not None else "") or "not ready (see HandDeck_log.txt)"
+                self.say("PHONE: " + err.upper(), 5)
+        pairs = getattr(self.phone, "pairs", 0) if self.phone is not None else self._pairs_seen
+        if pairs != self._pairs_seen:
+            self._pairs_seen = pairs
+            if self.deck.ui.pop("phone_qr", None) is not None or self._qr_wait:
+                self._qr_wait = 0.0
+                self.say("PHONE CONNECTED", 3)
         qr = self.deck.ui.get("phone_qr")
         if qr and (now > qr["until"] or (self.phone is not None and self.phone.clients() and now - self.phone.paired_at < 2)):
             self.deck.ui.pop("phone_qr", None)        # gone after a minute, or as soon as a phone connected
         return res
+
+    def _front_now(self, now):
+        """The program in front, looked up at most 4 times a second."""
+        if now - self._fg[1] >= 0.25 or now < self._fg[1]:
+            self._fg = (self.front(), now)
+        return self._fg[0]
+
+    def game_in_front(self, now):
+        """Star Citizen is the program in front (or HandDeck can't tell, or it runs the pretend game)."""
+        fg = self._front_now(now)
+        return self.demo or fg is None or fg == GAME_EXE
+
+    def _follow_game(self, now):
+        """The panel over the game goes away when you switch from the game to another program, and comes back when
+        you switch back (only if it was open). HandDeck's own windows change nothing; neither does a panel you
+        opened from the tray icon while another program was in front."""
+        if self.desk is None or self.desk.mode != "overlay" or self.demo:
+            return
+        fg = self._front_now(now)
+        if fg is None or fg == "":
+            return
+        last, self._fg_seen = self._fg_seen, fg
+        if fg == last:
+            return
+        if fg == GAME_EXE:
+            if self._away:
+                self._away = False
+                self.desk.set_shown(True)
+        elif last == GAME_EXE and self.desk.shown:
+            self._away = True
+            self.desk.set_shown(False)
 
     def ui_overlay(self):
         """For the panel picture: where the hover highlight and a key held down are (desktop, phone, hat)."""

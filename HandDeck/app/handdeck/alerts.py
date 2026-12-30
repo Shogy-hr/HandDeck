@@ -261,10 +261,17 @@ class Alerts:
             if faces is None:
                 self.shield_hist = []
                 return
+            pw = model._get(frame, "vehicle.state.power")
+            if pw is not None and not (pw.shield_generators and pw.shield_emitters):
+                self.shield_hist = []                 # shields switched off: they drain, nothing hit you
+                return
             self.shield_hist = [x for x in self.shield_hist if now - x[0] <= SHIELD_WINDOW_S] + [(now, faces)]
             drops = [max(x[1][i] for x in self.shield_hist) - faces[i] for i in range(4)]
             i = max(range(4), key=lambda j: drops[j])
-            if drops[i] >= SHIELD_HIT:
+            # all four sides falling together is the shields going down (switched off, power), not a hit from
+            # one side (1.0.0 said SHLD FRONT then)
+            together = min(drops) >= SHIELD_HIT * 0.6 and min(drops) >= 0.7 * drops[i]
+            if drops[i] >= SHIELD_HIT and not together:
                 self.hit_side = SIDES[i]
                 self.push("hit", 1.5, now)
             return
