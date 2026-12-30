@@ -160,11 +160,14 @@ RESULTS = []
 def test(item, name):
     def wrap(fn):
         LOG.clear()
+        t0 = time.time()
         try:
             ok, note = fn()
         except Exception as e:                      # a crash is a failure too
             ok, note = False, "crashed: %r" % e
         RESULTS.append((item, name, ok, note))
+        # as it goes (a test that hangs on the build machine shows which one it is)
+        print("  #%s %s (%.1f s)" % (item, "ok" if ok else "FAILED", time.time() - t0), flush=True)
         return fn
     return wrap
 
@@ -3043,7 +3046,21 @@ def _():
     cm = src.split("def crash_message", 1)[1][:1400]
     res["... on Windows, with the log and the previous version"] = "MessageBoxW" in cm and "HandDeck_log.txt" in cm and \
         "releases" in cm and "KeyboardInterrupt" in cm
-    M.crash_message(ValueError, ValueError("x"))           # not Windows: nothing happens, nothing breaks
+    if sys.platform == "win32":
+        # the real message box would wait for a click that never comes on the build machine: the test catches it
+        import ctypes
+        u32 = ctypes.windll.user32
+        real, seen = u32.MessageBoxW, []
+        u32.MessageBoxW = lambda *a: seen.append(a) or 1
+        try:
+            M.crash_message(ValueError, ValueError("x"))
+            M.crash_message(KeyboardInterrupt, KeyboardInterrupt())
+        finally:
+            u32.MessageBoxW = real
+        res["Windows: one message, with the error and the version"] = len(seen) == 1 and \
+            "ValueError: x" in seen[0][1] and M.VERSION in seen[0][1]
+    else:
+        M.crash_message(ValueError, ValueError("x"))       # not Windows: nothing happens, nothing breaks
     psrc = open(P.__file__, encoding="utf-8").read()
     res["/status says the version"] = '"v": self.app.version' in psrc
     page = open(os.path.join(os.path.dirname(P.__file__), "phone", "index.html"), encoding="utf-8").read()
