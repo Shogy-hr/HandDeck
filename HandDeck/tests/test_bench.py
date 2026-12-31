@@ -731,7 +731,7 @@ def _():
     ev = b.take_events()
     m = b.mission("48c283cc-ab8f-45a8-ba52-20913315b90c")
     res["live: Marlin NEW"] = ev == ["Marlin"] and b.recent(1)[0][:1] == ("Marlin",) and b.recent(1)[0][2] is True
-    res["mission: Marlin owned, listed last"] = m[-1] == ("Marlin", True)
+    res["mission: Marlin owned, listed last"] = m[-1] == ("Marlin", "log")
     res["unknown contract: None"] = b.mission("00000000-0000-0000-0000-000000000000") is None
     d = _json.load(open(os.path.join(home, "blueprints_LIVE.json")))
     res["list file"] = d.get("handdeck_blueprints") == 1 and len(d["owned"]) == 3 and len(d["scanned"]) == 1
@@ -4049,6 +4049,89 @@ def _():
     res["editor: no two tabs with one name; your own page has no defaults to go back to"] = all(x in ed for x in (
         'There is a tab called "+v+" already', 'while(taken("PAGE "+m))m++', "if(!isSD()&&C.defaults[page]){",
         "std.pages.some(p=>p.name===page)"))
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(97, "1.0.4: BLUEPRINTS the game didn't write down: hold a row and it is yours (hold again: not), the game's word "
+          "beats a mark, the ones every player has from the start, the list file (the Fabrication Kiosk's import), "
+          "RESET LIST")
+def _():
+    import json as _json
+    from handdeck import panel, model, bpstore, mock_game as MG
+    bpstore.CONTRACTS_URL = "http://127.0.0.1:9/none.json"
+    live, home, line = _bp_world()
+    cpath = os.path.join(home, "contracts_cache.json")
+    c = _json.load(open(cpath))
+    c["default"] = ["RN-7s", 5, ""]                     # everyone has RN-7s (and junk is ignored)
+    _json.dump(c, open(cpath, "w"))
+    cid = "48c283cc-ab8f-45a8-ba52-20913315b90c"
+    b = bpstore.Blueprints(home, lambda: [live], LOG.append, "test")
+    panel.BP = b
+    b.start()
+    res = {"ready": _bp_wait(b)}
+    m = dict(b.mission(cid))
+    res["a starter blueprint counts as yours"] = m.get("RN-7s") == "default" and m.get("Marlin") is False
+    model.set_style("handdeck")
+    panel.relayout("INFO")
+    f = MG.api_pb2.TelemetryStreamResponse()
+    f.actor.state.player_name = "x"
+    f.actor.state.tracked_contract.revision = 1
+    dt = f.actor.state.tracked_contract.details
+    dt.title, dt.giver_name, dt.contract_id = "Ship In Distress", "Battaglia", cid
+    tele = types.SimpleNamespace(frame=f, allowed=set(), status="streaming")
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
+    deck.open_bplist()
+    panel.render(deck.ui, f, set(), "streaming")
+    L = panel.LAYOUT
+    rows = {n: b_ for b_, n, _h in L.bp_rows}
+    res["the mission's 4 rows can be held"] = sorted(rows) == ["Lawson Mining Laser", "Marlin", "RN-7s", "S00 Hofstede"]
+    bx = rows.get("Marlin", (0, 0, 0, 0))
+    hit = L.hit((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)
+    res["a tap on a row hits it, not the key under it"] = hit == ("bprow", "Marlin") and L.near(hit, bx[0] - 10, bx[1], 20)
+    res["a row wants holding (at least 1 s)"] = deck.press(hit, False) == "hold" and not b.is_owned("Marlin") \
+        and deck.hold_for(hit) >= 1.0
+    deck.ui["hold"] = (hit, 0.5)
+    half = panel.render(deck.ui, f, set(), "streaming")
+    deck.ui["hold"] = None
+    deck.press(hit, True)
+    res["held: marked as yours, said on the panel"] = b.owned_how("Marlin") == "you" and "MARKED AS YOURS" in deck.ui.get("toast", "")
+    d = _json.load(open(os.path.join(home, "blueprints_LIVE.json")))
+    mk = [e for e in d["owned"] if e["n"] == "Marlin"]
+    res["kept in the list file (the Kiosk reads it as owned)"] = len(mk) == 1 and mk[0].get("m") == 1 and bool(mk[0].get("t"))
+    res["not under RECENTLY RECEIVED"] = "Marlin" not in [n for n, _t, _new in b.recent(10)]
+    img = panel.render(deck.ui, f, set(), "streaming")
+    res["the row moved down, its press stays with it"] = L.box(hit) is not None and L.box(hit) != bx
+    res["the row says OWNED (YOU)"] = dict((n, h) for _b, n, h in L.bp_rows).get("Marlin") == "you"
+    deck.press(("bprow", "RN-7s"), True)
+    res["a starter one: nothing to mark"] = b.owned_how("RN-7s") == "default" and "FROM THE START" in deck.ui["toast"]
+    deck.press(("bprow", "Marlin"), True)
+    res["held again: the mark is off"] = b.owned_how("Marlin") is False and "MARK IS OFF" in deck.ui["toast"]
+    deck.press(("bprow", "Marlin"), True)                  # marked again, then the game gives it
+    with open(os.path.join(live, "Game.log"), "a") as fh:
+        fh.write(line % ("2026-12-26T09:00:00.000Z", "Marlin"))
+    time.sleep(1.6)
+    res["the game gives it: its word replaces the mark, and it is NEW"] = b.owned_how("Marlin") == "log" \
+        and b.take_events() == ["Marlin"]
+    deck.press(("bprow", "Marlin"), True)
+    res["the game's: holding changes nothing"] = b.owned_how("Marlin") == "log" and "LOG SAYS YOU HAVE IT" in deck.ui["toast"]
+    deck.press(("bprow", "Lawson Mining Laser"), True)
+    b.close()
+    b2 = bpstore.Blueprints(home, lambda: [live], LOG.append, "test")
+    b2.start()
+    _bp_wait(b2)
+    res["next start: marks and starters kept"] = b2.owned_how("Lawson Mining Laser") == "you" and b2.owned_how("RN-7s") == "default"
+    b2.reset()
+    _bp_wait(b2)
+    res["RESET LIST: your marks go too, starters stay"] = b2.owned_how("Lawson Mining Laser") is False \
+        and b2.owned_how("RN-7s") == "default"
+    b2.close()
+    deck.ui["page"] = "INFO"
+    panel.render(deck.ui, f, set(), "streaming")
+    res["the rows are gone with the list"] = panel.LAYOUT.bp_rows == []
+    panel.BP = None
+    for name, im in (("bp-hold-row", half), ("bp-marked", img)):
+        im.save(os.path.join(tempfile.gettempdir(), "hd-test-%s.png" % name))
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 

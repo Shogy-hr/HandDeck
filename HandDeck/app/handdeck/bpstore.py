@@ -10,6 +10,11 @@ Display only. Everything comes from two places, and nothing is ever sent anywher
 HandDeck keeps its own list per game version folder (blueprints_LIVE.json, blueprints_PTU.json ...) in its folder.
 The first start reads all your old logs (PLEASE STAND BY); after that only new ones, in a second. The list is also
 the file the Fabrication Kiosk (shogy-hr.com/blueprints) can import.
+
+The game doesn't write every blueprint down (one it gave without the notification, one from a log that is gone), so
+the list on the panel takes your word too: hold a row of THIS MISSION CAN GIVE and it is yours ("m": 1 in the list;
+hold it again and the mark goes). The blueprints every player has from the start ("default" in contracts.json) count
+as yours without a word in the log.
 """
 import json
 import os
@@ -77,7 +82,8 @@ class Blueprints:
         self.progress = (0, 0)        # (log files read, log files to read) while scanning
         self.branch = None            # LIVE, PTU ... (the folder of the newest Game.log)
         self.root = None
-        self.owned = {}               # normalised name -> {"n": name, "t": time}
+        self.owned = {}               # normalised name -> {"n": name, "t": time} (+ "m": 1 when you marked it)
+        self.defaults = set()         # normalised names of the blueprints every player has from the start
         self.scanned = {}             # log file name -> size already read
         self.since = ""               # after RESET LIST: only blueprints received from then on count
         self.session = []             # names received since HandDeck started, newest last
@@ -98,9 +104,10 @@ class Blueprints:
             self.owned = {}
             for e in d.get("owned", []):                 # older lists may still have the item code in a name
                 if e.get("n"):
-                    k, t = _norm(e["n"]), e.get("t", "")
-                    if k not in self.owned or (t and t < self.owned[k]["t"]):
-                        self.owned[k] = {"n": clean(e["n"]), "t": t}
+                    k, t, m = _norm(e["n"]), e.get("t", ""), bool(e.get("m"))
+                    cur = self.owned.get(k)              # the game's word beats your mark; else the oldest
+                    if cur is None or (cur.get("m") and not m) or (bool(cur.get("m")) == m and t and t < cur["t"]):
+                        self.owned[k] = dict({"n": clean(e["n"]), "t": t}, **({"m": 1} if m else {}))
             self.scanned = {k: int(v) for k, v in (d.get("scanned") or {}).items()}
             self.since = str(d.get("since") or "")
         except (OSError, ValueError, KeyError, TypeError):
@@ -127,6 +134,7 @@ class Blueprints:
                 self.contracts = json.load(f)
         except (OSError, ValueError):
             self.contracts = None
+        self._take_defaults()
         try:
             req = urllib.request.Request(CONTRACTS_URL + "?t=%d" % int(time.time()),
                                          headers={"User-Agent": "HandDeck/%s" % self.version, "Cache-Control": "no-cache"})
@@ -134,11 +142,16 @@ class Blueprints:
                 data = json.loads(r.read(4 << 20).decode("utf-8"))
             if isinstance(data.get("c"), dict) and isinstance(data.get("names"), list):
                 self.contracts = data
+                self._take_defaults()
                 with open(cache, "w", encoding="utf-8") as f:
                     json.dump(data, f, separators=(",", ":"))
                 self.log("blueprints: mission table for game %s (%d missions)" % (data.get("v", "?"), len(data["c"])))
         except Exception as e:     # offline: the last copy (if any) keeps working
             self.log("blueprints: mission table not downloaded (%r); %s" % (e, "using the saved copy" if self.contracts else "none saved yet"))
+
+    def _take_defaults(self):
+        d = (self.contracts or {}).get("default") if isinstance(self.contracts, dict) else None
+        self.defaults = {_norm(n) for n in d if isinstance(n, str) and n.strip()} if isinstance(d, list) else set()
 
     # --- the game folder -------------------------------------------------------------------------
     def _pick_root(self):
@@ -166,9 +179,9 @@ class Blueprints:
         if self.since and when[:19] < self.since[:19]:
             return False                   # from before RESET LIST
         with self.lock:
-            if key in self.owned:
+            if key in self.owned and not self.owned[key].get("m"):
                 return False
-            self.owned[key] = {"n": name, "t": when}
+            self.owned[key] = {"n": name, "t": when}     # (a mark of yours: the game's word takes its place)
             if live:
                 self.session.append(name)
                 self.events.append(name)
@@ -267,23 +280,52 @@ class Blueprints:
             ev, self.events = self.events, []
         return ev
 
+    def owned_how(self, name):
+        """How you have it: "log" (the game wrote it down), "you" (you marked it), "default" (everyone has it from
+        the start), or False."""
+        k = _norm(name)
+        e = self.owned.get(k)
+        if e:
+            return "you" if e.get("m") else "log"
+        return "default" if k in self.defaults else False
+
     def is_owned(self, name):
-        return _norm(name) in self.owned
+        return bool(self.owned_how(name))
+
+    def toggle_mark(self, name):
+        """A held row: marks a blueprint as yours, or takes your mark off again. Returns "marked", "unmarked",
+        "log" (the log has it, nothing to change) or "default" (everyone has it)."""
+        k = _norm(name)
+        with self.lock:
+            e = self.owned.get(k)
+            if e and not e.get("m"):
+                return "log"
+            if e:
+                del self.owned[k]
+                res = "unmarked"
+            elif k in self.defaults:
+                return "default"
+            else:
+                self.owned[k] = {"n": clean(name), "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "m": 1}
+                res = "marked"
+        self.save()
+        self.log("blueprints: %s %s" % (clean(name), "marked as yours" if res == "marked" else "no longer marked"))
+        return res
 
     def mission(self, contract_id):
-        """The blueprints the contract can give: [(name, owned)], or None when it isn't known (or gives none)."""
+        """The blueprints the contract can give: [(name, owned_how)], or None when it isn't known (or gives none)."""
         c = self.contracts or {}
         e = (c.get("c") or {}).get(contract_id or "")
         if not e:
             return None
         names = c.get("names") or []
-        out = [(names[i], self.is_owned(names[i])) for i in e[1] if 0 <= i < len(names)]
-        return sorted(out, key=lambda x: (x[1], x[0].lower()))     # the ones you don't have first
+        out = [(names[i], self.owned_how(names[i])) for i in e[1] if 0 <= i < len(names)]
+        return sorted(out, key=lambda x: (bool(x[1]), x[0].lower()))     # the ones you don't have first
 
     def recent(self, n=50):
         """[(name, time, new)] newest first; new = received since HandDeck started."""
-        with self.lock:
-            items = sorted(self.owned.values(), key=lambda e: e.get("t", ""), reverse=True)[:n]
+        with self.lock:                  # what the game gave you: your own marks aren't "received"
+            items = sorted((e for e in self.owned.values() if not e.get("m")), key=lambda e: e.get("t", ""), reverse=True)[:n]
             new = {_norm(x) for x in self.session}
         return [(e["n"], e.get("t", ""), _norm(e["n"]) in new) for e in items]
 

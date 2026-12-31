@@ -69,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.2"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.3"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -574,6 +574,8 @@ def make_click(path):
 
 
 GAZE_LEVEL = {"off": 1.0, "light": 0.5, "strong": 0.12}    # FADE WHEN NOT LOOKING: how far the panel fades
+BP_SAY = {"marked": "%s: MARKED AS YOURS", "unmarked": "%s: YOUR MARK IS OFF",       # a held BLUEPRINTS row
+          "log": "%s: THE GAME'S LOG SAYS YOU HAVE IT", "default": "%s: EVERY PLAYER HAS IT FROM THE START"}
 # which sound wins when two come at once (Windows plays one at a time): a more important one cuts in, a less
 # important one waits for the next time
 PRIO = {"pull_up": 100, "eject": 98, "missile": 95, "health": 90, "hull": 90, "oxygen": 85, "altitude": 80,
@@ -731,6 +733,14 @@ class Deck:
             n = [i for i, it in enumerate(settings.SET_LIST) if it and it[0] == "update"]
             if n:
                 self.ui["set_page"] = n[0] // panel.SET_ROWS
+            return "done"
+        if kind == "bprow":                        # BLUEPRINTS: hold a row and it is yours (hold again: not any more)
+            if panel.BP is None or not any(n == val for _b, n, _h in panel.LAYOUT.bp_rows):
+                return "done"
+            log("press: blueprint row: %s%s" % (val, " (held)" if held else ""))
+            if not held:
+                return "hold"
+            self.toast(BP_SAY[panel.BP.toggle_mark(val)] % val.upper(), 4)
             return "done"
         log("press: %s%s" % (val if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
         if kind == "move":
@@ -948,6 +958,8 @@ class Deck:
                 return max(self.cfg["hold_s"], 1.0)    # WINDOW / START WITH STEAMVR never flip by a brush
         if target and target[0] == "btn" and self.ui["page"] == "BPLIST" and panel.bp_action(target[1]) == ("reset",):
             return 2.0                     # RESET LIST: two seconds
+        if target and target[0] == "bprow":
+            return max(self.cfg["hold_s"], 1.0)      # a blueprint row: never marked by a brush
         return self.cfg["hold_s"]
 
     def _label(self, i):

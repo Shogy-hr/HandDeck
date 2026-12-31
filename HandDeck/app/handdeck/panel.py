@@ -144,6 +144,7 @@ class Layout:
             W, H = 768, 720
         self.W, self.H = W, H
         self.page = None                          # set by HandDeck: which page the hits are for
+        self.bp_rows = []                         # BLUEPRINTS: the rows you can hold, [(box, name, how)] as drawn
         # the tab row: < (tabs of one group) > RECENTER SET PHONE. The arrows page through the groups; the bar
         # always keeps its places, so nothing moves under your finger.
         sw, kw_, rw = 62, 62, 120                 # the arrows; SET and PHONE (an icon each); RECENTER (icon and name)
@@ -258,6 +259,9 @@ class Layout:
         for name, (x0, y0, x1, y1) in self.tabs.items():
             if x0 <= u <= x1 and y0 <= v <= y1:
                 return ("tab", name)
+        for (x0, y0, x1, y1), name, _how in self.bp_rows:       # by name: a row that moves keeps its press
+            if x0 <= u <= x1 and y0 <= v <= y1:
+                return ("bprow", name)
         for i, (x0, y0, x1, y1) in enumerate(self.cells):
             if x0 <= u <= x1 and y0 <= v <= y1:
                 return ("btn", i)
@@ -287,6 +291,8 @@ class Layout:
             return self.update_box
         if kind == "tab":
             return self.tabs.get(val)
+        if kind == "bprow":
+            return next((b for b, name, _how in self.bp_rows if name == val), None)
         c = self.cells
         return c[val] if 0 <= val < len(c) else None
 
@@ -679,6 +685,8 @@ def _ellipsis(d, text, f, maxw):
 def _render(ui, frame, allowed, status):
     _SHIP_FRAME[0] = frame
     LAYOUT.page = ui["page"]
+    if ui["page"] != "BPLIST" or ui.get("calib"):
+        LAYOUT.bp_rows = []                  # the BLUEPRINTS rows are only there while that list shows
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, W - 1, H - 1), radius=22, fill=BG, outline=EDGE, width=3)
@@ -1531,6 +1539,12 @@ def _when(t):
         return ""
 
 
+def _bp_tag(how):
+    """How you have a blueprint, as its row says it: the game's log, your own mark, or everyone from the start."""
+    t = {"log": "\u2713 OWNED", "you": "\u2713 OWNED (YOU)", "default": "\u2713 OWNED (STARTER)"}.get(how)
+    return (t, LEVEL_COL["ok"]) if t else None
+
+
 def _render_bplist(d, img, ui, frame):
     m = model.strip_data(frame).get("msn") if frame is not None else None
     c = LAYOUT.grid4
@@ -1556,28 +1570,39 @@ def _render_bplist(d, img, ui, frame):
     per = BP_LINES - (3 if scanning else 0)
     pages = max(1, (len(ents) + per - 1) // per)
     pg = ui.get("bp_page", 0) % pages
+    rows, hold = [], ui.get("hold")
     for e in ents[pg * per:(pg + 1) * per]:
         if e[0] == "head":
             d.text((x0 + 18, y + 6), e[1], font=font(15), fill=DIM)
+            if e[1] == "THIS MISSION CAN GIVE":
+                hint = "HOLD A ROW TO MARK IT YOURS"
+                d.text((x1 - 18 - d.textlength(hint, font=font(13)), y + 8), hint, font=font(13), fill=DIM)
             y += 30
             continue
         row = (x0 + 12, y, x1 - 12, y + 34)
         new = e[0] == "recent" and e[3]
-        d.rounded_rectangle(row, radius=8, fill=MID, outline=GOLD if new else EDGE, width=2 if new else 1)
+        me = ("bprow", e[1]) if e[0] == "bp" else None
+        hov = me is not None and ui.get("hover") == me
+        d.rounded_rectangle(row, radius=8, fill=MID, outline=GOLD if (new or hov) else EDGE, width=2 if (new or hov) else 1)
         tx = x0 + 26
         if new:
             d.rounded_rectangle((tx, y + 7, tx + 50, y + 27), radius=5, fill=GOLD)
             _center(d, (tx, y + 7, tx + 50, y + 27), "NEW", font(14), PRESS_INK)
             tx += 60
         if e[0] == "bp":
-            tag, col = ("\u2713 OWNED", LEVEL_COL["ok"]) if e[2] else (("CHECKING..." if scanning else "NOT YET"), DIM if scanning else GOLD)
+            tag, col = _bp_tag(e[2]) or (("CHECKING..." if scanning else "NOT YET"), DIM if scanning else GOLD)
+            rows.append((row, e[1], e[2]))
         else:
             tag, col = _when(e[2]), DIM
         tw = d.textlength(tag, font=font(16))
         nm = _fit_text(d, e[1].upper(), x1 - 40 - tw - tx, 19, 13)
         d.text((tx, y + 6), nm, font=font(_fit_size(d, nm, x1 - 40 - tw - tx, 19, 13)), fill=INK)
         d.text((x1 - 26 - tw, y + 9), tag, font=font(16), fill=col)
+        if me is not None and hold and hold[0] == me:        # held: the mark comes when the bar is full
+            frac = max(0.0, min(1.0, hold[1]))
+            d.rounded_rectangle((row[0] + 4, row[3] - 6, row[0] + 4 + (row[2] - row[0] - 8) * frac, row[3] - 2), radius=2, fill=GOLD)
         y += 40
+    LAYOUT.bp_rows = rows
     # the bottom row: BACK, page, RESET LIST (hold), NEXT
     labels = {12: "< BACK", 13: "PAGE %d / %d" % (pg + 1, pages), 14: "RESET LIST", 15: "NEXT >"}
     for i in (12, 13, 14, 15):

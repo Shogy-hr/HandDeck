@@ -510,6 +510,10 @@ can import it. RESET LIST (hold 2 s, after a wipe) empties it: from then on only
 Which mission gives which blueprints comes from the game's files, in a table on shogy-hr.com that HandDeck
 downloads and keeps for offline use. Blueprints received before your oldest saved log are not known. Ship parts are
 listed by their shop name (the game's log puts an item code in front, like "SHLD -IND -3-B -"; HandDeck leaves it out).
+The game doesn't write every blueprint into its log. If the list says NOT YET for one you have (the fabricator shows
+it), hold its row (HOLD TIME, at least 1 s): it says OWNED (YOU) and counts as yours, in the Fabrication Kiosk too.
+Hold it again to take your mark off. When the game later says "Received Blueprint" for it, its word replaces your mark.
+The blueprints every player has from the start count as yours (OWNED (STARTER)). RESET LIST takes your marks off too.
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is
