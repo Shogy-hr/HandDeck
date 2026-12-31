@@ -1072,7 +1072,7 @@ def _():
     done = threading.Event()
     voices.make(os.path.join(home, "input"), lambda m: None, lambda h: (got.update(h), done.set()), pack="Sam", home=home,
                 radio_fx=False)
-    done.wait(10)
+    done.wait(60)                       # Windows' speech voice makes the other lines: 5-7 s on the build machine, once over 10
     p = got.get("v_pullup", "")
     res["own voice used"] = "voices_own_plain" in p and 0.4 < voices.duration(p) < 0.7
     loaded = mixer.load_wav(os.path.join(d, "v_pullup.wav"))
