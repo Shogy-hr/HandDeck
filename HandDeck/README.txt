@@ -194,6 +194,10 @@ Stream Deck (Deck at the top), drag cards onto keys, rename keys, open your own 
                         Elgato Marketplace) show up by themselves, and PLUGINS & ICONS adds a .streamDeckIconPack
                         file. PNG, JPG, SVG and animated GIF / WEBP icons (they move on the panel). HandDeck only
                         reads the packs on this PC; each pack's licence (LICENCE there) says how you may use it.
+  + NEW PAGE            a page of your own (up to 12 in HandDeck's 4 x 4 pages): PAGE NAME gives its tab a name
+                        (up to 10 letters), < > move its tab, DELETE PAGE removes it (Undo brings it back). Your
+                        pages come after MY on the tab bar (the arrows at its ends page through the tabs); a PAGES
+                        card opens one from a key. In a Stream Deck shape it adds a page to that deck (40 at most).
 The window opens with what HandDeck shows now. Undo / Redo, Default page and Empty page work as on the website.
 SETTINGS (the second tab at the top): the same settings as SET on the panel, in pages (Panel, Place in VR, Hands &
 touch, Alerts, Voice & sound, Desktop & phone, App), each with a line on what it does. A change works at once, as on

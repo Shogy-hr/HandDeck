@@ -24,6 +24,7 @@ sys.path.insert(0, ROOT)
 
 from handdeck import alerts, icons, inputs, model, panel, settings, winstart  # noqa: E402
 from handdeck.telemetry import DEFAULT_ADDR, Telemetry, find_passphrase  # noqa: E402
+from handdeck import telemetry  # noqa: E402
 
 HOME = os.path.dirname(ROOT)   # the HandDeck folder: log and config.ini live here
 LOG_PATH = os.path.join(HOME, "HandDeck_log.txt")
@@ -68,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.1"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.2"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -834,11 +835,14 @@ class Deck:
         if btn.get("hold") and not held:
             return "hold"
         if not ok:
-            self.toast(btn["label"] + ": NOT AVAILABLE")
+            if self.tele.allowed is not None and not self.tele.allowed:    # linked, but the game takes no action at all
+                self.toast(btn["label"] + ": THE GAME TAKES NO ACTIONS · " + telemetry.ACTIONS_SETTING, 7)
+            else:
+                self.toast(btn["label"] + ": NOT AVAILABLE")
             return "done"
         label = btn["label"]
         self.tele.fire(act, hold_ms=btn.get("hold_ms"),
-                       done=lambda r, label=label: self.toast("%s: %s" % (label, r)) if r != "OK" else None)
+                       done=lambda r, label=label: self.toast(*telemetry.say(label, r)) if r != "OK" else None)
         return "done"
 
     def choose(self, tips, vr):

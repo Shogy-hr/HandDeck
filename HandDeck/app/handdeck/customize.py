@@ -187,15 +187,24 @@ class Customize:
             pages = (data or {}).get("pages") if isinstance(data, dict) else None
             if not isinstance(pages, dict):
                 raise ValueError("that is not a HandDeck layout")
+            own = model.clean_own(data.get("own"))
+            # a key may open HandDeck's pages and the own pages of THIS layout (not those HandDeck shows now)
+            targets = {p for p in model.HD_PAGES if not model.OWN_ID.match(p)} | {pid for pid, _nm, _k in own}
             out, n = {}, 0
             for name, keys in pages.items():
                 if name in model.EDITABLE and isinstance(keys, list):
-                    out[name] = [model.key_to_json(model._key_from_json(k)) for k in (keys + [None] * 16)[:16]]
+                    out[name] = [model.key_to_json(model._key_from_json(k, targets)) for k in (keys + [None] * 16)[:16]]
                     n += sum(1 for k in out[name] if k)
             clean = {"version": 1, "name": str(data.get("name") or "My layout")[:60], "pages": out}
+            if own:
+                clean["own"] = []
+                for pid, nm, keys in own:
+                    ks = [model.key_to_json(model._key_from_json(k, targets)) for k in keys]
+                    clean["own"].append({"id": pid, "name": nm, "keys": ks})
+                    n += sum(1 for k in ks if k)
             if data.get("theme"):
                 clean["theme"] = str(data["theme"])[:20]
-            return clean, n, 0, len(out)
+            return clean, n, 0, len(out) + len(own)
         raise ValueError("unknown kind")
 
     def save(self, kind, name, data, use=True, file=None, new=False):

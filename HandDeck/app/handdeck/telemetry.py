@@ -41,6 +41,23 @@ PASS_ATTR = "GameTelemetryPassphrase"
 
 STATUS_NAMES = {v.number: v.name.replace("TRIGGER_GAME_ACTION_STATUS_", "")
                 for v in api_pb2.TriggerGameActionStatus.DESCRIPTOR.values}
+# in the game: where the two telemetry settings are
+ACTIONS_SETTING = "OPTIONS > COMMS, FOIP, VR & HEAD TRACKING > GAME TELEMETRY ACTIONS = YES"
+# the game's answer to a press, as the panel says it (anything else: the answer's own name)
+SAY = {"FILTERED": "THE GAME REFUSED IT · " + ACTIONS_SETTING,
+       "PERMISSION_DENIED": "THE GAME REFUSED IT · " + ACTIONS_SETTING,
+       "MAP_INACTIVE": "NOT POSSIBLE WHERE YOU ARE NOW",
+       "UNKNOWN_ACTION": "THE GAME DOESN'T KNOW THIS ACTION",
+       "HOLD_NOT_ALLOWED": "THE GAME TAKES NO HOLD FOR THIS",
+       "RATE_LIMITED": "TOO FAST: AGAIN IN A MOMENT",
+       "FAILED": "THE GAME COULDN'T DO IT",
+       "NO GAME": "NO GAME"}
+
+
+def say(label, answer):
+    """(text, seconds) for the panel's message after a press the game didn't do."""
+    text = SAY.get(answer, answer)
+    return "%s: %s" % (label, text), (7.0 if ACTIONS_SETTING in text else 3.0)
 
 
 def find_passphrase(roots, log=print):
@@ -141,7 +158,8 @@ class Telemetry:
                 try:
                     acts = stub.ListTriggerableActions(api_pb2.ListTriggerableActionsRequest(), metadata=self._md(), timeout=5)
                     self.allowed = {a.action_name for a in acts.actions}
-                    self.log("game accepts %d actions" % len(self.allowed))
+                    self.log("game accepts %d actions%s" % (len(self.allowed), "" if self.allowed else
+                             " (in the game: Options > Comms, FOIP, VR & Head Tracking > Game Telemetry Actions = Yes?)"))
                     self.version += 1
                 except grpc.RpcError as e:
                     self.log("ListTriggerableActions: %s %s" % (e.code().name, e.details()))

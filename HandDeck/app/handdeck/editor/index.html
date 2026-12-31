@@ -48,6 +48,10 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 .hd-tabs button.on{color:var(--acc);border-color:var(--acc);background:var(--accd)}
 .hd-tabs button.off{opacity:.45;cursor:not-allowed}
 .hd-tabs button.rc{flex:0 0 7.5cqw}
+.hd-tabs.many{flex-wrap:wrap}.hd-tabs.many button{flex:1 0 13cqw;padding:1.2cqw 0}
+.pagetools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}.pagetools .pe{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pagetools input{width:12ch;font:700 14px var(--ff);letter-spacing:.06em;text-transform:uppercase;background:var(--tab);color:var(--ink);border:1.5px solid var(--edge);border-radius:8px;padding:6px 8px}
+.pagetools label{color:var(--dim);font:600 13px var(--ff)}
 .hd-tabs button .dot{position:absolute;top:.5cqw;right:.6cqw;width:1.2cqw;height:1.2cqw;border-radius:50%;background:var(--acc)}
 .hd-sub{display:flex;gap:.9cqw;margin:-.2cqw 0 1.2cqw}
 .hd-sub button{font:700 2.2cqw/1 var(--ff);letter-spacing:.05em;color:var(--dim);background:transparent;border:1.5px dashed var(--edge);border-radius:99px;padding:1cqw 2.4cqw;cursor:pointer;touch-action:none}
@@ -241,6 +245,12 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
    <button class="btn" id="resetPage">Default page</button>
    <button class="btn" id="clearPage">Empty page</button>
   </div>
+  <div class="pagetools">
+   <button class="btn" id="newPage" title="A page of your own, with a name you choose">+ New page</button>
+   <span class="pe hidden" id="pageEdit"><label for="pageName">Page name</label><input id="pageName" maxlength="10" autocomplete="off" spellcheck="false">
+    <button class="btn" id="pageLeft" title="Move this page's tab to the left">◀</button><button class="btn" id="pageRight" title="Move this page's tab to the right">▶</button>
+    <button class="btn" id="pageDel">Delete page</button></span>
+  </div>
  </section>
  <div class="side">
   <section class="box hidden" id="keyBox">
@@ -338,7 +348,7 @@ const PANELS={pilot:["PILOT","LAW","SEAT"],nav:["LOC","QT"],mission:["MSN","OBJ"
 const PANEL_LABEL={pilot:"PILOT",nav:"NAVIGATION",mission:"MISSION",flight:"FLIGHT",game:"GAME",ship:"SHIP"};
 const DECK_LABEL={plus:"Stream Deck +",xl:"Stream Deck XL",mk2:"Stream Deck MK.2","plus-xl":"Stream Deck + XL",mini:"Stream Deck Mini",neo:"Stream Deck Neo",galleon:"Galleon 100 SD",mobile:"Stream Deck Mobile"};
 const MODELS={"20GBD9901":["plus",4,2,4],"20GBX9901":["plus-xl",9,4,6],"20GAT9901":["xl",8,4,0],"20GAT9902":["xl",8,4,0],"20GBA9901":["mk2",5,3,0],"20GBA9902":["mk2",5,3,0],"20GAA9901":["mk2",5,3,0],"20GAA9902":["mk2",5,3,0],"20GAI9901":["mini",3,2,0],"20GAI9902":["mini",3,2,0],"20GBJ9901":["neo",4,2,0],"GRETSCH":["galleon",3,4,4],"VSD/WiFi":["mobile",5,3,0],"UI Stream Deck":["virtual",3,4,0]};
-let C=null,DK=null,mode="hd",L={},D=null,page="PILOT",sel=null,chip="for",past=[],future=[],lastOf={WORK:"MINE",SOCIAL:"SOCIAL1"};
+let C=null,DK=null,mode="hd",L={},OWN=[],D=null,page="PILOT",sel=null,chip="for",past=[],future=[],lastOf={WORK:"MINE",SOCIAL:"SOCIAL1"};
 const $=id=>document.getElementById(id);
 const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -346,17 +356,20 @@ let toastT=0;function toast(s){const t=$("toast");t.textContent=s;t.classList.ad
 const isSD=()=>mode==="sd"&&D;
 
 /* ===== pages in either mode ===== */
-function pageNames(){return isSD()?D.pages.map(p=>p.name):C.pages}
+function pageNames(){return isSD()?D.pages.map(p=>p.name):C.pages.concat(OWN.map(o=>o.id))}
 const pg=n=>D.pages.find(p=>p.name===n);
-function pname(p){return isSD()?(pg(p)?pg(p).label:p):(NAMES[p]||p)}
+const own=n=>OWN.find(o=>o.id===n);
+const MAX_OWN=12,OWN_RE=/^OWN([1-9]|1[0-2])$/;
+const ownName=t=>String(t||"").toUpperCase().replace(/[^A-Z0-9 &+/.\-]/g,"").replace(/\s+/g," ").trim().slice(0,10);
+function pname(p){return isSD()?(pg(p)?pg(p).label:p):(own(p)?own(p).name:(NAMES[p]||p))}
 function nKeys(){return isSD()?D.cols*D.rows:16}
-function slotsOf(p){if(isSD()){const x=pg(p);return x?x.keys.concat(x.dials):[]}return L[p]||C.defaults[p]}
+function slotsOf(p){if(isSD()){const x=pg(p);return x?x.keys.concat(x.dials):[]}if(own(p))return own(p).keys;return L[p]||C.defaults[p]}
 const isDial=i=>isSD()&&i>=nKeys();
-const changed=p=>isSD()?false:(!!L[p]&&JSON.stringify(L[p])!==JSON.stringify(C.defaults[p]));
-function setSlot(p,i,k){if(isSD()){const x=pg(p);if(i<x.keys.length)x.keys[i]=k;else x.dials[i-x.keys.length]=k}else{if(!L[p])L[p]=clone(C.defaults[p]);L[p][i]=k}}
+const changed=p=>isSD()?false:(own(p)?true:(!!L[p]&&JSON.stringify(L[p])!==JSON.stringify(C.defaults[p])));
+function setSlot(p,i,k){if(isSD()){const x=pg(p);if(i<x.keys.length)x.keys[i]=k;else x.dials[i-x.keys.length]=k}else if(own(p))own(p).keys[i]=k;else{if(!L[p])L[p]=clone(C.defaults[p]);L[p][i]=k}}
 function tabOf(p){if(isSD())return p;for(const t of HD_TABS)if(t.id===p||(t.pages&&t.pages.includes(p)))return t.id;return p}
 function firstEmpty(p){const s=slotsOf(p);for(let i=0;i<nKeys();i++)if(!s[i])return i;return -1}
-function tidy(){if(isSD())return;for(const p of Object.keys(L))if(!changed(p))delete L[p]}
+function tidy(){if(isSD())return;for(const p of Object.keys(L))if(!C.pages.includes(p)||!changed(p))delete L[p]}
 
 /* ===== keys: what they look like ===== */
 const actionOf=a=>C.actions.find(x=>x.action===a);
@@ -406,14 +419,17 @@ function keyEl(k){const e=document.createElement("div");
 
 /* ===== the deck ===== */
 function drawTabs(){const t=$("tabs");t.innerHTML="";const s=$("sub");s.innerHTML="";
- if(isSD()){const tabs=D.pages.filter(p=>p.tab).slice(0,12),folders=D.pages.filter(p=>!p.tab);
+ if(isSD()){const tabs=D.pages.filter(p=>p.tab),folders=D.pages.filter(p=>!p.tab);t.classList.toggle("many",tabs.length>10);
   for(const p of tabs){const b=document.createElement("button");b.type="button";b.textContent=p.label;b.dataset.tab=p.name;b.className=tabOf(page)===p.name?"on":"";b.onclick=()=>{if(drag&&drag.started)return;go(p.name)};t.appendChild(b)}
   for(const x of [["SET",1],["RC",1]]){const b=document.createElement("button");b.type="button";b.className="off"+(x[0]==="RC"?" rc":"");b.textContent=x[0]==="RC"?"⟲":x[0];b.title="not editable";t.appendChild(b)}
   s.classList.toggle("hidden",!folders.length);
   for(const p of folders){const b=document.createElement("button");b.type="button";b.textContent=p.label;b.dataset.tab=p.name;b.className=p.name===page?"on":"";b.onclick=()=>{if(drag&&drag.started)return;go(p.name)};s.appendChild(b)}
   if(folders.length){const n=document.createElement("span");n.textContent="Folders";s.appendChild(n)}
   return}
- for(const tb of HD_TABS){const b=document.createElement("button");b.type="button";
+ t.classList.toggle("many",OWN.length>2);
+ for(const tb of HD_TABS){if(tb.id==="SET")for(const o of OWN){const b=document.createElement("button");b.type="button";b.textContent=o.name;b.dataset.tab=o.id;b.title="your page "+o.name;
+   b.className=page===o.id?"on":"";b.onclick=()=>{if(drag&&drag.started)return;go(o.id)};t.appendChild(b)}
+  const b=document.createElement("button");b.type="button";
   if(tb.id==="RC"){b.className="rc off";b.title="Recenter (not editable)";const i=document.createElement("span");Object.assign(i.style,{display:"block",width:"3.2cqw",height:"3.2cqw",margin:"auto",background:"currentColor"});i.style.setProperty("-webkit-mask","url(icons/hmd_recenter.png) center/contain no-repeat");i.style.setProperty("mask","url(icons/hmd_recenter.png) center/contain no-repeat");b.appendChild(i);t.appendChild(b);continue}
   b.textContent=tb.id;const pages=tb.pages||[tb.id];
   if(tb.off){b.className="off";b.title=tb.id+" is not editable"}
@@ -438,11 +454,11 @@ function go(p){page=p;const t=tabOf(p);if(lastOf[t])lastOf[t]=p;sel=null;drawAll
 function pick(i){sel=sel===i?null:i;drawGrid();drawKeyBox();if(sel!==null&&innerWidth<=980)$("keyBox").scrollIntoView({behavior:"smooth",block:"nearest"})}
 
 /* ===== changes, with undo ===== */
-const snap=()=>JSON.stringify({L,D,mode});
+const snap=()=>JSON.stringify({L,OWN,D,mode});
 function before(){past.push(snap());if(past.length>80)past.shift();future=[]}
-function store(){ls.set("hd_layout",L);ls.set("hd_sdeck",D);ls.set("hd_mode",mode)}
+function store(){ls.set("hd_layout",L);ls.set("hd_own",OWN);ls.set("hd_sdeck",D);ls.set("hd_mode",mode)}
 function commit(){store();drawAll()}
-function restore(t){const o=JSON.parse(t);L=o.L||{};D=o.D;mode=o.mode;if(!pageNames().includes(page))page=pageNames()[0];sel=null;commit()}
+function restore(t){const o=JSON.parse(t);L=o.L||{};OWN=o.OWN||[];D=o.D;mode=o.mode;CARDS=allCards();if(!pageNames().includes(page))page=pageNames()[0];sel=null;commit()}
 function place(p,i,k){before();setSlot(p,i,k);tidy();commit()}
 function undo(){if(!past.length)return;future.push(snap());restore(past.pop());toast("Undone")}
 function redo(){if(!future.length)return;past.push(snap());restore(future.pop())}
@@ -475,8 +491,8 @@ function drawCards(){const box=$("cards");box.innerHTML="";const q=$("q").value.
  if(q){const hit=CARDS.filter(c=>(c.k.label||"").toLowerCase().includes(q)||(c.k.action||c.k.field||c.k.target||c.k.panel||"").toLowerCase().includes(q)||(c.long||"").toLowerCase().includes(q)||c.g.toLowerCase().includes(q));sections.push(["Found "+hit.length,hit])}
  else if(dial){sections.push(["Dial panels",CARDS.filter(c=>c.k.kind==="panel")])}
  else if(chip==="for"){
-  if(!isSD()){const d=C.defaults[page].filter(k=>k&&!onPage(k)).map(k=>({g:"Default",k}));if(d.length)sections.push(["Back to "+pname(page)+"'s own keys",d])}
-  const want=isSD()?(ROLE_FOR[(pg(page)||{}).role]||["@disp","@switch","Flight"]):FOR[page]||["@switch"];
+  if(!isSD()&&C.defaults[page]){const d=C.defaults[page].filter(k=>k&&!onPage(k)).map(k=>({g:"Default",k}));if(d.length)sections.push(["Back to "+pname(page)+"'s own keys",d])}
+  const want=isSD()?(ROLE_FOR[(pg(page)||{}).role]||["@disp","@switch","Flight"]):FOR[page]||(own(page)?FOR.MY:["@switch"]);
   for(const g of want)sections.push(g==="@switch"?["Switches",by("Switches")]:g==="@pages"?["Pages",by("Pages")]:g==="@disp"?["Displays",by("Displays").slice(0,26)]:[g,by(g)])}
  else if(chip==="all"){for(const g of ["Displays","Switches","Pages"].concat(GROUPS))sections.push([g,by(g)])}
  else sections.push([chip,by(chip)]);
@@ -669,7 +685,9 @@ function cleanDeck(d){if(!d||typeof d!=="object")return null;const cols=+d.cols,
    keys:(p.keys||[]).concat(Array(cols*rows).fill(null)).slice(0,cols*rows).map(k=>clean(k,names)),dials:(p.dials||[]).concat(Array(nd).fill(null)).slice(0,nd).map(k=>clean(k,names))});if(pages.length>=40)break}
  return pages.length?{version:1,name:String(d.name||"My deck").slice(0,60),deck:String(d.deck||"custom").slice(0,20),cols,rows,dials:nd,pages,source:String(d.source||"deck.json").slice(0,80)}:null}
 function loadAny(d){if(d&&d.cols&&d.pages&&Array.isArray(d.pages)){const x=cleanDeck(d);if(!x)throw new Error("not a deck");before();D=x;mode="sd";page=D.pages[0].name;sel=null;CARDS=allCards();commit();toast("Opened "+x.name);return}
- const pgs=cleanPages(d&&d.pages);if(!Object.keys(pgs).length)throw new Error("not a layout");before();mode="hd";Object.assign(L,pgs);tidy();page=C.pages[0];CARDS=allCards();commit();toast("Opened "+Object.keys(pgs).length+" page(s)")}
+ const ow=cleanOwn(d&&d.own),names=C.pages.concat(ow.map(o=>o.id)),pgs=cleanPages(d&&d.pages,names);
+ if(!Object.keys(pgs).length&&!ow.length&&!(d&&d.pages&&typeof d.pages==="object"))throw new Error("not a layout");before();mode="hd";Object.assign(L,pgs);OWN=ow;tidy();page=C.pages[0];CARDS=allCards();commit();
+ toast("Opened "+Object.keys(pgs).length+" page(s)"+(ow.length?" and "+ow.length+" of your own":""))}
 
 /* ===== share, save, open ===== */
 function clean(k,names){if(!k||typeof k!=="object")return null;const label=String(k.label||"").toUpperCase().slice(0,12);let o=null;names=names||pageNames();
@@ -687,19 +705,23 @@ function clean(k,names){if(!k||typeof k!=="object")return null;const label=Strin
   if(typeof k.title==="string")o.title=k.title.slice(0,80);if(k.settings&&typeof k.settings==="object"&&JSON.stringify(k.settings).length<=65536)o.settings=k.settings}
  if(o&&typeof k.icon==="string"&&(C.icons.includes(k.icon)||(isPack(k.icon)&&k.icon.length<240)||(isMine(k.icon)&&MY.includes(k.icon))))o.icon=k.icon;return o}
 const ID_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-function cleanPages(pages){const out={};for(const [p,ks] of Object.entries(pages||{}))if(C.pages.includes(p)&&Array.isArray(ks))out[p]=ks.concat(Array(16).fill(null)).slice(0,16).map(k=>clean(k,C.pages));return out}
+function cleanPages(pages,names){names=names||C.pages.concat(OWN.map(o=>o.id));const out={};for(const [p,ks] of Object.entries(pages||{}))if(C.pages.includes(p)&&Array.isArray(ks))out[p]=ks.concat(Array(16).fill(null)).slice(0,16).map(k=>clean(k,names));return out}
+function cleanOwn(own){const out=[];if(!Array.isArray(own))return out;
+ for(const o of own){if(out.length>=MAX_OWN)break;if(!o||typeof o!=="object"||!OWN_RE.test(o.id||"")||out.some(x=>x.id===o.id))continue;const name=ownName(o.name);if(!name)continue;out.push({id:o.id,name,keys:Array.isArray(o.keys)?o.keys:[]})}
+ const names=C.pages.concat(out.map(o=>o.id));for(const o of out)o.keys=o.keys.concat(Array(16).fill(null)).slice(0,16).map(k=>clean(k,names));return out}
 function payload(){const name=$("name").value.trim()||undefined,theme=ls.get("hd_theme","handdeck");
  if(isSD())return Object.assign(clone(D),{name:name||D.name,theme,made_with:"HandDeck editor (shogy-hr.com/handdeck/editor)"});
- const pages={};for(const p of C.pages)if(changed(p))pages[p]=L[p];return {version:1,name,theme,made_with:"HandDeck editor (shogy-hr.com/handdeck/editor)",pages}}
+ const pages={};for(const p of C.pages)if(changed(p))pages[p]=L[p];const o={version:1,name,theme,made_with:"HandDeck editor (shogy-hr.com/handdeck/editor)",pages};
+ if(OWN.length)o.own=OWN.map(x=>({id:x.id,name:x.name,keys:x.keys}));return o}
 const b64u={enc(u8){let s="";for(let i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")},
  dec(t){const s=atob(t.replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(s,c=>c.charCodeAt(0))}};
 async function pack(o){const u8=new TextEncoder().encode(JSON.stringify(o));
  if(window.CompressionStream){try{const z=new Blob([u8]).stream().pipeThrough(new CompressionStream("deflate-raw"));return "z"+b64u.enc(new Uint8Array(await new Response(z).arrayBuffer()))}catch(e){}}return "j"+b64u.enc(u8)}
 async function unpack(t){let u8=b64u.dec(t.slice(1));if(t[0]==="z")u8=await inflate(u8);return JSON.parse(new TextDecoder().decode(u8))}
 const noSecrets=o=>{const c=clone(o);const strip=ks=>(ks||[]).forEach(k=>{if(k&&k.kind==="plugin")delete k.settings});
- if(c.pages&&!Array.isArray(c.pages))Object.values(c.pages).forEach(strip);else(c.pages||[]).forEach(p=>{strip(p.keys);strip(p.dials)});return c};
+ if(c.pages&&!Array.isArray(c.pages))Object.values(c.pages).forEach(strip);else(c.pages||[]).forEach(p=>{strip(p.keys);strip(p.dials)});(c.own||[]).forEach(p=>strip(p.keys));return c};
 async function link(){const o=noSecrets(payload());delete o.made_with;return location.origin+location.pathname+"#l="+await pack(o)}
-function nothing(){if(isSD()||HDL)return false;if(!C.pages.some(changed)){toast("Change a page first: this is still the standard HandDeck");return true}return false}
+function nothing(){if(isSD()||HDL)return false;if(!C.pages.some(changed)&&!OWN.length){toast("Change a page first: this is still the standard HandDeck");return true}return false}
 function download(obj,name){const blob=new Blob([JSON.stringify(obj,null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 $("exportBtn").onclick=()=>{if(nothing())return;download(noSecrets(payload()),isSD()?"deck.json":"layout.json")};
 $("importBtn").onclick=()=>$("importFile").click();$("profBtn").onclick=()=>$("profFile").click();
@@ -708,25 +730,55 @@ $("importFile").onchange=()=>fileIn($("importFile"));$("profFile").onchange=()=>
 $("linkBtn").onclick=async()=>{if(nothing())return;const u=await link();
  if(navigator.share&&matchMedia("(pointer:coarse)").matches){try{await navigator.share({title:"My HandDeck layout",text:($("name").value||"My HandDeck layout")+" (HandDeck key editor)",url:u});return}catch(e){if(e&&e.name==="AbortError")return}}
  try{await navigator.clipboard.writeText(u);toast("Link copied: paste it anywhere")}catch(e){prompt("Copy this link:",u)}};
-$("suggestBtn").onclick=async()=>{if(nothing())return;const u=await link(),n=$("name").value.trim()||"my layout";const pages=isSD()?D.pages.map(p=>p.label).join(", ")+" ("+(DECK_LABEL[D.deck]||D.deck)+")":C.pages.filter(changed).map(p=>NAMES[p]).join(", ");
+$("suggestBtn").onclick=async()=>{if(nothing())return;const u=await link(),n=$("name").value.trim()||"my layout";const pages=isSD()?D.pages.map(p=>p.label).join(", ")+" ("+(DECK_LABEL[D.deck]||D.deck)+")":C.pages.filter(changed).map(p=>NAMES[p]).concat(OWN.map(o=>o.name)).join(", ");
  const body="Made with the HandDeck key editor.\n\n**Open it:** "+u+"\n\n**Pages:** "+pages+"\n\n**What it's for (ship, job, play style):**\n\n";
  open("https://github.com/Shogy-hr/HandDeck/issues/new?title="+encodeURIComponent("Layout idea: "+n)+"&body="+encodeURIComponent(body),"_blank","noopener")};
-$("resetAll").onclick=()=>{before();L={};mode="hd";page=C.pages[0];sel=null;CARDS=allCards();commit();toast("Back to the standard HandDeck (Undo brings yours back)")};
+$("resetAll").onclick=()=>{before();L={};OWN=[];mode="hd";page=C.pages[0];sel=null;CARDS=allCards();commit();toast("Back to the standard HandDeck (Undo brings yours back)")};
 $("resetPage").onclick=()=>{if(isSD()){const std=DK.decks[D.deck];const sp=std&&std.pages.find(p=>p.name===page);if(!sp)return toast("StarDeck has no page "+pname(page));before();const x=pg(page);x.keys=clone(sp.keys);x.dials=clone(sp.dials);sel=null;commit();return}
- if(!L[page])return toast(NAMES[page]+" is already the default");before();delete L[page];sel=null;commit()};
-$("clearPage").onclick=()=>{before();if(isSD()){const x=pg(page);x.keys=x.keys.map(()=>null);x.dials=x.dials.map(()=>null)}else L[page]=Array(16).fill(null);sel=null;commit()};
+ if(own(page))return toast("Your own page has no default: Empty page clears it");if(!L[page])return toast(NAMES[page]+" is already the default");before();delete L[page];sel=null;commit()};
+$("clearPage").onclick=()=>{before();if(isSD()){const x=pg(page);x.keys=x.keys.map(()=>null);x.dials=x.dials.map(()=>null)}else if(own(page))own(page).keys=Array(16).fill(null);else L[page]=Array(16).fill(null);sel=null;commit()};
 $("undo").onclick=undo;$("redo").onclick=redo;
+/* ===== pages of your own: + NEW PAGE, its name, its place among the tabs, delete =====
+   HandDeck 4x4: OWN1 ... OWN12 (the id stays when the page is renamed or moved, so keys that open it keep working),
+   as tabs after MY. Stream Deck shape: any page of the deck (the deck is your copy). */
+const editable=p=>isSD()?!!pg(p):!!own(p);
+function drawPageTools(){const e=editable(page);$("pageEdit").classList.toggle("hidden",!e);
+ $("newPage").disabled=isSD()?D.pages.length>=40:OWN.length>=MAX_OWN;
+ if(e&&document.activeElement!==$("pageName")){$("pageName").value=pname(page);$("pageName").maxLength=isSD()?8:10}
+ const list=isSD()?D.pages.filter(p=>p.tab).map(p=>p.name):OWN.map(o=>o.id),i=list.indexOf(page);
+ $("pageLeft").disabled=!e||i<=0;$("pageRight").disabled=!e||i<0||i>=list.length-1;$("pageDel").disabled=!e||(isSD()&&D.pages.length<=1);
+ $("resetPage").classList.toggle("hidden",!isSD()&&!!own(page))}
+function forget(target){const drop=ks=>ks.forEach((k,i)=>{if(k&&k.kind==="goto"&&k.target===target)ks[i]=null});   // keys that opened a deleted page
+ if(isSD()){for(const p of D.pages){drop(p.keys);drop(p.dials)}}else{for(const ks of Object.values(L))drop(ks);for(const o of OWN)drop(o.keys)}}
+$("newPage").onclick=()=>{if(isSD()){if(D.pages.length>=40)return toast("A deck has 40 pages at most");let n=1;while(D.pages.some(p=>p.name==="page-"+n))n++;
+  before();const nk=D.cols*D.rows;D.pages.push({name:"page-"+n,label:("PAGE "+n).slice(0,8),role:null,tab:true,keys:Array(nk).fill(null),dials:Array(D.dials).fill(null)});page="page-"+n}
+ else{if(OWN.length>=MAX_OWN)return toast("12 pages of your own at most");let n=1;while(own("OWN"+n))n++;
+  let m=1;while(taken("PAGE "+m))m++;
+  before();OWN.push({id:"OWN"+n,name:"PAGE "+m,keys:Array(16).fill(null)});page="OWN"+n}
+ sel=null;CARDS=allCards();commit();$("pageName").focus();$("pageName").select();toast("A new page: give it a name, then drag cards onto its keys")};
+const taken=(v,but)=>pageNames().some(p=>p!==but&&pname(p)===v)||["SET","BLUEPRINTS","RECENTER"].includes(v);   // tab names in use
+$("pageName").onchange=()=>{const v=isSD()?String($("pageName").value).toUpperCase().trim().slice(0,8):ownName($("pageName").value);
+ if(!v){drawPageTools();return toast("A page needs a name")}if(v===pname(page))return;
+ if(!isSD()&&taken(v,page)){drawPageTools();return toast("There is a tab called "+v+" already")}before();if(isSD())pg(page).label=v;else own(page).name=v;CARDS=allCards();commit()};
+$("pageName").onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();$("pageName").blur()}};
+function movePage(dir){const arr=isSD()?D.pages:OWN,key=isSD()?"name":"id";
+ const list=arr.filter(x=>!isSD()||x.tab),i=list.findIndex(x=>x[key]===page),j=i+dir;if(i<0||j<0||j>=list.length)return;
+ before();const a=arr.indexOf(list[i]),b=arr.indexOf(list[j]);[arr[a],arr[b]]=[arr[b],arr[a]];CARDS=allCards();commit()}
+$("pageLeft").onclick=()=>movePage(-1);$("pageRight").onclick=()=>movePage(1);
+$("pageDel").onclick=()=>{if(!editable(page))return;const nm=pname(page);before();
+ if(isSD()){if(D.pages.length<=1)return;D.pages=D.pages.filter(p=>p.name!==page)}else OWN=OWN.filter(o=>o.id!==page);
+ forget(page);page=pageNames()[0];sel=null;CARDS=allCards();commit();toast(nm+" deleted (Undo brings it back)")};
 $("name").oninput=()=>ls.set("hd_name",$("name").value);
 $("q").oninput=drawCards;
 $("deckSel").onchange=()=>setDeck($("deckSel").value);
 addEventListener("keydown",ev=>{if(ev.target.matches("input,select,textarea"))return;const m=ev.ctrlKey||ev.metaKey;
  if(m&&ev.key.toLowerCase()==="z"){ev.preventDefault();ev.shiftKey?redo():undo()}else if(m&&ev.key.toLowerCase()==="y"){ev.preventDefault();redo()}else if(ev.key==="Escape"&&sel!==null){sel=null;drawAll()}});
-function drawAll(){if(!pageNames().includes(page))page=pageNames()[0];drawDeckSel();drawTabs();drawGrid();drawChips();drawCards();drawKeyBox();$("undo").disabled=!past.length;$("redo").disabled=!future.length}
+function drawAll(){if(!pageNames().includes(page))page=pageNames()[0];drawDeckSel();drawTabs();drawGrid();drawPageTools();drawChips();drawCards();drawKeyBox();$("undo").disabled=!past.length;$("redo").disabled=!future.length}
 async function sharedLink(){const m=location.hash.match(/^#l=([zj][A-Za-z0-9_-]+)$/);if(!m)return;let d;try{d=await unpack(m[1])}catch(e){toast("That shared link is damaged");return}
- const deck=d&&d.cols?cleanDeck(d):null;const pgs=deck?null:cleanPages(d.pages);const n=deck?deck.pages.map(p=>p.label):Object.keys(pgs||{}).map(p=>NAMES[p]);if(!n.length)return;
+ const deck=d&&d.cols?cleanDeck(d):null;const ow=deck?[]:cleanOwn(d.own),pgs=deck?null:cleanPages(d.pages,C.pages.concat(ow.map(o=>o.id)));const n=deck?deck.pages.map(p=>p.label):Object.keys(pgs||{}).map(p=>NAMES[p]).concat(ow.map(o=>o.name));if(!n.length)return;
  $("sharedText").textContent="Shared "+(deck?(DECK_LABEL[deck.deck]||"Stream Deck")+" deck":"layout")+(d.name?" “"+String(d.name).slice(0,40)+"”":"")+": "+n.join(", ");$("shared").classList.remove("hidden");
  const done=()=>{$("shared").classList.add("hidden");history.replaceState(null,"",location.pathname)};
- $("sharedLoad").onclick=()=>{before();if(deck){D=deck;mode="sd";page=D.pages[0].name}else{L=pgs;mode="hd";tidy();page=Object.keys(pgs)[0]}
+ $("sharedLoad").onclick=()=>{before();if(deck){D=deck;mode="sd";page=D.pages[0].name}else{L=pgs;OWN=ow;mode="hd";tidy();page=Object.keys(pgs)[0]||(ow[0]&&ow[0].id)||C.pages[0]}
   if(d.name)$("name").value=String(d.name).slice(0,40);ls.set("hd_name",$("name").value);if(d.theme&&C.themes[d.theme])setTheme(d.theme);sel=null;CARDS=allCards();commit();done();toast("Opened. Undo gives you yours back")};
  $("sharedNo").onclick=done}
 /* ===== CUSTOMIZE HANDDECK: this editor in a window on the PC (tray icon), saving straight into HandDeck ===== */
@@ -874,12 +926,12 @@ async function localInit(){document.title="Customize HandDeck";document.querySel
  try{const s=await api("state");hdKeep(s);const c=s.current||{};
   $("hdNow").textContent="HandDeck uses now: "+(c.name||"?")+(c.kind==="deck"?" (Stream Deck shape"+(c.source==="sync"?", following your Stream Deck app live: saving here uses this copy instead":"")+")":" (HandDeck 4×4)");
   if(c.theme&&C.themes[c.theme])setTheme(c.theme);
-  if(c.data){try{loadAny(c.data)}catch(e){if(c.kind==="layout"){L={};mode="hd";page=C.pages[0];CARDS=allCards();commit()}}}
+  if(c.data){try{loadAny(c.data)}catch(e){if(c.kind==="layout"){L={};OWN=[];mode="hd";page=C.pages[0];CARDS=allCards();commit()}}}
   past=[];future=[];
   const match=HDL.profiles.find(p=>p.name===c.name);if(match)HDL.file=match.file;$("hdName").value=c.name&&c.name!=="HandDeck"?c.name:"";drawProfiles();drawAll()}
  catch(e){$("hdNow").textContent="HandDeck didn't answer: "+e.message}}
 Promise.all([fetch("catalog.json").then(r=>r.json()),fetch("decks.json").then(r=>r.json())]).then(([c,dk])=>{C=c;DK=dk;
- L=cleanPages(ls.get("hd_layout",{})||{});tidy();const sd=ls.get("hd_sdeck",null);D=sd?cleanDeck(sd):null;mode=ls.get("hd_mode","hd")==="sd"&&D?"sd":"hd";
+ OWN=cleanOwn(ls.get("hd_own",[]));L=cleanPages(ls.get("hd_layout",{})||{});tidy();const sd=ls.get("hd_sdeck",null);D=sd?cleanDeck(sd):null;mode=ls.get("hd_mode","hd")==="sd"&&D?"sd":"hd";
  page=pageNames()[0];CARDS=allCards();
  const ts=$("theme");for(const [k,t] of Object.entries(C.themes)){const o=document.createElement("option");o.value=k;o.textContent=t.name;ts.appendChild(o)}
  $("theme").onchange=()=>setTheme($("theme").value);setTheme(ls.get("hd_theme","handdeck"));$("name").value=ls.get("hd_name","");

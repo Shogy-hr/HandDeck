@@ -76,7 +76,7 @@ class State:
 class Action:
     def __init__(self, d, plugin_pi):
         self.uuid = str(d.get("UUID") or "")
-        self.name = str(d.get("Name") or self.uuid)[:60]
+        self.name = (str(d.get("Name") or "").strip() or self.uuid)[:60]
         self.icon = d.get("Icon") if isinstance(d.get("Icon"), str) else None
         self.tooltip = str(d.get("Tooltip") or "")[:200]
         st = d.get("States") if isinstance(d.get("States"), list) else []
@@ -106,11 +106,12 @@ class Manifest:
         self.uuid = str(m.get("UUID") or (base[:-len(".sdPlugin")] if base.lower().endswith(".sdplugin") else base))
         if not PLUGIN_ID.match(self.uuid):
             raise ValueError("the plugin's id can't be used (%r)" % self.uuid[:60])
-        self.name = str(m.get("Name") or self.uuid)[:60]
+        # a blank name (Elgato's own Tutorial plugin has " ") becomes the category, else the id
+        self.name = (str(m.get("Name") or "").strip() or str(m.get("Category") or "").strip() or self.uuid)[:60]
         self.version = str(m.get("Version") or "")[:20]
         self.author = str(m.get("Author") or "")[:60]
         self.description = str(m.get("Description") or "")[:400]
-        self.category = str(m.get("Category") or self.name)[:60]
+        self.category = (str(m.get("Category") or "").strip() or self.name)[:60]
         self.icon = m.get("Icon") if isinstance(m.get("Icon"), str) else None
         self.url = str(m.get("URL") or "")[:200]
         self.sdk = m.get("SDKVersion")

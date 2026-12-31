@@ -3970,6 +3970,164 @@ def _():
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
+
+@test(95, "1.0.4: your own pages (CUSTOMIZE HANDDECK > + New page): a name of your own on their tab after MY, keys "
+          "that open them, renamed or moved without breaking those keys, saved by CUSTOMIZE, gone with a layout that "
+          "hasn't them; the editor makes, names, moves and deletes them (also on the website)")
+def _():
+    import json as _json
+    from handdeck import customize, model, panel
+    res = {}
+    old_style = model.STYLE
+    model.set_style("handdeck")
+    home = tempfile.mkdtemp()
+    lay = os.path.join(home, "layout.json")
+    data = {"version": 1, "name": "mine", "pages": {
+        "PILOT": [{"kind": "goto", "target": "OWN3", "label": "OBS"}] + [None] * 15},
+        "own": [{"id": "OWN3", "name": "obs!", "keys": [{"kind": "trigger", "action": "v_atc_request", "label": "ATC"},
+                                                       {"kind": "goto", "target": "OWN1", "label": "MUSIC"}]},
+                {"id": "OWN1", "name": "Music & Stream", "keys": []},
+                {"id": "OWN1", "name": "twice", "keys": []},                  # the same id again: left out
+                {"id": "OWN13", "name": "too far", "keys": []},               # no such id: left out
+                {"id": "OWN2", "name": "%%%", "keys": []}]}                  # no name left: left out
+    with open(lay, "w", encoding="utf-8") as f:
+        _json.dump(data, f)
+    try:
+        model.reset_layout()
+        n = model.load_layout(lay, LOG.append)
+        res["two pages of your own, in your order, after MY"] = model.own_pages() == [("OWN3", "OBS"), ("OWN1", "MUSIC & ST")] \
+            and model.PAGE_ORDER[-2:] == ["OWN3", "OWN1"] and model.PAGE_ORDER.index("MY") < model.PAGE_ORDER.index("OWN3")
+        res["... their names on the tabs (capitals, at most 10)"] = model.tab_label("OWN3") == "OBS" and \
+            model.tab_label("OWN1") == "MUSIC & ST"
+        res["... a key on PILOT opens one, a key on it opens the other"] = \
+            model.PAGES["PILOT"][0] == {"kind": "goto", "target": "OWN3", "label": "OBS"} and \
+            model.PAGES["OWN3"][1] and model.PAGES["OWN3"][1]["target"] == "OWN1" and model.PAGES["OWN3"][0]["action"] == "v_atc_request"
+        res["... the log says so"] = any("2 page(s) of your own (OBS, MUSIC & ST)" in l for l in LOG) and n == 3
+        panel.relayout("OWN3")
+        tabs = [t for g in panel.LAYOUT.groups for t in g]
+        res["... the panel's tab bar has them (the arrows page through)"] = "OWN3" in tabs and "OWN1" in tabs and \
+            len(panel.LAYOUT.groups) >= 2
+        img = panel.render({"page": "OWN3", "values": {}, "views": {}}, None, None, "demo")
+        res["... and draws the page"] = img.size == (panel.W, panel.H)
+        saved_groups = dict(model.CUSTOM_GROUPS)
+        model.CUSTOM_GROUPS = {"handdeck": model.parse_order("PILOT, FOOT | SHIP, OBS")}
+        g = model.tab_groups(5)
+        res["... with hd_order in config.ini: named ones where it says, the others after the rest"] = \
+            g == [["PILOT", "FOOT"], ["SHIP", "OWN3"], ["OWN1"]]
+        model.CUSTOM_GROUPS = saved_groups
+        res["... a long name in two lines on its tab"] = panel._halves("OBS STUDIO") == ("OBS", "STUDIO") and \
+            panel._halves("MUSIC & ST") == ("MUSIC", "& ST") and panel._halves("OBS") is None
+        # a layout without them: they go
+        model.reset_layout()
+        with open(lay, "w", encoding="utf-8") as f:
+            _json.dump({"version": 1, "pages": {}}, f)
+        model.load_layout(lay, LOG.append)
+        res["a layout without them: they are gone (and their tabs)"] = not model.own_pages() and "OWN3" not in model.PAGES \
+            and "OWN3" not in model.PAGE_ORDER
+        res["at most 12, names cleaned"] = model.own_name("  héllo   world!! ") == "HLLO WORLD" and model.MAX_OWN == 12 and \
+            len(model.clean_own([{"id": "OWN%d" % i, "name": "P%d" % i} for i in range(1, 15)])) == 12
+
+        # CUSTOMIZE keeps them (and a key that opens one of the NEW layout's pages), and HandDeck uses them at once
+        cz = customize.Customize(home, LOG.append, M.VERSION, lambda: {"kind": "layout", "name": "HandDeck", "data": {}})
+        clean, works, _f, pages = cz.check("layout", data)
+        res["CUSTOMIZE keeps your pages and the keys that open them"] = [o["id"] for o in clean.get("own", [])] == ["OWN3", "OWN1"] \
+            and clean["pages"]["PILOT"][0] == {"kind": "goto", "target": "OWN3", "label": "OBS"} and pages == 3 and works == 3
+        cz.save("layout", "mine", data, use=True)
+        model.reset_layout()
+        model.load_layout(lay, LOG.append)
+        res["... saved and read back"] = model.own_pages() == [("OWN3", "OBS"), ("OWN1", "MUSIC & ST")]
+    finally:
+        model.reset_layout()
+        model.set_style(old_style)
+        panel.relayout(model.first_page())
+
+    # the editor (the same page in CUSTOMIZE HANDDECK and on the website)
+    ed = open(os.path.join(os.path.dirname(M.__file__), "editor", "index.html"), encoding="utf-8").read()
+    res["editor: + New page, its name, move, delete"] = all(x in ed for x in (
+        'id="newPage"', 'id="pageName"', 'id="pageLeft"', 'id="pageRight"', 'id="pageDel"', "function cleanOwn(",
+        "o.own=OWN.map(", "(c.own||[]).forEach(p=>strip(p.keys))", "forget(page)", "const MAX_OWN=12,OWN_RE=/^OWN([1-9]|1[0-2])$/"))
+    res["editor: no two tabs with one name; your own page has no defaults to go back to"] = all(x in ed for x in (
+        'There is a tab called "+v+" already', 'while(taken("PAGE "+m))m++', "if(!isSD()&&C.defaults[page]){"))
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(96, "1.0.4: a plugin with a blank name (Elgato's own Tutorial) gets its category; when the game doesn't do a "
+          "press, the panel says why in plain words, and what to turn on in the game when it refuses actions "
+          "(Game Telemetry Actions), over the keys when it is too long for the header")
+def _():
+    import json as _json
+    from handdeck import sdplugins, telemetry, panel, model
+    res = {}
+    d = tempfile.mkdtemp()
+    pdir = os.path.join(d, "com.elgato.tutorial.sdPlugin")
+    os.makedirs(pdir)
+    with open(os.path.join(pdir, "manifest.json"), "w", encoding="utf-8") as f:
+        _json.dump({"UUID": "com.elgato.tutorial", "Name": " ", "Category": "Tutorial", "Author": "Elgato Systems",
+                    "Version": "1.0.4.3", "SDKVersion": 2, "CodePath": "app.html", "Icon": "icons/info",
+                    "OS": [{"Platform": "windows", "MinimumVersion": "10"}], "Software": {"MinimumVersion": "5.0"},
+                    "Actions": [{"UUID": "com.elgato.tutorial.pages", "Name": " Pages ", "VisibleInActionsList": False,
+                                 "States": [{"Image": "x"}]}]}, f)
+    m = sdplugins.Manifest(pdir)
+    res["a blank name becomes the category"] = m.name == "Tutorial" and m.category == "Tutorial"
+    res["... an action's name is trimmed"] = list(m.actions.values())[0].name == "Pages"
+    t, secs = telemetry.say("GEAR", "FILTERED")
+    res["FILTERED: the game refused it, and what to turn on"] = t.startswith("GEAR: THE GAME REFUSED IT") and \
+        "GAME TELEMETRY ACTIONS = YES" in t and secs >= 6
+    res["MAP_INACTIVE, RATE_LIMITED: plain words"] = telemetry.say("GEAR", "MAP_INACTIVE")[0] == "GEAR: NOT POSSIBLE WHERE YOU ARE NOW" \
+        and telemetry.say("GEAR", "RATE_LIMITED")[0].endswith("AGAIN IN A MOMENT")
+    res["... an answer it doesn't know: its own name"] = telemetry.say("GEAR", "DEADLINE_EXCEEDED")[0] == "GEAR: DEADLINE_EXCEEDED"
+
+    # a press on a game key: linked, but the game takes no action at all (Game Telemetry Actions = No)
+    old_style = model.STYLE
+    model.set_style("handdeck")
+    panel.relayout("PILOT")
+
+    class T:
+        allowed = set()
+        frame = None
+        fired = []
+
+        def fire(self, act, hold_ms=None, done=None):
+            self.fired.append(act)
+            if done:
+                done("FILTERED")
+    tele = T()
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
+    deck.ui["page"] = "PILOT"
+    said = []
+    deck.toast = lambda text, secs=2.0: said.append((text, secs))
+    gi = [i for i, k in enumerate(model.PAGES["PILOT"]) if k and k.get("kind") == "trigger" and not k.get("hold")][0]
+    deck.press(("btn", gi), False)
+    res["the game takes no actions: the panel says what to turn on (%s)" % (said[-1][0][:40] if said else "-")] = \
+        bool(said) and "THE GAME TAKES NO ACTIONS" in said[-1][0] and "GAME TELEMETRY ACTIONS = YES" in said[-1][0] \
+        and said[-1][1] >= 6 and not tele.fired
+    tele.allowed = {k["action"] for k in model.PAGES["PILOT"] if k and k.get("kind") == "trigger"}
+    said.clear()
+    deck.press(("btn", gi), False)
+    res["the game refuses one (FILTERED): the panel says so, and what to turn on"] = bool(said) and tele.fired and \
+        "THE GAME REFUSED IT" in said[-1][0] and said[-1][1] >= 6
+    model.set_style(old_style)
+    # a long message shows over the keys, the header keeps short ones
+    old = model.STYLE
+    model.set_style("handdeck")
+    panel.relayout("PILOT")
+    import time as _t
+    ui = {"page": "PILOT", "values": {}, "views": {}, "toast": "GEAR: THE GAME REFUSED IT · " + telemetry.ACTIONS_SETTING,
+          "toast_until": _t.time() + 5}
+    a = panel.render(ui, None, None, "demo")
+    ui2 = dict(ui, toast_until=0)
+    b = panel.render(ui2, None, None, "demo")
+    c0 = panel.LAYOUT.cells[0]
+    diff = sum(1 for x in range(int(c0[0]) + 10, int(c0[2]), 7) for y in range(int(c0[1]) + 4, int(c0[1]) + 60, 5)
+               if a.getpixel((x, y)) != b.getpixel((x, y)))
+    res["a long message shows over the top keys (%d points differ)" % diff] = diff > 20
+    model.set_style(old)
+    panel.relayout(model.first_page())
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
 if __name__ == "__main__":
     bad = 0
     for item, name, ok, note in RESULTS:

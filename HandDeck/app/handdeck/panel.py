@@ -740,8 +740,8 @@ def _render(ui, frame, allowed, status):
         for j in range(2):
             cx, cy = (hx0 + hx1) / 2 - 50 + i * 20, hy0 + 14 + j * 12
             d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=hc)
-    if ui.get("toast") and time.time() < ui.get("toast_until", 0):
-        _center(d, (hx0, hy0 + 30, hx1, hy1), ui["toast"][:30], font(17), INK)
+    if ui.get("toast") and time.time() < ui.get("toast_until", 0) and len(ui["toast"]) <= 30:
+        _center(d, (hx0, hy0 + 30, hx1, hy1), ui["toast"], font(17), INK)
     else:
         _center(d, (hx0, hy0 + 30, hx1, hy1), "LOCKED" if ui.get("locked") else ("MOVING" if moving else "HOLD & MOVE"), font(15), hc)
     hold = ui.get("hold")
@@ -781,11 +781,12 @@ def _render(ui, frame, allowed, status):
         else:
             lab = model.tab_label(name)
             size = _fit_size(d, lab, box[2] - box[0] - 8, 18)
-            if size < 15 and lab == "BLUEPRINTS":           # too narrow for one line: BLUE / PRINTS
+            two = ("BLUE", "PRINTS") if lab == "BLUEPRINTS" else _halves(lab)
+            if size < 15 and two:                           # too narrow for one line: BLUE / PRINTS, OBS / STUDIO
                 cy = (box[1] + box[3]) / 2
-                f2 = font(_fit_size(d, "PRINTS", box[2] - box[0] - 8, 17))
-                _center(d, (box[0], cy - 22, box[2], cy), "BLUE", f2, ink_t)
-                _center(d, (box[0], cy, box[2], cy + 22), "PRINTS", f2, ink_t)
+                f2 = font(min(_fit_size(d, two[0], box[2] - box[0] - 8, 17), _fit_size(d, two[1], box[2] - box[0] - 8, 17)))
+                _center(d, (box[0], cy - 22, box[2], cy), two[0], f2, ink_t)
+                _center(d, (box[0], cy, box[2], cy + 22), two[1], f2, ink_t)
             else:
                 _center(d, box, lab, font(size), ink_t)
         hold = ui.get("hold")
@@ -830,7 +831,34 @@ def _render(ui, frame, allowed, status):
             if data is None:
                 data = model.strip_data(frame)
         _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd)
+    _long_toast(d, ui)
     return img
+
+
+def _halves(lab):
+    """A tab name with spaces in two lines of about the same length ('OBS STUDIO' -> 'OBS', 'STUDIO'), or None."""
+    words = lab.split()
+    if len(words) < 2:
+        return None
+    best = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+    return " ".join(words[:best]), " ".join(words[best:])
+
+
+def _long_toast(d, ui):
+    """A message too long for the header (what to turn on in the game, say) shows over the top of the keys,
+    in up to three lines, for its few seconds."""
+    t = ui.get("toast")
+    if not t or len(t) <= 30 or time.time() >= ui.get("toast_until", 0) or not LAYOUT.cells:
+        return
+    x0 = min(c[0] for c in LAYOUT.cells)
+    x1 = max(c[2] for c in LAYOUT.cells)
+    y0 = min(c[1] for c in LAYOUT.cells)
+    f = font(19)
+    lines = _wrap(d, t, f, x1 - x0 - 40, 3)
+    h = 22 + 26 * len(lines)
+    d.rounded_rectangle((x0, y0, x1, y0 + h), radius=14, fill=ACCENT_DARK, outline=GOLD, width=2)
+    for n, line in enumerate(lines):
+        _center(d, (x0, y0 + 11 + 26 * n, x1, y0 + 11 + 26 * (n + 1)), line, f, INK)
 
 
 def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):

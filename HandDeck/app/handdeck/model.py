@@ -262,6 +262,30 @@ PAGE_ORDER = ["PILOT", "FOOT", BP_TAB, "SHIP", "WORK", "SOCIAL", "INFO", "MY"]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
 HD_PAGES, HD_ORDER, HD_GROUPS = PAGES, PAGE_ORDER, GROUPS
+# your own pages (CUSTOMIZE HANDDECK > + NEW PAGE): OWN1 ... OWN12, with the names you gave them, as tabs after MY.
+# The id stays when a page is renamed or moved, so a key that opens it keeps working.
+MAX_OWN = 12
+OWN_ID = re.compile(r"^OWN([1-9]|1[0-2])$")
+HD_LABELS = {}
+
+
+def own_name(text):
+    """A page name as the tab shows it: capitals, digits, space and & + / . - (at most 10)."""
+    t = re.sub(r"[^A-Z0-9 &+/.\-]", "", str(text or "").upper())
+    return re.sub(r"\s+", " ", t).strip()[:10]
+
+
+def own_pages():
+    """Your own pages in tab order: [(id, name), ...]."""
+    return [(p, HD_LABELS[p]) for p in HD_ORDER if p in HD_LABELS]
+
+
+def _forget_own():
+    for pid in list(HD_LABELS):
+        HD_PAGES.pop(pid, None)
+        if pid in HD_ORDER:
+            HD_ORDER.remove(pid)
+    HD_LABELS.clear()
 _BUILTIN_HD = None          # HandDeck's own pages, kept before a layout.json changes them (reset_layout)
 
 
@@ -311,7 +335,7 @@ def shape():
 def tab_label(name):
     if name == BP_TAB:
         return "BLUEPRINTS"
-    return SD_LABELS.get(name, name) if STYLE == "streamdeck" else name
+    return SD_LABELS.get(name, name) if STYLE == "streamdeck" else HD_LABELS.get(name, name)
 
 
 # your own order and groups of the tabs (config.ini [pages]; later the web editor): {"handdeck": [[tab, ...], ...]}
@@ -343,6 +367,9 @@ def tab_groups(slots):
             for i in range(0, len(names), slots):
                 out.append(names[i:i + slots])
         if out:
+            mine = [t for t in order if t in HD_LABELS and t not in used]   # pages of your own the order doesn't name
+            for i in range(0, len(mine), slots):                            # (made in Customize later): after the rest
+                out.append(mine[i:i + slots])
             return out
     return [order[i:i + slots] for i in range(0, len(order), slots)] or [[]]
 
@@ -628,8 +655,9 @@ def _fields():
     return FIELDS
 
 
-def _key_from_json(k):
-    """One key from layout.json, checked: anything unknown becomes an empty slot."""
+def _key_from_json(k, targets=None):
+    """One key from layout.json, checked: anything unknown becomes an empty slot. targets: the pages a key may
+    open (default: the pages there are, HandDeck's own and your own included)."""
     if not isinstance(k, dict):
         return None
     kind = k.get("kind")
@@ -644,7 +672,8 @@ def _key_from_json(k):
         b = toggle(label or k["field"].upper(), k["field"])
     elif kind in ("master_mode", "quantum"):
         b = special(label or ("NAV / SCM" if kind == "master_mode" else "QUANTUM"), kind)
-    elif kind == "goto" and k.get("target") in PAGES and k.get("target") not in ("INFO",):
+    elif kind == "goto" and k.get("target") in (targets if targets is not None else set(PAGES) | set(HD_PAGES)) \
+            and k.get("target") not in ("INFO",):
         b = goto(label or k["target"], k["target"])
     elif kind == "pageinfo":
         b = {"kind": "pageinfo", "label": label}
@@ -698,6 +727,7 @@ def plugin_key(k):
 def reset_layout():
     """HandDeck's own pages again (before a new layout.json from CUSTOMIZE HANDDECK is read)."""
     import copy
+    _forget_own()
     if _BUILTIN_HD is not None:
         for name, keys in _BUILTIN_HD.items():
             HD_PAGES[name] = copy.deepcopy(keys)
@@ -719,12 +749,40 @@ def load_layout(path, log):
         log("layout.json could not be read (%r); using the built-in pages" % e)
         return 0
     pages = data.get("pages", {}) if isinstance(data, dict) else {}
+    pages = pages if isinstance(pages, dict) else {}
+    own = clean_own(data.get("own") if isinstance(data, dict) else None)
+    _forget_own()
+    for pid, name, _keys in own:                     # first the ids, so a key on any page may open one of them
+        HD_PAGES[pid] = [None] * 16
+        HD_LABELS[pid] = name
+        HD_ORDER.append(pid)
     n = 0
+    targets = set(HD_PAGES)
     for name, keys in pages.items():
         if name not in EDITABLE or not isinstance(keys, list):
             continue
         keys = (keys + [None] * 16)[:16]
-        HD_PAGES[name] = [_key_from_json(k) for k in keys]
+        HD_PAGES[name] = [_key_from_json(k, targets) for k in keys]
         n += 1
-    log("layout.json: %d page(s) of your own" % n)
-    return n
+    for pid, _name, keys in own:
+        HD_PAGES[pid] = [_key_from_json(k, targets) for k in keys]
+    log("layout.json: %d page(s) changed, %d page(s) of your own%s" % (
+        n, len(own), (" (" + ", ".join(nm for _p, nm, _k in own) + ")") if own else ""))
+    return n + len(own)
+
+
+def clean_own(own):
+    """The own pages of a layout.json, checked: [(id, name, 16 keys as written), ...] in tab order."""
+    out, seen = [], set()
+    for p in (own if isinstance(own, list) else []):
+        if len(out) >= MAX_OWN:
+            break
+        if not isinstance(p, dict):
+            continue
+        pid, name = str(p.get("id") or ""), own_name(p.get("name"))
+        if not OWN_ID.match(pid) or pid in seen or not name:
+            continue
+        seen.add(pid)
+        keys = p.get("keys") if isinstance(p.get("keys"), list) else []
+        out.append((pid, name, (keys + [None] * 16)[:16]))
+    return out
