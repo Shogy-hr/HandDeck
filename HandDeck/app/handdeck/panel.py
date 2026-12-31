@@ -1490,7 +1490,7 @@ def _draw_bp_view(d, box, m, compact):
 
 
 def bp_entries(m):
-    """The BLUEPRINTS list: [("head", text) | ("bp", name, owned) | ("recent", name, time, new)]."""
+    """The BLUEPRINTS list: [("head", text) | ("bp", name, how) | ("recent", name, time, new) | ("start", name)]."""
     out = []
     if BP is None:
         return out
@@ -1510,6 +1510,10 @@ def bp_entries(m):
     rec = BP.recent(30)
     out.append(("head", "RECENTLY RECEIVED" if rec else "NO BLUEPRINTS RECEIVED YET"))
     out += [("recent", n, t, new) for n, t, new in rec]
+    st = BP.starters()
+    if st:                                  # as in the Fabrication Kiosk: yours without a word in the log
+        out.append(("head", "EVERY PLAYER HAS THESE FROM THE START"))
+        out += [("start", n) for n in st]
     return out
 
 
@@ -1592,6 +1596,8 @@ def _render_bplist(d, img, ui, frame):
         if e[0] == "bp":
             tag, col = _bp_tag(e[2]) or (("CHECKING..." if scanning else "NOT YET"), DIM if scanning else GOLD)
             rows.append((row, e[1], e[2]))
+        elif e[0] == "start":
+            tag, col = _bp_tag("default")
         else:
             tag, col = _when(e[2]), DIM
         tw = d.textlength(tag, font=font(16))

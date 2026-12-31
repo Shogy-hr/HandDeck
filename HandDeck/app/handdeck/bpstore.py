@@ -31,6 +31,10 @@ CHUNK = 8 << 20
 
 
 CODE = re.compile(r"^[A-Z]{3,4} -[A-Z]{3} -\d-[A-Z] -")    # "SHLD -IND -3-B -Barbican": the game's item code first
+# The blueprints every player has from the start (game data 5.0.0-LIVE.13486822); the game writes no line for them.
+# The mission table's "default" takes their place when it has one (a game update may change them).
+STARTERS = ("Field Recon Suit Arms", "Field Recon Suit Core", "Field Recon Suit Helmet", "Field Recon Suit Legs",
+            "P4-AR Magazine (40 cap)", "P4-AR Rifle", "S-38 Magazine (20 cap)", "S-38 Pistol")
 
 
 def clean(name):
@@ -83,7 +87,7 @@ class Blueprints:
         self.branch = None            # LIVE, PTU ... (the folder of the newest Game.log)
         self.root = None
         self.owned = {}               # normalised name -> {"n": name, "t": time} (+ "m": 1 when you marked it)
-        self.defaults = set()         # normalised names of the blueprints every player has from the start
+        self.defaults = {_norm(n): n for n in STARTERS}   # every player has these from the start: name by key
         self.scanned = {}             # log file name -> size already read
         self.since = ""               # after RESET LIST: only blueprints received from then on count
         self.session = []             # names received since HandDeck started, newest last
@@ -151,7 +155,14 @@ class Blueprints:
 
     def _take_defaults(self):
         d = (self.contracts or {}).get("default") if isinstance(self.contracts, dict) else None
-        self.defaults = {_norm(n) for n in d if isinstance(n, str) and n.strip()} if isinstance(d, list) else set()
+        if isinstance(d, list):                       # the table's own list (an empty one too)
+            self.defaults = {_norm(n): n.strip() for n in d if isinstance(n, str) and n.strip()}
+        else:
+            self.defaults = {_norm(n): n for n in STARTERS}
+
+    def starters(self):
+        """The blueprints every player has from the start, by name."""
+        return sorted(self.defaults.values(), key=str.lower)
 
     # --- the game folder -------------------------------------------------------------------------
     def _pick_root(self):
@@ -332,9 +343,11 @@ class Blueprints:
     def summary(self, contract_id):
         """For the MISSION panel's BP view."""
         m = self.mission(contract_id)
+        with self.lock:
+            known = len(self.owned) + sum(1 for k in self.defaults if k not in self.owned)
         return {"state": self.state, "progress": self.progress,
                 "mission": None if m is None else (len(m), sum(1 for _n, o in m if o)),
-                "new": len(self.session), "known": len(self.owned)}
+                "new": len(self.session), "known": known}
 
     def reset(self):
         """RESET LIST (after a wipe, say): the list starts empty, and only blueprints received from now on count

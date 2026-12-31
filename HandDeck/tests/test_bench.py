@@ -4129,8 +4129,24 @@ def _():
     deck.ui["page"] = "INFO"
     panel.render(deck.ui, f, set(), "streaming")
     res["the rows are gone with the list"] = panel.LAYOUT.bp_rows == []
+    ents = panel.bp_entries(None)
+    res["the list ends with the ones every player has from the start"] = ("head", "EVERY PLAYER HAS THESE FROM THE START") in ents \
+        and ents[-1] == ("start", "RN-7s")
+    live3, home3, _l3 = _bp_world()                  # a mission table with no "default": HandDeck's own list of them
+    b3 = bpstore.Blueprints(home3, lambda: [live3], LOG.append, "test")
+    b3.start()
+    _bp_wait(b3)
+    panel.BP = b3
+    st = b3.starters()
+    sm = b3.summary(None)
+    deck.open_bplist()
+    deck.ui["bp_page"] = panel.bp_pages(None) - 1     # the last page of the list
+    last = panel.render(deck.ui, None, set(), "streaming")
+    res["no \"default\" in the table: the 8 HandDeck knows, counted as OWNED"] = len(st) == 8 and "P4-AR Rifle" in st \
+        and b3.owned_how("S-38 Pistol") == "default" and sm["known"] == len(b3.owned) + 8
+    b3.close()
     panel.BP = None
-    for name, im in (("bp-hold-row", half), ("bp-marked", img)):
+    for name, im in (("bp-hold-row", half), ("bp-marked", img), ("bp-starters", last)):
         im.save(os.path.join(tempfile.gettempdir(), "hd-test-%s.png" % name))
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
