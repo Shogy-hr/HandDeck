@@ -747,7 +747,8 @@ function drawPageTools(){const e=editable(page);$("pageEdit").classList.toggle("
  if(e&&document.activeElement!==$("pageName")){$("pageName").value=pname(page);$("pageName").maxLength=isSD()?8:10}
  const list=isSD()?D.pages.filter(p=>p.tab).map(p=>p.name):OWN.map(o=>o.id),i=list.indexOf(page);
  $("pageLeft").disabled=!e||i<=0;$("pageRight").disabled=!e||i<0||i>=list.length-1;$("pageDel").disabled=!e||(isSD()&&D.pages.length<=1);
- $("resetPage").classList.toggle("hidden",!isSD()&&!!own(page))}
+ const std=isSD()&&DK.decks[D.deck];       // STARDECK PAGE only where StarDeck has that page, DEFAULT PAGE not on your own
+ $("resetPage").classList.toggle("hidden",isSD()?!(std&&std.pages.some(p=>p.name===page)):!!own(page))}
 function forget(target){const drop=ks=>ks.forEach((k,i)=>{if(k&&k.kind==="goto"&&k.target===target)ks[i]=null});   // keys that opened a deleted page
  if(isSD()){for(const p of D.pages){drop(p.keys);drop(p.dials)}}else{for(const ks of Object.values(L))drop(ks);for(const o of OWN)drop(o.keys)}}
 $("newPage").onclick=()=>{if(isSD()){if(D.pages.length>=40)return toast("A deck has 40 pages at most");let n=1;while(D.pages.some(p=>p.name==="page-"+n))n++;

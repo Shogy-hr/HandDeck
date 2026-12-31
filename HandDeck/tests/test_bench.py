@@ -4047,7 +4047,8 @@ def _():
         'id="newPage"', 'id="pageName"', 'id="pageLeft"', 'id="pageRight"', 'id="pageDel"', "function cleanOwn(",
         "o.own=OWN.map(", "(c.own||[]).forEach(p=>strip(p.keys))", "forget(page)", "const MAX_OWN=12,OWN_RE=/^OWN([1-9]|1[0-2])$/"))
     res["editor: no two tabs with one name; your own page has no defaults to go back to"] = all(x in ed for x in (
-        'There is a tab called "+v+" already', 'while(taken("PAGE "+m))m++', "if(!isSD()&&C.defaults[page]){"))
+        'There is a tab called "+v+" already', 'while(taken("PAGE "+m))m++', "if(!isSD()&&C.defaults[page]){",
+        "std.pages.some(p=>p.name===page)"))
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
