@@ -69,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.4"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.5"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -742,7 +742,8 @@ class Deck:
                 return "hold"
             self.toast(BP_SAY[panel.BP.toggle_mark(val)] % val.upper(), 4)
             return "done"
-        log("press: %s%s" % (val if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
+        tab = None if kind != "tab" else val if model.tab_label(val).lower() == val.lower() else "%s (%s)" % (val, model.tab_label(val))
+        log("press: %s%s" % (tab if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
         if kind == "move":
             if self.cfg["locked"]:
                 self.toast("POSITION LOCKED")
@@ -852,7 +853,8 @@ class Deck:
             return "done"
         label = btn["label"]
         self.tele.fire(act, hold_ms=btn.get("hold_ms"),
-                       done=lambda r, label=label: self.toast(*telemetry.say(label, r)) if r != "OK" else None)
+                       done=lambda r, label=label: self.toast(*telemetry.say(label, r, getattr(self.tele, "acted", False)))
+                       if r != "OK" else None)
         return "done"
 
     def choose(self, tips, vr):

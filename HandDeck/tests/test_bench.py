@@ -4177,6 +4177,9 @@ def _():
     res["MAP_INACTIVE, RATE_LIMITED: plain words"] = telemetry.say("GEAR", "MAP_INACTIVE")[0] == "GEAR: NOT POSSIBLE WHERE YOU ARE NOW" \
         and telemetry.say("GEAR", "RATE_LIMITED")[0].endswith("AGAIN IN A MOMENT")
     res["... an answer it doesn't know: its own name"] = telemetry.say("GEAR", "DEADLINE_EXCEEDED")[0] == "GEAR: DEADLINE_EXCEEDED"
+    t, secs = telemetry.say("AGREE", "FILTERED", True)
+    res["the game did other actions: a refusal is for that one, no setting to turn on"] = \
+        t == "AGREE: THE GAME DIDN'T ALLOW THIS ONE" and secs < 6
 
     # a press on a game key: linked, but the game takes no action at all (Game Telemetry Actions = No)
     old_style = model.STYLE
@@ -4207,6 +4210,12 @@ def _():
     deck.press(("btn", gi), False)
     res["the game refuses one (FILTERED): the panel says so, and what to turn on"] = bool(said) and tele.fired and \
         "THE GAME REFUSED IT" in said[-1][0] and said[-1][1] >= 6
+    tele.acted = True                          # the game did other actions (Šogi's AGREE emote, 1.0.4-test.4)
+    said.clear()
+    tele._last = 0
+    deck.press(("btn", gi), False)
+    res["... after other actions worked: just that it didn't allow this one"] = bool(said) and \
+        "DIDN'T ALLOW THIS ONE" in said[-1][0] and "TELEMETRY ACTIONS" not in said[-1][0]
     model.set_style(old_style)
     # a long message shows over the keys, the header keeps short ones
     old = model.STYLE

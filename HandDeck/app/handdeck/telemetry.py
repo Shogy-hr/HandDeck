@@ -54,9 +54,14 @@ SAY = {"FILTERED": "THE GAME REFUSED IT · " + ACTIONS_SETTING,
        "NO GAME": "NO GAME"}
 
 
-def say(label, answer):
-    """(text, seconds) for the panel's message after a press the game didn't do."""
-    text = SAY.get(answer, answer)
+# ... when the game did an action this session: Game Telemetry Actions is on, so a refusal is for this action alone
+SAY_ON = {"FILTERED": "THE GAME DIDN'T ALLOW THIS ONE", "PERMISSION_DENIED": "THE GAME DIDN'T ALLOW THIS ONE"}
+
+
+def say(label, answer, acted=False):
+    """(text, seconds) for the panel's message after a press the game didn't do. acted: the game did an action this
+    session, so its Game Telemetry Actions is on and a refusal is about this action (an emote it filters, say)."""
+    text = (SAY_ON.get(answer) if acted else None) or SAY.get(answer, answer)
     return "%s: %s" % (label, text), (7.0 if ACTIONS_SETTING in text else 3.0)
 
 
@@ -92,6 +97,7 @@ class Telemetry:
         self.frame = None
         self.frame_time = 0.0
         self.allowed = None          # set of action names the game accepts, None until known
+        self.acted = False           # the game did an action since it connected (so Game Telemetry Actions is on)
         self.status = "starting"     # starting | no game | no passphrase | wrong passphrase | connected | streaming
         self.version = 0             # bumps on every new frame / status change
         self._stop = threading.Event()
@@ -154,6 +160,7 @@ class Telemetry:
                 with self._lock:
                     self._chan, self._stub = chan, stub
                 self._set("connected")
+                self.acted = False
                 ok = True
                 try:
                     acts = stub.ListTriggerableActions(api_pb2.ListTriggerableActionsRequest(), metadata=self._md(), timeout=5)
@@ -229,6 +236,8 @@ class Telemetry:
                     r = STATUS_NAMES.get(resp.status, str(resp.status))
                 except grpc.RpcError as e:
                     r = e.code().name
+            if r == "OK":
+                self.acted = True
             self.log("action %s -> %s" % (action, r))
             if done:
                 done(r)
