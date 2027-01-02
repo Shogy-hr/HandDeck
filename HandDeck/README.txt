@@ -513,6 +513,9 @@ listed by their shop name (the game's log puts an item code in front, like "SHLD
 The game doesn't write every blueprint into its log. If the list says NOT YET for one you have (the fabricator shows
 it), hold its row (HOLD TIME, at least 1 s): it says OWNED (YOU) and counts as yours, in the Fabrication Kiosk too.
 Hold it again to take your mark off. When the game later says "Received Blueprint" for it, its word replaces your mark.
+The other way round too: hold a row that says OWNED when you don't have it (the game's log or every player's start
+says so): it says NOT YET (YOU), and the Fabrication Kiosk's import leaves it out. Hold it again and it goes back; if
+the game gives it to you later, its word wins.
 The blueprints every player has from the start count as yours (OWNED (STARTER)), as in the Fabrication Kiosk, and
 the list ends with them (EVERY PLAYER HAS THESE FROM THE START). RESET LIST takes your marks off too.
 

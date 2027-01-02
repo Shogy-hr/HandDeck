@@ -4104,7 +4104,10 @@ def _():
     res["the row moved down, its press stays with it"] = L.box(hit) is not None and L.box(hit) != bx
     res["the row says OWNED (YOU)"] = dict((n, h) for _b, n, h in L.bp_rows).get("Marlin") == "you"
     deck.press(("bprow", "RN-7s"), True)
-    res["a starter one: nothing to mark"] = b.owned_how("RN-7s") == "default" and "FROM THE START" in deck.ui["toast"]
+    res["a starter held: NOT YET (YOU), not yours"] = b.owned_how("RN-7s") is False and b.is_denied("RN-7s") \
+        and "MARKED AS NOT YOURS" in deck.ui["toast"]
+    deck.press(("bprow", "RN-7s"), True)
+    res["... held again: every player's again"] = b.owned_how("RN-7s") == "default" and "BACK TO WHAT THE GAME SAYS" in deck.ui["toast"]
     deck.press(("bprow", "Marlin"), True)
     res["held again: the mark is off"] = b.owned_how("Marlin") is False and "MARK IS OFF" in deck.ui["toast"]
     deck.press(("bprow", "Marlin"), True)                  # marked again, then the game gives it
@@ -4113,22 +4116,39 @@ def _():
     time.sleep(1.6)
     res["the game gives it: its word replaces the mark, and it is NEW"] = b.owned_how("Marlin") == "log" \
         and b.take_events() == ["Marlin"]
-    deck.press(("bprow", "Marlin"), True)
-    res["the game's: holding changes nothing"] = b.owned_how("Marlin") == "log" and "LOG SAYS YOU HAVE IT" in deck.ui["toast"]
+    deck.press(("bprow", "Marlin"), True)                  # Šogi, 1.0.4-test.5: "I must be able to say I don't have it"
+    d = _json.load(open(os.path.join(home, "blueprints_LIVE.json")))
+    res["the game's one held: NOT YET (YOU), and the Kiosk's import doesn't get it"] = b.owned_how("Marlin") is False \
+        and b.is_denied("Marlin") and "MARKED AS NOT YOURS" in deck.ui["toast"] \
+        and "Marlin" not in [e["n"] for e in d["owned"]] and [e["n"] for e in d.get("denied", [])] == ["Marlin"]
     said = panel.render(dict(deck.ui, toast_until=time.time() + 5), f, set(), "streaming")   # (the bench's Deck has its own clock)
     quiet = dict(deck.ui, toast="", toast_until=0)
     res["... and the panel says so over the list (Šogi, 1.0.4-test.5: nothing showed)"] = \
         said.convert("RGB").tobytes() != panel.render(quiet, f, set(), "streaming").convert("RGB").tobytes()
+    denied_img = said
+    deck.press(("bprow", "Marlin"), True)
+    res["held again: back to the game's word"] = b.owned_how("Marlin") == "log" and not b.is_denied("Marlin")
+    deck.press(("bprow", "Marlin"), True)                  # not yours again, and then the game gives it once more
+    with open(os.path.join(live, "Game.log"), "a") as fh:
+        fh.write(line % ("2099-01-01T00:00:00.000Z", "Marlin"))
+    time.sleep(1.6)
+    res["the game gives it after you said no: its word wins, and it is NEW"] = b.owned_how("Marlin") == "log" \
+        and not b.is_denied("Marlin") and b.take_events() == ["Marlin"]
     deck.press(("bprow", "Lawson Mining Laser"), True)
+    b.toggle_mark("Arbor MH1 Mining Laser")                # the game's (not on this mission): you say no
     b.close()
     b2 = bpstore.Blueprints(home, lambda: [live], LOG.append, "test")
     b2.start()
     _bp_wait(b2)
-    res["next start: marks and starters kept"] = b2.owned_how("Lawson Mining Laser") == "you" and b2.owned_how("RN-7s") == "default"
+    res["next start: your marks, your no and the starters kept"] = b2.owned_how("Lawson Mining Laser") == "you" \
+        and b2.owned_how("RN-7s") == "default" and b2.is_denied("Arbor MH1 Mining Laser")
+    b2.toggle_mark("Arbor MH1 Mining Laser")
+    res["... your no taken back after a restart: the game's entry was kept"] = b2.owned_how("Arbor MH1 Mining Laser") == "log"
+    b2.toggle_mark("Arbor MH1 Mining Laser")
     b2.reset()
     _bp_wait(b2)
-    res["RESET LIST: your marks go too, starters stay"] = b2.owned_how("Lawson Mining Laser") is False \
-        and b2.owned_how("RN-7s") == "default"
+    res["RESET LIST: your marks and your no go, starters stay"] = b2.owned_how("Lawson Mining Laser") is False \
+        and not b2.is_denied("Arbor MH1 Mining Laser") and b2.owned_how("RN-7s") == "default"
     b2.close()
     deck.ui["page"] = "INFO"
     panel.render(deck.ui, f, set(), "streaming")
@@ -4150,7 +4170,7 @@ def _():
         and b3.owned_how("S-38 Pistol") == "default" and sm["known"] == len(b3.owned) + 8
     b3.close()
     panel.BP = None
-    for name, im in (("bp-hold-row", half), ("bp-marked", img), ("bp-starters", last)):
+    for name, im in (("bp-hold-row", half), ("bp-marked", img), ("bp-starters", last), ("bp-not-yours", denied_img)):
         im.save(os.path.join(tempfile.gettempdir(), "hd-test-%s.png" % name))
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)

@@ -748,7 +748,7 @@ def _render(ui, frame, allowed, status):
         for j in range(2):
             cx, cy = (hx0 + hx1) / 2 - 50 + i * 20, hy0 + 14 + j * 12
             d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=hc)
-    if ui.get("toast") and time.time() < ui.get("toast_until", 0) and len(ui["toast"]) <= 30:
+    if ui.get("toast") and time.time() < ui.get("toast_until", 0) and _toast_fits(d, ui["toast"]):
         _center(d, (hx0, hy0 + 30, hx1, hy1), ui["toast"], font(17), INK)
     else:
         _center(d, (hx0, hy0 + 30, hx1, hy1), "LOCKED" if ui.get("locked") else ("MOVING" if moving else "HOLD & MOVE"), font(15), hc)
@@ -854,11 +854,17 @@ def _halves(lab):
     return " ".join(words[:best]), " ".join(words[best:])
 
 
+def _toast_fits(d, text):
+    """A message short enough for the header, under the grab handle (wider, it ran over the title)."""
+    hx0, _y0, hx1, _y1 = LAYOUT.handle
+    return d.textlength(text, font=font(17)) <= hx1 - hx0 - 8
+
+
 def _long_toast(d, ui):
     """A message too long for the header (what to turn on in the game, say) shows over the top of the keys,
     in up to three lines, for its few seconds."""
     t = ui.get("toast")
-    if not t or len(t) <= 30 or time.time() >= ui.get("toast_until", 0) or not LAYOUT.cells:
+    if not t or _toast_fits(d, t) or time.time() >= ui.get("toast_until", 0) or not LAYOUT.cells:
         return
     x0 = min(c[0] for c in LAYOUT.cells)
     x1 = max(c[2] for c in LAYOUT.cells)
@@ -1581,7 +1587,7 @@ def _render_bplist(d, img, ui, frame):
         if e[0] == "head":
             d.text((x0 + 18, y + 6), e[1], font=font(15), fill=DIM)
             if e[1] == "THIS MISSION CAN GIVE":
-                hint = "HOLD A ROW TO MARK IT YOURS"
+                hint = "HOLD A ROW TO CHANGE IT"
                 d.text((x1 - 18 - d.textlength(hint, font=font(13)), y + 8), hint, font=font(13), fill=DIM)
             y += 30
             continue
@@ -1596,7 +1602,8 @@ def _render_bplist(d, img, ui, frame):
             _center(d, (tx, y + 7, tx + 50, y + 27), "NEW", font(14), PRESS_INK)
             tx += 60
         if e[0] == "bp":
-            tag, col = _bp_tag(e[2]) or (("CHECKING..." if scanning else "NOT YET"), DIM if scanning else GOLD)
+            tag, col = _bp_tag(e[2]) or (("CHECKING..." if scanning else "NOT YET (YOU)" if BP.is_denied(e[1]) else "NOT YET"),
+                                         DIM if scanning else GOLD)
             rows.append((row, e[1], e[2]))
         elif e[0] == "start":
             tag, col = _bp_tag("default")

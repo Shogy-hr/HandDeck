@@ -11,10 +11,13 @@ HandDeck keeps its own list per game version folder (blueprints_LIVE.json, bluep
 The first start reads all your old logs (PLEASE STAND BY); after that only new ones, in a second. The list is also
 the file the Fabrication Kiosk (shogy-hr.com/blueprints) can import.
 
-The game doesn't write every blueprint down (one it gave without the notification, one from a log that is gone), so
-the list on the panel takes your word too: hold a row of THIS MISSION CAN GIVE and it is yours ("m": 1 in the list;
-hold it again and the mark goes). The blueprints every player has from the start ("default" in contracts.json) count
-as yours without a word in the log.
+The game doesn't write every blueprint down (one it gave without the notification, one from a log that is gone), and a
+row can be wrong the other way too (a mark of yours by mistake), so the list on the panel takes your word: hold a row of
+THIS MISSION CAN GIVE and it changes. NOT YET becomes yours ("m": 1 in the list); one that is yours (by the game's log,
+or every player's from the start) becomes NOT YET (YOU), kept under "denied" (with the game's own entry, for the way
+back); holding again goes back. When the game later says "Received Blueprint" for one you said you don't have, its word
+wins. The blueprints every player has from the start ("default" in contracts.json) count as yours without a word in
+the log. The Fabrication Kiosk imports "owned", so it gets your word too.
 """
 import json
 import os
@@ -87,6 +90,7 @@ class Blueprints:
         self.branch = None            # LIVE, PTU ... (the folder of the newest Game.log)
         self.root = None
         self.owned = {}               # normalised name -> {"n": name, "t": time} (+ "m": 1 when you marked it)
+        self.denied = {}              # ... you said you don't have it: {"n", "t" (when you said so), "was" (the game's)}
         self.defaults = {_norm(n): n for n in STARTERS}   # every player has these from the start: name by key
         self.scanned = {}             # log file name -> size already read
         self.since = ""               # after RESET LIST: only blueprints received from then on count
@@ -112,6 +116,12 @@ class Blueprints:
                     cur = self.owned.get(k)              # the game's word beats your mark; else the oldest
                     if cur is None or (cur.get("m") and not m) or (bool(cur.get("m")) == m and t and t < cur["t"]):
                         self.owned[k] = dict({"n": clean(e["n"]), "t": t}, **({"m": 1} if m else {}))
+            self.denied = {}
+            for e in d.get("denied", []):
+                if isinstance(e, dict) and isinstance(e.get("n"), str) and e["n"].strip():
+                    k = _norm(e["n"])
+                    was = e.get("was") if isinstance(e.get("was"), dict) and e["was"].get("n") else None
+                    self.denied[k] = {"n": clean(e["n"]), "t": e.get("t", ""), "was": self.owned.pop(k, None) or was}
             self.scanned = {k: int(v) for k, v in (d.get("scanned") or {}).items()}
             self.since = str(d.get("since") or "")
         except (OSError, ValueError, KeyError, TypeError):
@@ -122,7 +132,7 @@ class Blueprints:
             items = sorted(self.owned.values(), key=lambda e: e.get("t", ""))
             data = {"handdeck_blueprints": 1, "branch": self.branch or "LIVE", "made_by": "HandDeck %s" % self.version,
                     "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "since": self.since, "owned": items, "scanned": dict(self.scanned)}
+                    "since": self.since, "owned": items, "denied": list(self.denied.values()), "scanned": dict(self.scanned)}
         tmp = self.list_path() + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
@@ -190,6 +200,12 @@ class Blueprints:
         if self.since and when[:19] < self.since[:19]:
             return False                   # from before RESET LIST
         with self.lock:
+            dn = self.denied.get(key)
+            if dn is not None:
+                if when <= dn.get("t", ""):              # from before you said you don't have it: keep for the way back
+                    dn["was"] = dn.get("was") or {"n": name, "t": when}
+                    return False
+                del self.denied[key]                     # the game gave it after that: its word wins
             if key in self.owned and not self.owned[key].get("m"):
                 return False
             self.owned[key] = {"n": name, "t": when}     # (a mark of yours: the game's word takes its place)
@@ -295,6 +311,8 @@ class Blueprints:
         """How you have it: "log" (the game wrote it down), "you" (you marked it), "default" (everyone has it from
         the start), or False."""
         k = _norm(name)
+        if k in self.denied:
+            return False
         e = self.owned.get(k)
         if e:
             return "you" if e.get("m") else "log"
@@ -303,24 +321,35 @@ class Blueprints:
     def is_owned(self, name):
         return bool(self.owned_how(name))
 
+    def is_denied(self, name):
+        """You said you don't have it (NOT YET (YOU))."""
+        return _norm(name) in self.denied
+
     def toggle_mark(self, name):
-        """A held row: marks a blueprint as yours, or takes your mark off again. Returns "marked", "unmarked",
-        "log" (the log has it, nothing to change) or "default" (everyone has it)."""
+        """A held row changes what it says. NOT YET -> yours ("marked"); your mark -> off ("unmarked"); yours by the
+        game's log or from the start -> NOT YET (YOU) ("denied"); that -> back to what the game says ("undenied")."""
         k = _norm(name)
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with self.lock:
+            dn = self.denied.pop(k, None)
             e = self.owned.get(k)
-            if e and not e.get("m"):
-                return "log"
-            if e:
+            if dn is not None:
+                if dn.get("was"):
+                    self.owned[k] = dn["was"]
+                res = "undenied"
+            elif e and e.get("m"):
                 del self.owned[k]
                 res = "unmarked"
-            elif k in self.defaults:
-                return "default"
+            elif e or k in self.defaults:
+                self.denied[k] = {"n": clean(name), "t": now, "was": self.owned.pop(k, None)}
+                res = "denied"
             else:
-                self.owned[k] = {"n": clean(name), "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "m": 1}
+                self.owned[k] = {"n": clean(name), "t": now, "m": 1}
                 res = "marked"
         self.save()
-        self.log("blueprints: %s %s" % (clean(name), "marked as yours" if res == "marked" else "no longer marked"))
+        self.log("blueprints: %s %s" % (clean(name), {"marked": "marked as yours", "unmarked": "no longer marked",
+                                                      "denied": "marked as not yours",
+                                                      "undenied": "back to what the game says"}[res]))
         return res
 
     def mission(self, contract_id):
@@ -344,7 +373,7 @@ class Blueprints:
         """For the MISSION panel's BP view."""
         m = self.mission(contract_id)
         with self.lock:
-            known = len(self.owned) + sum(1 for k in self.defaults if k not in self.owned)
+            known = len(self.owned) + sum(1 for k in self.defaults if k not in self.owned and k not in self.denied)
         return {"state": self.state, "progress": self.progress,
                 "mission": None if m is None else (len(m), sum(1 for _n, o in m if o)),
                 "new": len(self.session), "known": known}
@@ -353,7 +382,7 @@ class Blueprints:
         """RESET LIST (after a wipe, say): the list starts empty, and only blueprints received from now on count
         (the old logs still name the ones from before)."""
         with self.lock:
-            self.owned, self.session, self.events = {}, [], []
+            self.owned, self.denied, self.session, self.events = {}, {}, [], []
             self.since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         self.save()
         self.log("blueprints: list reset; from now on only new blueprints count (since %s UTC)" % self.since)

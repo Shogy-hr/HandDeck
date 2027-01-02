@@ -575,7 +575,7 @@ def make_click(path):
 
 GAZE_LEVEL = {"off": 1.0, "light": 0.5, "strong": 0.12}    # FADE WHEN NOT LOOKING: how far the panel fades
 BP_SAY = {"marked": "%s: MARKED AS YOURS", "unmarked": "%s: YOUR MARK IS OFF",       # a held BLUEPRINTS row
-          "log": "%s: THE GAME'S LOG SAYS YOU HAVE IT", "default": "%s: EVERY PLAYER HAS IT FROM THE START"}
+          "denied": "%s: MARKED AS NOT YOURS", "undenied": "%s: BACK TO WHAT THE GAME SAYS"}
 # which sound wins when two come at once (Windows plays one at a time): a more important one cuts in, a less
 # important one waits for the next time
 PRIO = {"pull_up": 100, "eject": 98, "missile": 95, "health": 90, "hull": 90, "oxygen": 85, "altitude": 80,
