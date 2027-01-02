@@ -19,6 +19,7 @@ back); holding again goes back. When the game later says "Received Blueprint" fo
 wins. The blueprints every player has from the start ("default" in contracts.json) count as yours without a word in
 the log. The Fabrication Kiosk imports "owned", so it gets your word too.
 """
+import calendar
 import json
 import os
 import re
@@ -30,6 +31,7 @@ CONTRACTS_URL = "https://shogy-hr.com/handdeck/contracts.json"
 RECEIVED = re.compile(rb'^<([^>]+)>[^\n]*?Added notification "Received Blueprint: (.+?): "', re.M)
 CONTRACT = re.compile(rb'contractDefinitionId\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]')
 NEEDLE = b"Received Blueprint"
+UNDO_S = 30                   # EMPTY LIST can be taken back (UNDO) for this long
 CHUNK = 8 << 20
 
 
@@ -38,6 +40,14 @@ CODE = re.compile(r"^[A-Z]{3,4} -[A-Z]{3} -\d-[A-Z] -")    # "SHLD -IND -3-B -Ba
 # The mission table's "default" takes their place when it has one (a game update may change them).
 STARTERS = ("Field Recon Suit Arms", "Field Recon Suit Core", "Field Recon Suit Helmet", "Field Recon Suit Legs",
             "P4-AR Magazine (40 cap)", "P4-AR Rifle", "S-38 Magazine (20 cap)", "S-38 Pistol")
+
+
+def _day(t):
+    """The day, on this PC's clock, of a time as the list keeps it (2027-01-02T01:05:00Z): (y, m, d), or None."""
+    try:
+        return time.localtime(calendar.timegm(time.strptime(str(t)[:19], "%Y-%m-%dT%H:%M:%S")))[:3]
+    except (ValueError, TypeError, OverflowError):
+        return None
 
 
 def clean(name):
@@ -93,7 +103,8 @@ class Blueprints:
         self.denied = {}              # ... you said you don't have it: {"n", "t" (when you said so), "was" (the game's)}
         self.defaults = {_norm(n): n for n in STARTERS}   # every player has these from the start: name by key
         self.scanned = {}             # log file name -> size already read
-        self.since = ""               # after RESET LIST: only blueprints received from then on count
+        self.since = ""               # after EMPTY LIST: only blueprints received from then on count
+        self._undo = None             # EMPTY LIST: (until when, the list as it was) for UNDO
         self.session = []             # names received since HandDeck started, newest last
         self.events = []              # names received and not yet shown (the NEW BLUEPRINT band)
         self.log_contract = None      # the newest contractDefinitionId in Game.log
@@ -198,7 +209,7 @@ class Blueprints:
     def _add(self, when, name, live):
         key = _norm(name)
         if self.since and when[:19] < self.since[:19]:
-            return False                   # from before RESET LIST
+            return False                   # from before EMPTY LIST
         with self.lock:
             dn = self.denied.get(key)
             if dn is not None:
@@ -217,7 +228,7 @@ class Blueprints:
         return True
 
     def _run(self):
-        stop = self.stop            # this run's own stop (RESET LIST starts a new run with a new one)
+        stop = self.stop            # this run's own stop
         try:
             self._load_contracts()
             self.root = self._pick_root()
@@ -325,6 +336,20 @@ class Blueprints:
         """You said you don't have it (NOT YET (YOU))."""
         return _norm(name) in self.denied
 
+    @staticmethod
+    def today():
+        """The day on this PC's clock: (YOU) and RECENTLY RECEIVED change with it, so the panel is drawn again then."""
+        return time.localtime()[:3]
+
+    def marked_today(self, name):
+        """You marked it (yours or not yours) today: the list says (YOU) until the day is over, then it looks like
+        the rest (Šogi, 1.0.4-test.6)."""
+        k = _norm(name)
+        with self.lock:
+            e = self.owned.get(k)
+            t = e.get("t") if e and e.get("m") else (self.denied.get(k) or {}).get("t")
+        return bool(t) and _day(t) in (None, self.today())
+
     def toggle_mark(self, name):
         """A held row changes what it says. NOT YET -> yours ("marked"); your mark -> off ("unmarked"); yours by the
         game's log or from the start -> NOT YET (YOU) ("denied"); that -> back to what the game says ("undenied")."""
@@ -363,9 +388,12 @@ class Blueprints:
         return sorted(out, key=lambda x: (bool(x[1]), x[0].lower()))     # the ones you don't have first
 
     def recent(self, n=50):
-        """[(name, time, new)] newest first; new = received since HandDeck started."""
-        with self.lock:                  # what the game gave you: your own marks aren't "received"
-            items = sorted((e for e in self.owned.values() if not e.get("m")), key=lambda e: e.get("t", ""), reverse=True)[:n]
+        """[(name, time, new)] newest first; new = received since HandDeck started. Your own marks join it from the
+        day after you made them, with that day, so the list looks the same for all (Šogi, 1.0.4-test.6)."""
+        today = self.today()
+        with self.lock:
+            items = sorted((e for e in self.owned.values() if not e.get("m") or (_day(e.get("t")) or today) < today),
+                           key=lambda e: e.get("t", ""), reverse=True)[:n]
             new = {_norm(x) for x in self.session}
         return [(e["n"], e.get("t", ""), _norm(e["n"]) in new) for e in items]
 
@@ -379,10 +407,34 @@ class Blueprints:
                 "new": len(self.session), "known": known}
 
     def reset(self):
-        """RESET LIST (after a wipe, say): the list starts empty, and only blueprints received from now on count
-        (the old logs still name the ones from before)."""
+        """EMPTY LIST (after a wipe, say): the list starts empty, and only blueprints received from now on count
+        (the old logs still name the ones from before). Your marks go too. UNDO_S seconds to take it back."""
         with self.lock:
+            self._undo = (time.time() + UNDO_S, self.owned, self.denied, self.session, self.events, self.since)
             self.owned, self.denied, self.session, self.events = {}, {}, [], []
             self.since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         self.save()
-        self.log("blueprints: list reset; from now on only new blueprints count (since %s UTC)" % self.since)
+        self.log("blueprints: list emptied; from now on only new blueprints count (since %s UTC); %d s to undo"
+                 % (self.since, UNDO_S))
+
+    def undo_left(self):
+        """Seconds left to take EMPTY LIST back (0: nothing to take back)."""
+        u = self._undo
+        return max(0.0, u[0] - time.time()) if u else 0.0
+
+    def undo_reset(self):
+        """UNDO: the list as it was before EMPTY LIST, with what the game gave you since. False when too late."""
+        with self.lock:
+            u, self._undo = self._undo, None
+            if not u or time.time() > u[0]:
+                return False
+            _until, owned, denied, session, events, self.since = u
+            for k, e in self.owned.items():          # received after EMPTY LIST: the game's word counts
+                denied.pop(k, None)
+                if k not in owned or owned[k].get("m"):
+                    owned[k] = e
+            self.owned, self.denied = owned, denied
+            self.session, self.events = session + self.session, events + self.events
+        self.save()
+        self.log("blueprints: EMPTY LIST taken back (UNDO); the list is as it was")
+        return True

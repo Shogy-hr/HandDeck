@@ -709,7 +709,7 @@ def _bp_wait(b, state="ready", secs=10):
 
 
 @test("49", "BLUEPRINTS: old logs read once (then only new ones), Game.log followed live, NEW, mission lookup, "
-            "own list file, a new Game.log, RESET LIST")
+            "own list file, a new Game.log, EMPTY LIST")
 def _():
     import json as _json
     from handdeck import bpstore
@@ -752,14 +752,14 @@ def _():
     with open(os.path.join(live, "Game.log"), "a") as f:
         f.write(line % ("2099-01-01T10:00:00.000Z", "S00 Hofstede"))
     time.sleep(1.6)
-    res["RESET LIST: empty, then only new ones count"] = empty and sorted(b2.owned) == ["s00 hofstede"]
+    res["EMPTY LIST: empty, then only new ones count"] = empty and sorted(b2.owned) == ["s00 hofstede"]
     b2.close()
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 
-@test("50", "BLUEPRINTS on the panel: the MISSION panel's BP view, its tap opens the list, BACK, RESET LIST held, "
-            "NEW BLUEPRINT band, PLEASE STAND BY while reading")
+@test("50", "BLUEPRINTS on the panel: the MISSION panel's BP view, its tap opens the list, < BACK a page back (not out "
+            "of the list), EMPTY LIST held 3 s, NEW BLUEPRINT band opens RECENTLY RECEIVED, PLEASE STAND BY while reading")
 def _():
     from handdeck import panel, model, bpstore, mock_game as MG
     bpstore.CONTRACTS_URL = "http://127.0.0.1:9/none.json"
@@ -792,21 +792,23 @@ def _():
     held = deck.press(("btn", 14), False)
     hold_s = deck.hold_for(("btn", 14))
     deck.press(("btn", 12), False)
-    back = deck.ui["page"]
+    back = (deck.ui["page"], deck.ui["bp_page"])
     L = panel.LAYOUT
     L.bpnew_name, L.bpnew_until = "Marlin", time.time() + 20
     sl, ok = L.bpnew_box()
     hit = L.hit((sl[0] + sl[2]) / 2, (sl[1] + sl[3]) / 2)
     img_band = panel.render(deck.ui, f, set(), "streaming")
+    deck.ui["page"] = "INFO"
     deck.press(hit, False)
-    opened = deck.ui["page"]
+    plan = deck._bp_plan()
+    opened = (deck.ui["page"], plan[deck.ui["bp_page"]][1])
     L.bpnew_until = 0.0
     b.close()
     panel.BP = None
     for name, im in (("bp-stand-by", stand), ("bp-stand-by-list", stand_list), ("bp-list", img_list), ("bp-band", img_band)):
         im.save(os.path.join(tempfile.gettempdir(), "hd-test-%s.png" % name))
-    ok_ = views == ["OBJ", "BP", "BPLIST"] and held == "hold" and hold_s == 2.0 and back == "INFO" and hit == ("bpnew", "list") \
-        and opened == "BPLIST" and deck.ui["views"].get(("INFO", mi)) == "MSN"
+    ok_ = views == ["OBJ", "BP", "BPLIST"] and held == "hold" and hold_s == 3.0 and back == ("BPLIST", 0) \
+        and hit == ("bpnew", "list") and opened == ("BPLIST", "recent") and deck.ui["views"].get(("INFO", mi)) == "MSN"
     return ok_, "taps %s, reset %s (%.0f s), back %s, band %s -> %s" % (views, held, hold_s, back, hit, opened)
 
 
@@ -923,7 +925,7 @@ def _():
     deck.follow_context()
     res["... back to PILOT's group"] = deck.ui["page"] == "PILOT" and panel.LAYOUT.view == 0
     deck.press(("tab", model.BP_TAB), False)
-    res["BLUEPRINTS tab"] = deck.ui["page"] == "BPLIST" and deck.ui.get("bp_back") == "PILOT"
+    res["BLUEPRINTS tab"] = deck.ui["page"] == "BPLIST" and deck.ui.get("bp_page") == 0
     img = panel.render(deck.ui, None, set(), "demo")
     img.save(os.path.join(tempfile.gettempdir(), "hd-test-tabs.png"))
     for m in ("plus-xl", "plus", "mini", "xl", "mk2", "neo", "galleon", "mobile"):
@@ -4055,7 +4057,7 @@ def _():
 
 @test(97, "1.0.4: BLUEPRINTS the game didn't write down: hold a row and it is yours (hold again: not), the game's word "
           "beats a mark, the ones every player has from the start, the list file (the Fabrication Kiosk's import), "
-          "RESET LIST")
+          "EMPTY LIST")
 def _():
     import json as _json
     from handdeck import panel, model, bpstore, mock_game as MG
@@ -4147,15 +4149,15 @@ def _():
     b2.toggle_mark("Arbor MH1 Mining Laser")
     b2.reset()
     _bp_wait(b2)
-    res["RESET LIST: your marks and your no go, starters stay"] = b2.owned_how("Lawson Mining Laser") is False \
+    res["EMPTY LIST: your marks and your no go, starters stay"] = b2.owned_how("Lawson Mining Laser") is False \
         and not b2.is_denied("Arbor MH1 Mining Laser") and b2.owned_how("RN-7s") == "default"
     b2.close()
     deck.ui["page"] = "INFO"
     panel.render(deck.ui, f, set(), "streaming")
     res["the rows are gone with the list"] = panel.LAYOUT.bp_rows == []
-    ents = panel.bp_entries(None)
-    res["the list ends with the ones every player has from the start"] = ("head", "EVERY PLAYER HAS THESE FROM THE START") in ents \
-        and ents[-1] == ("start", "RN-7s")
+    parts = panel.bp_sections(None)
+    res["the list ends with the ones every player has from the start"] = parts[-1][0] == "start" \
+        and parts[-1][1][-1] == ("start", "RN-7s")
     live3, home3, _l3 = _bp_world()                  # a mission table with no "default": HandDeck's own list of them
     b3 = bpstore.Blueprints(home3, lambda: [live3], LOG.append, "test")
     b3.start()
@@ -4257,6 +4259,189 @@ def _():
     res["a long message shows over the top keys (%d points differ)" % diff] = diff > 20
     model.set_style(old)
     panel.relayout(model.first_page())
+    bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(98, "1.0.4: the BLUEPRINTS page (Šogi, 1.0.4-test.6: seven pages, BACK threw him out, PAGE did NEXT, RESET "
+          "said nothing): every part on pages of its own, named in the header with PAGE x / y; < BACK a page back and "
+          "NEXT > a page on, dimmed at the ends; GO TO the next part; EMPTY LIST says what it does when touched, empties "
+          "when held 3 s, then UNDO for 30 s (with what the game gave since); a drawn tick; only characters Bahnschrift has")
+def _():
+    import json as _json
+    import re as _re
+    from PIL import ImageDraw, ImageFont
+    from handdeck import panel, model, bpstore, mock_game as MG
+    bpstore.CONTRACTS_URL = "http://127.0.0.1:9/none.json"
+    live, home, line = _bp_world()
+    cid = "5b0c1f7e-2a44-4f7c-9a61-3d2f8c1e9b10"
+    names = ["Reward %02d" % k for k in range(14)]
+    cpath = os.path.join(home, "contracts_cache.json")
+    c = _json.load(open(cpath))
+    c["c"][cid] = ["Shubin_PurchaseOrder_Large", list(range(len(c["names"]), len(c["names"]) + 14))]
+    c["names"] += names
+    _json.dump(c, open(cpath, "w"))
+    with open(os.path.join(live, "Game.log"), "a") as fh:
+        for k in range(6):                                   # 6 of the mission's 14 from the game, and 12 others
+            fh.write(line % ("2026-12-25T06:%02d:00.000Z" % k, names[8 + k]))
+        for k in range(12):
+            fh.write(line % ("2026-12-25T07:%02d:00.000Z" % k, "Other %02d" % k))
+    b = bpstore.Blueprints(home, lambda: [live], LOG.append, "test")
+    panel.BP = b
+    b.start()
+    res = {"ready": _bp_wait(b)}
+    b.toggle_mark(names[0])                                  # and one marked by hand
+    old_style = model.STYLE
+    model.set_style("handdeck")
+    panel.relayout("INFO")
+    f = MG.api_pb2.TelemetryStreamResponse()
+    f.actor.state.player_name = "x"
+    f.actor.state.tracked_contract.revision = 1
+    dt = f.actor.state.tracked_contract.details
+    dt.title, dt.giver_name, dt.contract_id = "Lrg. Purchase Order: Ship Mined Ore", "Shubin Interstellar", cid
+    tele = types.SimpleNamespace(frame=f, allowed=set(), status="streaming")
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
+    deck.ui["page"] = "PILOT"
+    deck.open_bplist()
+    plan = deck._bp_plan()
+    shape = [(p[1], len(p[2])) for p in plan]
+    res["4 pages: the mission's 14 on two, one page of the newest, the starters %s" % shape] = \
+        shape == [("mission", 8), ("mission", 6), ("recent", 8), ("start", 8)]
+    drawn = []
+    orig = ImageDraw.ImageDraw.text
+
+    def rec(self, xy, text, *a, **k):
+        drawn.append(str(text))
+        return orig(self, xy, text, *a, **k)
+
+    pics, said = {}, {}
+    ImageDraw.ImageDraw.text = rec
+    try:
+        for n in range(len(plan)):
+            deck.ui["bp_page"] = n
+            del drawn[:]
+            pics[n] = panel.render(dict(deck.ui, toast="", toast_until=0), f, set(), "streaming")
+            said[n] = list(drawn)
+        deck.ui["bp_page"] = 0
+        all_text = [t for n in said for t in said[n]]
+        c12 = panel.LAYOUT.grid4[12]
+        spot = (int(c12[0]) + 12, int((c12[1] + c12[3]) / 2))
+        res["page 1: PAGE 1 / 4, THIS MISSION CAN GIVE, the mission, HOLD A ROW, GO TO RECENT, EMPTY LIST AFTER A WIPE "
+            "with a HOLD ring"] = all(t in said[0] for t in ("PAGE 1 / 4", "THIS MISSION CAN GIVE", "HOLD A ROW TO CHANGE IT",
+                                                              "GO TO", "RECENT", "EMPTY LIST", "AFTER A WIPE", "HOLD",
+                                                              "< BACK", "NEXT >")) \
+            and any(t.startswith("LRG. PURCHASE ORDER") for t in said[0])
+        res["the mission's owned ones (NOT YET first) with a drawn tick, OWNED (YOU) for the mark"] = "PAGE 2 / 4" in said[1] \
+            and "OWNED" in said[1] and "NOT YET" not in said[1] and "OWNED (YOU)" in said[0] + said[1] \
+            and not any("\u2713" in t for t in all_text)
+        res["page 3: RECENTLY RECEIVED, GO TO STARTERS; page 4: EVERY PLAYER ..., just OWNED, GO TO MISSION"] = \
+            "RECENTLY RECEIVED" in said[2] and "STARTERS" in said[2] and "PAGE 4 / 4" in said[3] \
+            and "EVERY PLAYER HAS THESE FROM THE START" in said[3] and "OWNED" in said[3] and "MISSION" in said[3] \
+            and not any("(STARTER)" in t for t in all_text)
+        res["a mark made today isn't under RECENTLY RECEIVED"] = names[0] not in [n for n, _t, _new in b.recent(50)]
+        res["< BACK dimmed on the first page, NEXT > on the last"] = pics[0].getpixel(spot) != pics[1].getpixel(spot) \
+            and pics[3].getpixel((int(panel.LAYOUT.grid4[15][0]) + 12, spot[1])) != pics[2].getpixel((int(panel.LAYOUT.grid4[15][0]) + 12, spot[1]))
+
+        def go(i):
+            deck.press(("btn", i), False)
+            return deck.ui["bp_page"]
+        seq = [go(12), go(15), go(15), go(15), go(15), go(12)]
+        res["< BACK on page 1 stays, NEXT > to the last and no further, < BACK a page back %s" % seq] = \
+            seq == [0, 1, 2, 3, 3, 2] and deck.ui["page"] == "BPLIST"
+        deck.ui["bp_page"] = 0
+        jumps = [go(13) for _ in range(4)]
+        deck.ui["bp_page"] = 1
+        res["GO TO: the next part, after the last the first %s; from the mission's 2nd page: RECENT" % jumps] = \
+            jumps == [2, 3, 0, 2] and go(13) == 2
+        # the day after: your mark and your "not mine" look like the rest (Šogi, 1.0.4-test.6: one look for all)
+        b.toggle_mark(names[8])                              # the game's: not yours (NOT YET (YOU) today)
+        deck.ui["bp_page"] = 0
+        del drawn[:]
+        panel.render(dict(deck.ui, toast="", toast_until=0), f, set(), "streaming")
+        res["today: NOT YET (YOU) on the one you said isn't yours"] = "NOT YET (YOU)" in drawn
+        y = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
+        b.owned[bpstore._norm(names[0])]["t"] = y
+        b.denied[bpstore._norm(names[8])]["t"] = y
+        seen = []
+        for n in (0, 1):
+            deck.ui["bp_page"] = n
+            del drawn[:]
+            panel.render(dict(deck.ui, toast="", toast_until=0), f, set(), "streaming")
+            seen += drawn
+        rec = {n: t for n, t, _new in b.recent(50)}
+        res["the next day: OWNED and NOT YET without (YOU), your mark under RECENTLY RECEIVED with its day"] = \
+            not any("(YOU)" in t for t in seen) and "OWNED" in seen and "NOT YET" in seen \
+            and rec.get(names[0]) == y and not b.marked_today(names[0]) and b.owned_how(names[0]) == "you"
+        b.toggle_mark(names[8])                              # back to the game's word
+        deck.ui["bp_page"] = 1
+        n0 = len(b.owned)
+        r = deck.press(("btn", 14), False)
+        res["EMPTY LIST touched: held 3 s, it says what it does and that UNDO takes it back; nothing gone yet"] = \
+            r == "hold" and deck.hold_for(("btn", 14)) == 3.0 and "KEEP HOLDING" in deck.ui["toast"] \
+            and "UNDO" in deck.ui["toast"] and len(b.owned) == n0 > 0
+        deck.press(("btn", 14), True)
+        res["held: empty, said so, back on page 1, the key is UNDO"] = not b.owned and "LIST EMPTIED" in deck.ui["toast"] \
+            and deck.ui["bp_page"] == 0 and panel.bp_action(14) == ("undo",) and b.undo_left() > 25
+        del drawn[:]
+        pics["undo"] = panel.render(dict(deck.ui, toast="", toast_until=0), f, set(), "streaming")
+        res["the UNDO key counts down"] = "UNDO" in drawn and any(_re.fullmatch(r"\d+ S LEFT", t) for t in drawn)
+        s1 = deck.signature()
+        b._undo = (b._undo[0] - 1.0,) + b._undo[1:]
+        res["... and the panel is drawn again each second"] = deck.signature() != s1
+        with open(os.path.join(live, "Game.log"), "a") as fh:
+            fh.write(line % ("2099-01-01T00:00:00.000Z", "Fresh One"))
+        time.sleep(1.6)
+        got = b.owned_how("Fresh One")
+        r = deck.press(("btn", 14), False)
+        d = _json.load(open(os.path.join(home, "blueprints_LIVE.json")))
+        res["UNDO is a tap: the list as it was (the mark too), the one received meanwhile kept, saved"] = \
+            got == "log" and r == "done" and b.owned_how(names[0]) == "you" and b.owned_how(names[8]) == "log" \
+            and b.owned_how("Fresh One") == "log" and "BACK AS IT WAS" in deck.ui["toast"] \
+            and panel.bp_action(14) == ("reset",) and d["since"] == "" and len(d["owned"]) == n0 + 1
+        b.reset()
+        b._undo = (time.time() - 1,) + b._undo[1:]
+        r = deck.press(("btn", 14), False)
+        res["too late: no UNDO, and a tap on EMPTY LIST only says what it does"] = b.undo_left() == 0 \
+            and not b.undo_reset() and r == "hold" and "KEEP HOLDING" in deck.ui["toast"] and not b.owned
+        del drawn[:]
+        none = panel.render(dict(deck.ui, toast="", toast_until=0), None, set(), "streaming")
+        res["no contract tracked: its page says so, and how to get one"] = "NO CONTRACT TRACKED" in drawn \
+            and any(t.startswith("TRACK ONE IN THE GAME") for t in drawn)
+        all_text += drawn
+    finally:
+        ImageDraw.ImageDraw.text = orig
+    b.close()
+    panel.BP = None
+    # every character the panel draws must be one Bahnschrift (HandDeck's font on Windows) has: it has no tick mark
+    ok_chars = set("\u00b0\u00b3\u00b7\u2013\u2014\u2026\u0160\u0161\u010c\u010d\u0106\u0107\u0110\u0111\u017d\u017e")
+    odd = sorted({ch for t in all_text for ch in t if ord(ch) > 127 and ch not in ok_chars})
+    res["every character drawn here is one Bahnschrift has %s" % odd] = not odd
+    src = set()
+    app = os.path.join(os.path.dirname(HERE), "app", "handdeck")
+    for n in sorted(os.listdir(app)):
+        if n.endswith(".py") or n.endswith(".json"):
+            txt = open(os.path.join(app, n), encoding="utf-8").read()
+            src |= {ch for ch in txt if ord(ch) > 127} | {chr(int(h, 16)) for h in _re.findall(r"\\u([0-9a-fA-F]{4})", txt)}
+    for n in sorted(os.listdir(os.path.join(app, "decks"))):
+        txt = open(os.path.join(app, "decks", n), encoding="utf-8").read()
+        src |= {ch for ch in txt if ord(ch) > 127}
+    odd = sorted(ch for ch in src if ch not in ok_chars)
+    res["the code has no other character outside ASCII (a new one: check Bahnschrift first) %s" % odd] = not odd
+    fp = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "bahnschrift.ttf")
+    if os.path.exists(fp):                  # on Windows: the font itself (a missing glyph draws as its "no glyph" box)
+        ft = ImageFont.truetype(fp, 24)
+        box = lambda ch: (ft.getmask(ch).size, bytes(ft.getmask(ch)))
+        none_box = box("\ue000")
+        lack = sorted(ch for ch in ok_chars if box(ch) == none_box)
+        res["Bahnschrift on this PC has them all %s, and lacks the tick (so the check sees a missing one)" % lack] = \
+            not lack and box("\u2713") == none_box
+    else:
+        LOG.append("(#98: Bahnschrift is not on this machine: its own glyphs are checked on Windows)")
+    model.set_style(old_style)
+    panel.relayout(model.first_page())
+    for k, im in pics.items():
+        im.save(os.path.join(tempfile.gettempdir(), "hd-test-bp-page-%s.png" % k))
+    none.save(os.path.join(tempfile.gettempdir(), "hd-test-bp-no-contract.png"))
     bad = [k for k, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 

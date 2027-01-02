@@ -495,7 +495,10 @@ def _draw_handles(img, ui, x_main):
             d.line((cx + sx * 4, cy, cx + sx * 4, cy + sy * L), fill=c, width=10)
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 BP = None         # the BLUEPRINTS store (bpstore.Blueprints), set by HandDeck
-BP_LINES = 9      # lines per BLUEPRINTS page
+BP_ROWS = 8       # rows on a BLUEPRINTS page (its name and number are in the page's header)
+# the parts of the BLUEPRINTS list, each on pages of its own: key, the pages' name, the name GO TO says
+BP_PARTS = {"mission": ("THIS MISSION CAN GIVE", "MISSION"), "recent": ("RECENTLY RECEIVED", "RECENT"),
+            "start": ("EVERY PLAYER HAS THESE FROM THE START", "STARTERS")}
 
 
 def set_pages():
@@ -1497,42 +1500,65 @@ def _draw_bp_view(d, box, m, compact):
         d.text((L, by + 2), "TAP: LIST", font=font(13), fill=DIM)
 
 
-def bp_entries(m):
-    """The BLUEPRINTS list: [("head", text) | ("bp", name, how) | ("recent", name, time, new) | ("start", name)]."""
-    out = []
+def bp_sections(m, per=BP_ROWS):
+    """The BLUEPRINTS list in its parts: [(key, rows, note)]. A row is ("bp", name, how) | ("recent", name, time, new)
+    | ("start", name); note is what a part with no rows says instead (two lines)."""
     if BP is None:
-        return out
-    if m:
-        ms = BP.mission(bp_contract(m))
-        if ms:
-            out.append(("head", "THIS MISSION CAN GIVE"))
-            out += [("bp", n, o) for n, o in ms]
-        elif BP.contracts is None and BP.state in ("starting", "scanning"):
-            out.append(("head", "LOADING THE MISSION TABLE ..."))
-        elif BP.contracts is None:
-            out.append(("head", "NO MISSION TABLE YET (IT COMES FROM SHOGY-HR.COM ONCE)"))
-        else:
-            out.append(("head", "THIS MISSION GIVES NO BLUEPRINTS WE KNOW OF"))
+        return []
+    out = []
+    ms = BP.mission(bp_contract(m)) if m else None
+    if ms:
+        out.append(("mission", [("bp", n, o) for n, o in ms], None))
+    elif not m:
+        out.append(("mission", [], ("NO CONTRACT TRACKED", "TRACK ONE IN THE GAME AND THE BLUEPRINTS IT CAN GIVE SHOW HERE")))
+    elif BP.contracts is None and BP.state in ("starting", "scanning"):
+        out.append(("mission", [], ("LOADING THE MISSION TABLE ...", "")))
+    elif BP.contracts is None:
+        out.append(("mission", [], ("NO MISSION TABLE YET", "IT COMES FROM SHOGY-HR.COM ONCE")))
     else:
-        out.append(("head", "NO CONTRACT TRACKED"))
-    rec = BP.recent(30)
-    out.append(("head", "RECENTLY RECEIVED" if rec else "NO BLUEPRINTS RECEIVED YET"))
-    out += [("recent", n, t, new) for n, t, new in rec]
+        out.append(("mission", [], ("THIS MISSION GIVES NO BLUEPRINTS WE KNOW OF", "")))
+    rec = BP.recent(per)                    # one page of the newest
+    out.append(("recent", [("recent", n, t, new) for n, t, new in rec],
+                None if rec else ("NO BLUEPRINTS RECEIVED YET", "THEY SHOW HERE WHEN THE GAME GIVES YOU ONE")))
     st = BP.starters()
     if st:                                  # as in the Fabrication Kiosk: yours without a word in the log
-        out.append(("head", "EVERY PLAYER HAS THESE FROM THE START"))
-        out += [("start", n) for n in st]
+        out.append(("start", [("start", n) for n in st], None))
     return out
 
 
+def bp_plan(m, scanning=False):
+    """The pages of the list: [(part number, key, rows, note)]. Every part starts on a page of its own, so the
+    page's header can name it and GO TO can take you there (Šogi, 1.0.4-test.6: seven pages, no names)."""
+    per = BP_ROWS - (3 if scanning else 0)
+    pages = []
+    for n, (key, rows, note) in enumerate(bp_sections(m, per)):
+        if not rows:
+            pages.append((n, key, [], note))
+        for k in range(0, len(rows), per):
+            pages.append((n, key, rows[k:k + per], None))
+    return pages or [(0, None, [], None)]
+
+
 def bp_pages(m, scanning=False):
-    per = BP_LINES - (3 if scanning else 0)
-    return max(1, (len(bp_entries(m)) + per - 1) // per)
+    return len(bp_plan(m, scanning))
+
+
+def bp_jump(plan, pg):
+    """GO TO: (the first page of the part after page pg's, that part's key); after the last part, the first.
+    None when the list has only one part."""
+    if len({p[0] for p in plan}) < 2:
+        return None
+    pg = max(0, min(pg, len(plan) - 1))
+    nxt = next((i for i, p in enumerate(plan) if p[0] > plan[pg][0]), 0)
+    return nxt, plan[nxt][1]
 
 
 def bp_action(i):
-    """What a cell on the BLUEPRINTS page does (bottom row only): back, page, reset (held), or None."""
-    return {12: ("back",), 13: ("page", 1), 14: ("reset",), 15: ("page", 1)}.get(i)
+    """What a key of the bottom row does on the BLUEPRINTS page: a page back, GO TO the next part, EMPTY LIST (held)
+    or, for a while after it, UNDO, a page on."""
+    if i == 14 and BP is not None and BP.undo_left() > 0:
+        return ("undo",)
+    return {12: ("page", -1), 13: ("jump",), 14: ("reset",), 15: ("page", 1)}.get(i)
 
 
 def _when(t):
@@ -1551,10 +1577,32 @@ def _when(t):
         return ""
 
 
-def _bp_tag(how):
-    """How you have a blueprint, as its row says it: the game's log, your own mark, or everyone from the start."""
-    t = {"log": "\u2713 OWNED", "you": "\u2713 OWNED (YOU)", "default": "\u2713 OWNED (STARTER)"}.get(how)
+def _bp_tag(how, today=False):
+    """What an owned blueprint's row says (after a tick): OWNED, and (YOU) on the day you marked it yourself. After
+    that day it looks like the rest, as do the ones every player has (Šogi, 1.0.4-test.6: one look for all)."""
+    t = ("OWNED (YOU)" if how == "you" and today else "OWNED") if how else None
     return (t, LEVEL_COL["ok"]) if t else None
+
+
+TICK_W = 22        # the tick before OWNED, and the room after it
+
+
+def _tick(d, x, y, col, s=14):
+    """A tick drawn with lines: Bahnschrift, the font HandDeck uses on Windows, has no tick mark (U+2713
+    showed as a box, 1.0 to 1.0.4-test.6)."""
+    d.line(((x, y + s * 0.55), (x + s * 0.38, y + s * 0.92), (x + s, y + s * 0.08)), fill=col, width=3, joint="curve")
+
+
+def _mission_line(d, m, maxw):
+    """The tracked contract for the header: 'TITLE · GIVER' when it fits at 13 or more, else the title alone (the
+    giver is on the MISSION panel), shortened at 11 only when even that is too wide."""
+    title, giver = (m.get("title") or "").upper(), (m.get("giver") or "").upper()
+    for t in [x for x in ("%s  \u00b7  %s" % (title, giver) if title and giver else "", title or giver) if x]:
+        size = _fit_size(d, t, maxw, 14, 13)
+        if d.textlength(t, font=font(size)) <= maxw:
+            return t, size
+    t = title or giver
+    return _fit_text(d, t, maxw, 13, 11), _fit_size(d, t, maxw, 13, 11)
 
 
 def _render_bplist(d, img, ui, frame):
@@ -1563,13 +1611,25 @@ def _render_bplist(d, img, ui, frame):
     x0, y0, x1 = c[0][0], c[0][1], c[3][2]
     yb = c[11][3]
     d.rounded_rectangle((x0, y0, x1, yb), radius=16, fill=_c(*[int(v * 0.7) for v in BG[:3]]), outline=EDGE, width=2)
-    d.text((x0 + 18, y0 + 10), "BLUEPRINTS", font=font(26), fill=GOLD)
-    if m:
-        sub = ("%s  \u00b7  %s" % ((m.get("title") or "").upper(), (m.get("giver") or "").upper())).strip(" \u00b7")
-        sub = _fit_text(d, sub, x1 - x0 - 230, 14, 11)
-        d.text((x1 - 18 - d.textlength(sub, font=font(14)), y0 + 20), sub, font=font(14), fill=DIM)
-    y = y0 + 48
     scanning = BP is not None and BP.state in ("starting", "scanning")
+    plan = bp_plan(m, scanning)
+    pg = max(0, min(ui.get("bp_page", 0), len(plan) - 1))
+    _part, key, ents, note = plan[pg]
+    # the header: BLUEPRINTS and which page of how many; under it the name of the part this page shows
+    d.text((x0 + 18, y0 + 10), "BLUEPRINTS", font=font(26), fill=GOLD)
+    tx = x0 + 18 + d.textlength("BLUEPRINTS", font=font(26)) + 16
+    num = "PAGE %d / %d" % (pg + 1, len(plan))
+    d.text((tx, y0 + 18), num, font=font(17), fill=INK)
+    if key == "mission" and m:
+        left = tx + d.textlength(num, font=font(17)) + 24
+        sub, size = _mission_line(d, m, x1 - 18 - left)
+        d.text((x1 - 18 - d.textlength(sub, font=font(size)), y0 + 20 + (14 - size) // 2), sub, font=font(size), fill=DIM)
+    if key:
+        d.text((x0 + 18, y0 + 50), BP_PARTS[key][0], font=font(17), fill=INK)
+    if key == "mission" and ents:
+        hint = "HOLD A ROW TO CHANGE IT"
+        d.text((x1 - 18 - d.textlength(hint, font=font(13)), y0 + 53), hint, font=font(13), fill=DIM)
+    y = y0 + 80
     if scanning:
         done, total = BP.progress
         frac = done / total if total else 0.0
@@ -1578,19 +1638,12 @@ def _render_bplist(d, img, ui, frame):
         _center(d, (x0 + 12, y + 38, x1 - 12, y + 62), "READING YOUR GAME LOGS: %d OF %d (FIRST TIME ONLY)" % (done, total), font(15), INK)
         _bp_bar(d, x0 + 44, x1 - 44, y + 70, frac, 12)
         y += 106
-    ents = bp_entries(m)
-    per = BP_LINES - (3 if scanning else 0)
-    pages = max(1, (len(ents) + per - 1) // per)
-    pg = ui.get("bp_page", 0) % pages
+    if note:                                 # a part with nothing to list says why
+        _center(d, (x0 + 12, y + 30, x1 - 12, y + 60), note[0], font(20), INK)
+        if note[1]:
+            _center(d, (x0 + 12, y + 64, x1 - 12, y + 90), note[1], font(16), DIM)
     rows, hold = [], ui.get("hold")
-    for e in ents[pg * per:(pg + 1) * per]:
-        if e[0] == "head":
-            d.text((x0 + 18, y + 6), e[1], font=font(15), fill=DIM)
-            if e[1] == "THIS MISSION CAN GIVE":
-                hint = "HOLD A ROW TO CHANGE IT"
-                d.text((x1 - 18 - d.textlength(hint, font=font(13)), y + 8), hint, font=font(13), fill=DIM)
-            y += 30
-            continue
+    for e in ents:
         row = (x0 + 12, y, x1 - 12, y + 34)
         new = e[0] == "recent" and e[3]
         me = ("bprow", e[1]) if e[0] == "bp" else None
@@ -1601,37 +1654,61 @@ def _render_bplist(d, img, ui, frame):
             d.rounded_rectangle((tx, y + 7, tx + 50, y + 27), radius=5, fill=GOLD)
             _center(d, (tx, y + 7, tx + 50, y + 27), "NEW", font(14), PRESS_INK)
             tx += 60
+        tick = False
         if e[0] == "bp":
-            tag, col = _bp_tag(e[2]) or (("CHECKING..." if scanning else "NOT YET (YOU)" if BP.is_denied(e[1]) else "NOT YET"),
-                                         DIM if scanning else GOLD)
+            today = BP.marked_today(e[1])
+            tag = _bp_tag(e[2], today)
+            tick = tag is not None
+            tag, col = tag or (("CHECKING..." if scanning else "NOT YET (YOU)" if today and BP.is_denied(e[1]) else "NOT YET"),
+                               DIM if scanning else GOLD)
             rows.append((row, e[1], e[2]))
         elif e[0] == "start":
-            tag, col = _bp_tag("default")
+            (tag, col), tick = _bp_tag("default"), True
         else:
             tag, col = _when(e[2]), DIM
-        tw = d.textlength(tag, font=font(16))
+        tw = d.textlength(tag, font=font(16)) + (TICK_W if tick else 0)
         nm = _fit_text(d, e[1].upper(), x1 - 40 - tw - tx, 19, 13)
         d.text((tx, y + 6), nm, font=font(_fit_size(d, nm, x1 - 40 - tw - tx, 19, 13)), fill=INK)
-        d.text((x1 - 26 - tw, y + 9), tag, font=font(16), fill=col)
+        if tick:
+            _tick(d, x1 - 26 - tw, y + 10, col)
+        d.text((x1 - 26 - tw + (TICK_W if tick else 0), y + 9), tag, font=font(16), fill=col)
         if me is not None and hold and hold[0] == me:        # held: the mark comes when the bar is full
             frac = max(0.0, min(1.0, hold[1]))
             d.rounded_rectangle((row[0] + 4, row[3] - 6, row[0] + 4 + (row[2] - row[0] - 8) * frac, row[3] - 2), radius=2, fill=GOLD)
         y += 40
     LAYOUT.bp_rows = rows
-    # the bottom row: BACK, page, RESET LIST (hold), NEXT
-    labels = {12: "< BACK", 13: "PAGE %d / %d" % (pg + 1, pages), 14: "RESET LIST", 15: "NEXT >"}
+    # the bottom row: < BACK a page back, GO TO the next part, EMPTY LIST (held 3 s; then UNDO for a while), NEXT >
+    jump = bp_jump(plan, pg)
+    undo = BP.undo_left() if BP is not None else 0
+    off = {12: pg == 0, 13: jump is None, 14: BP is None, 15: pg >= len(plan) - 1}   # nothing to do: dimmed
+    hold = ui.get("hold")
     for i in (12, 13, 14, 15):
         b = c[i]
-        hov = ui.get("hover") == ("btn", i)
-        prs = ui.get("pressed") == ("btn", i)
-        red = i == 14
-        d.rounded_rectangle(b, radius=14, fill=PRESS if prs else (TAB if i != 13 else EMPTY),
-                            outline=GOLD if hov else (HOLD_RED if red else EDGE), width=4 if hov else 2)
-        _center(d, b, labels[i], font(20 if i != 13 else 18), PRESS_INK if prs else (DIM if i == 13 else INK))
-        hold = ui.get("hold")
-        if red and hold and hold[0] == ("btn", i):
-            frac = max(0.0, min(1.0, hold[1]))
-            d.rounded_rectangle((b[0] + 4, b[3] - 14, b[0] + 4 + (b[2] - b[0] - 8) * frac, b[3] - 6), radius=4, fill=HOLD_RED)
+        bx0, by0, bx1, by1 = b
+        hov = ui.get("hover") == ("btn", i) and not off[i]
+        prs = ui.get("pressed") == ("btn", i) and not off[i]
+        red = i == 14 and not undo
+        edge = EMPTY if off[i] else (OK if i == 14 and undo else HOLD_RED if red else EDGE)
+        d.rounded_rectangle(b, radius=14, fill=None if off[i] else (PRESS if prs else TAB),
+                            outline=GOLD if hov else edge, width=4 if hov else 2)
+        ink = DIM if off[i] else (PRESS_INK if prs else INK)
+        if i in (12, 15):
+            _center(d, b, "< BACK" if i == 12 else "NEXT >", font(24), ink)
+        elif i == 13:
+            _center(d, (bx0, by0 + 30, bx1, by0 + 56), "GO TO", font(15), PRESS_INK if prs else DIM)
+            _center(d, (bx0, by0 + 58, bx1, by0 + 90), BP_PARTS[jump[1]][1] if jump else "---", font(24), ink)
+        elif undo:
+            _center(d, (bx0, by0 + 34, bx1, by0 + 66), "UNDO", font(26), ink)
+            _center(d, (bx0, by0 + 70, bx1, by0 + 94), "%d S LEFT" % math.ceil(undo), font(15), PRESS_INK if prs else DIM)
+        else:
+            _center(d, (bx0, by0 + 22, bx1, by0 + 50), "EMPTY LIST", font(21), ink)
+            _center(d, (bx0, by0 + 52, bx1, by0 + 74), "AFTER A WIPE", font(15), PRESS_INK if prs else DIM)
+            lamp = DIM if off[i] else COL["trigger"][1]       # as on the other keys you hold: a ring and HOLD
+            d.ellipse((bx0 + 14, by1 - 33, bx0 + 26, by1 - 21), outline=lamp, width=2)
+            d.text((bx0 + 33, by1 - 37), "HOLD", font=font(18), fill=PRESS_INK if prs else lamp)
+            if hold and hold[0] == ("btn", i):
+                frac = max(0.0, min(1.0, hold[1]))
+                d.rounded_rectangle((bx0 + 4, by1 - 14, bx0 + 4 + (bx1 - bx0 - 8) * frac, by1 - 6), radius=4, fill=HOLD_RED)
 
 
 def calib_points():

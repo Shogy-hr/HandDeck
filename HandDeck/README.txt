@@ -499,25 +499,32 @@ while you move the panel by hand they show its distance and height as it goes.
 
 BLUEPRINTS (its own tab, and the MISSION panel)
 The BLUEPRINTS tab (in the first group of tabs) opens the list. Tap the MISSION panel to switch it MSN > OBJ > BP. The BP view shows how many blueprints the mission you track can
-give, how many you already have (OWNED) and which are NOT YET yours. Tap it again for the BLUEPRINTS list: the
-mission's blueprints (NOT YET / OWNED) and the ones you received lately, with < BACK, PAGE and NEXT.
+give, how many you already have (OWNED) and which are NOT YET yours. Tap it again for the BLUEPRINTS list.
+The list has three parts, each on pages of its own: THIS MISSION CAN GIVE (NOT YET first, then OWNED), RECENTLY
+RECEIVED (the newest, one page) and EVERY PLAYER HAS THESE FROM THE START. The header says which part a page shows
+and which page it is (PAGE 2 / 4). < BACK goes a page back and NEXT > a page on (dimmed on the first and the last
+page); GO TO jumps to the next part (its key says which: RECENT, STARTERS, MISSION). The tab bar takes you out of
+the list. SEE LIST on NEW BLUEPRINT opens it at RECENTLY RECEIVED.
 When the game says "Received Blueprint", HandDeck shows NEW BLUEPRINT with its name for 20 s (SEE LIST / OK) and
 plays a chime (ALERT: NEW BLUEPRINT in SET), even after the game's own message is gone.
 HandDeck keeps its own list: at the first start it reads all your old game logs once (UPDATING BLUEPRINT
 RECORDS - PLEASE STAND BY, with a bar), then only the new ones, and follows Game.log live. The list is saved per
 game branch in this folder (blueprints_LIVE.json, blueprints_PTU.json); the Fabrication Kiosk on shogy-hr.com
-can import it. RESET LIST (hold 2 s, after a wipe) empties it: from then on only blueprints you receive count.
+can import it. EMPTY LIST (after a wipe) empties it: from then on only blueprints you receive count. Touch it and
+it says what it does; hold it 3 s to empty the list. For 30 s the key says UNDO: tap it and the list is back as it
+was (with anything the game gave you in between).
 Which mission gives which blueprints comes from the game's files, in a table on shogy-hr.com that HandDeck
 downloads and keeps for offline use. Blueprints received before your oldest saved log are not known. Ship parts are
 listed by their shop name (the game's log puts an item code in front, like "SHLD -IND -3-B -"; HandDeck leaves it out).
 The game doesn't write every blueprint into its log. If the list says NOT YET for one you have (the fabricator shows
-it), hold its row (HOLD TIME, at least 1 s): it says OWNED (YOU) and counts as yours, in the Fabrication Kiosk too.
-Hold it again to take your mark off. When the game later says "Received Blueprint" for it, its word replaces your mark.
-The other way round too: hold a row that says OWNED when you don't have it (the game's log or every player's start
-says so): it says NOT YET (YOU), and the Fabrication Kiosk's import leaves it out. Hold it again and it goes back; if
-the game gives it to you later, its word wins.
-The blueprints every player has from the start count as yours (OWNED (STARTER)), as in the Fabrication Kiosk, and
-the list ends with them (EVERY PLAYER HAS THESE FROM THE START). RESET LIST takes your marks off too.
+it), hold its row (HOLD TIME, at least 1 s): it counts as yours, in the Fabrication Kiosk too. On the day you mark
+it, it says OWNED (YOU); from the next day it looks like the rest (OWNED) and is under RECENTLY RECEIVED with the day
+you marked it. Hold it again to take your mark off. When the game later says "Received Blueprint" for it, its word
+replaces your mark. The other way round too: hold a row that says OWNED when you don't have it (the game's log or
+every player's start says so): it says NOT YET (YOU) that day, then NOT YET, and the Fabrication Kiosk's import
+leaves it out. Hold it again and it goes back; if the game gives it to you later, its word wins.
+The blueprints every player has from the start count as yours (OWNED), as in the Fabrication Kiosk, and the list
+ends with them (EVERY PLAYER HAS THESE FROM THE START). EMPTY LIST takes your marks off too.
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is

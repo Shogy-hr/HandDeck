@@ -69,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.6"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.7"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -576,6 +576,11 @@ def make_click(path):
 GAZE_LEVEL = {"off": 1.0, "light": 0.5, "strong": 0.12}    # FADE WHEN NOT LOOKING: how far the panel fades
 BP_SAY = {"marked": "%s: MARKED AS YOURS", "unmarked": "%s: YOUR MARK IS OFF",       # a held BLUEPRINTS row
           "denied": "%s: MARKED AS NOT YOURS", "undenied": "%s: BACK TO WHAT THE GAME SAYS"}
+# EMPTY LIST on the BLUEPRINTS page: what it does (said as soon as you touch it), done, taken back
+BP_EMPTY_HOLD = ("KEEP HOLDING TO EMPTY THE LIST (AFTER A GAME WIPE): FROM THEN ON ONLY BLUEPRINTS YOU GET COUNT, "
+                 "AND YOUR OWN MARKS GO TOO. YOU CAN UNDO IT FOR %d S.")
+BP_EMPTIED = "LIST EMPTIED: ONLY BLUEPRINTS YOU GET FROM NOW ON COUNT. TAP UNDO WITHIN %d S TO GET IT BACK."
+BP_UNDONE = "THE BLUEPRINT LIST IS BACK AS IT WAS"
 # which sound wins when two come at once (Windows plays one at a time): a more important one cuts in, a less
 # important one waits for the next time
 PRIO = {"pull_up": 100, "eject": 98, "missile": 95, "health": 90, "hull": 90, "oxygen": 85, "altitude": 80,
@@ -725,7 +730,7 @@ class Deck:
             log("press: new blueprint band: %s" % val)
             panel.LAYOUT.bpnew_until = 0.0
             if val == "list":
-                self.open_bplist()
+                self.open_bplist("recent")               # the new one is under RECENTLY RECEIVED
             return "done"
         if kind == "update":                       # the UPDATE badge in the header: SET > UPDATES
             log("press: UPDATE badge")
@@ -769,19 +774,24 @@ class Deck:
             act = panel.bp_action(val)
             if act is None:
                 return "done"
-            if act[0] == "back":
-                back = self.ui.get("bp_back", "INFO")
-                self.ui["page"] = back if back in model.PAGES else model.first_page()
-            elif act[0] == "page":
-                m = model.strip_data(self.tele.frame).get("msn") if self.tele.frame is not None else None
-                busy = panel.BP is not None and panel.BP.state in ("starting", "scanning")
-                self.ui["bp_page"] = (self.ui.get("bp_page", 0) + act[1]) % panel.bp_pages(m, busy)
-            elif act[0] == "reset":
-                if not held:
+            plan = self._bp_plan()
+            pg = max(0, min(self.ui.get("bp_page", 0), len(plan) - 1))
+            if act[0] == "page":                   # < BACK and NEXT >: a page back or on, not past the first or the last
+                self.ui["bp_page"] = max(0, min(len(plan) - 1, pg + act[1]))
+            elif act[0] == "jump":                 # GO TO: the first page of the next part of the list
+                j = panel.bp_jump(plan, pg)
+                self.ui["bp_page"] = j[0] if j else pg
+            elif act[0] == "undo":
+                if panel.BP is not None and panel.BP.undo_reset():
+                    self.toast(BP_UNDONE, 4)
+            elif act[0] == "reset" and panel.BP is not None:
+                from handdeck import bpstore
+                if not held:                       # touched: what it does, while you hold it
+                    self.toast(BP_EMPTY_HOLD % bpstore.UNDO_S, 7)
                     return "hold"
-                if panel.BP is not None:
-                    panel.BP.reset()
-                self.toast("BLUEPRINT LIST RESET: READING YOUR LOGS AGAIN", 3)
+                panel.BP.reset()
+                self.ui["bp_page"] = 0
+                self.toast(BP_EMPTIED % bpstore.UNDO_S, 7)
             return "done"
         if kind == "tab":
             if val == "RECENTER":
@@ -941,12 +951,17 @@ class Deck:
         self.ui["hover"], self.ui["pressed"], self.ui["hold"] = hover, pressed, hold
         return result, nearest
 
-    def open_bplist(self):
-        """The BLUEPRINTS list; BACK returns to the page it was opened from."""
-        if self.ui["page"] != "BPLIST":
-            self.ui["bp_back"] = self.ui["page"] if self.ui["page"] in model.PAGES else "INFO"
+    def open_bplist(self, part=None):
+        """The BLUEPRINTS list at its first page, or at the first page of a part of it ("recent", say). You leave it
+        by the tab bar: < BACK is a page back (Šogi, 1.0.4-test.6: BACK threw him out of the list)."""
         self.ui["page"], self.ui["bp_page"] = "BPLIST", 0
+        if part:
+            self.ui["bp_page"] = next((i for i, p in enumerate(self._bp_plan()) if p[1] == part), 0)
         panel.LAYOUT.show_tab(model.BP_TAB)
+
+    def _bp_plan(self):
+        m = model.strip_data(self.tele.frame).get("msn") if self.tele.frame is not None else None
+        return panel.bp_plan(m, panel.BP is not None and panel.BP.state in ("starting", "scanning"))
 
     def hold_for(self, target):
         """Seconds to hold a key: the handle half a second (a laser shot grabs at once), others HOLD TIME."""
@@ -959,7 +974,7 @@ class Deck:
             if a and a[0] in ("inc", "dec") and a[1] in settings.HOLD_KEYS:
                 return max(self.cfg["hold_s"], 1.0)    # WINDOW / START WITH STEAMVR never flip by a brush
         if target and target[0] == "btn" and self.ui["page"] == "BPLIST" and panel.bp_action(target[1]) == ("reset",):
-            return 2.0                     # RESET LIST: two seconds
+            return 3.0                     # EMPTY LIST: three seconds (Šogi, 1.0.4-test.6: not by a slip)
         if target and target[0] == "bprow":
             return max(self.cfg["hold_s"], 1.0)      # a blueprint row: never marked by a brush
         return self.cfg["hold_s"]
@@ -1047,7 +1062,8 @@ class Deck:
             blink = (cal["step"], round(cal.get("prog", 0), 1), cal.get("msg"), cal.get("stage"), len(cal.get("dips") or []),
                      panel.calib_left(cal) if cal.get("stage") != "press" else 0)     # the CANCEL key counts down
         b = panel.BP
-        bp = (b.state, b.progress, len(b.owned), len(b.session), b.log_contract) if b is not None else None
+        bp = (b.state, b.progress, len(b.owned), len(b.denied), len(b.session), b.log_contract,
+              math.ceil(b.undo_left()), b.today()) if b is not None else None   # UNDO counts down; (YOU) ends with the day
         left = panel.LAYOUT.bpnew_until - time.time()
         band = (int(left), panel.LAYOUT.bpnew_name) if left > 0 else None
         sides = None
