@@ -76,6 +76,7 @@ def _labels():
 
 
 PLUGIN_LOOKUP = None     # set by HandDeck: action UUID -> the uuid of a plugin HandDeck has for it (sdplugins), or None
+LOCKED = None            # set by HandDeck: action UUID -> the name of a locked plugin it belongs to (the Marketplace's)
 PICTURES = None          # set by HandDeck: (picture bytes, file name, key title, tags) -> a "pack:" picture, or None
 PICTURE_KINDS = ("trigger", "toggle", "goto", "master_mode", "quantum", "plugin", "foreign", "open", "web",
                  "multi")                                   # keys that show the picture you gave them on the Stream Deck
@@ -287,8 +288,11 @@ def live(deck, lookup=None):
 def _live_key(k, lookup, seed, dial):
     if not isinstance(k, dict):
         return k
-    if k.get("kind") == "foreign" and k.get("action") and lookup and not dial:
-        pl = lookup(k["action"])
+    if k.get("kind") == "foreign" and k.get("action") and not dial:
+        pl = lookup(k["action"]) if lookup else None
+        by = LOCKED(k["action"]) if LOCKED and not pl and not k.get("why") else None
+        if by:                                   # a plugin the Marketplace locked: only the Stream Deck app runs it
+            return dict(k, why="LOCKED", by=by)
         if pl:
             b = {"kind": "plugin", "plugin": pl, "action": k["action"],
                  "ctx": k.get("ctx") or "sd" + hashlib.sha1((seed + k["action"]).encode("utf-8")).hexdigest()[:16],
@@ -304,6 +308,9 @@ def _live_key(k, lookup, seed, dial):
         b["ready"] = not needs
         if needs:
             b["needs"] = needs
+            locked = sorted({LOCKED(a) for a in needs if LOCKED and LOCKED(a)})
+            if locked:
+                b["locked"] = locked             # it can't run here: those plugins only run in the Stream Deck app
         if not b.get("ctx"):
             b["ctx"] = "sd" + hashlib.sha1((seed + "multi").encode("utf-8")).hexdigest()[:16]
         return b

@@ -901,7 +901,7 @@ def _():
     model.set_style("handdeck")
     model.CUSTOM_GROUPS = {}
     L = panel.relayout("PILOT")
-    res["handdeck groups"] = L.groups == [["PILOT", "FOOT", model.BP_TAB, "SHIP", "WORK"], ["SOCIAL", "INFO", "MY"]]
+    res["handdeck groups"] = L.groups == [["PILOT", "FOOT", model.BP_TAB, "SHIP", "WORK"], ["SOCIAL", "INFO", "MY", model.MEM_TAB]]
     tele = types.SimpleNamespace(frame=None, allowed=set(), status="streaming")
     deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
     deck.ui["page"] = "PILOT"
@@ -3999,7 +3999,7 @@ def _():
         model.reset_layout()
         n = model.load_layout(lay, LOG.append)
         res["two pages of your own, in your order, after MY"] = model.own_pages() == [("OWN3", "OBS"), ("OWN1", "MUSIC & ST")] \
-            and model.PAGE_ORDER[-2:] == ["OWN3", "OWN1"] and model.PAGE_ORDER.index("MY") < model.PAGE_ORDER.index("OWN3")
+            and model.PAGE_ORDER[-3:] == ["OWN3", "OWN1", model.MEM_TAB] and model.PAGE_ORDER.index("MY") < model.PAGE_ORDER.index("OWN3")
         res["... their names on the tabs (capitals, at most 10)"] = model.tab_label("OWN3") == "OBS" and \
             model.tab_label("OWN1") == "MUSIC & ST"
         res["... a key on PILOT opens one, a key on it opens the other"] = \
@@ -4679,6 +4679,356 @@ def _():
     bad = [k_ for k_, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
+
+@test(100, "1.0.4-test.8 follow-ups: a plugin the Stream Deck Marketplace locked (its manifest only the Stream Deck app "
+           "can read: Wave Link, Discord) is said so, on the key, in a press and in Customize, instead of ADD ITS "
+           "PLUGINS; a grey key's press says why; the plugin's settings box fits what it shows")
+def _():
+    import shutil
+    from handdeck import streamdeck as SD, sdplugins as S, customize as CZ, model as Mo
+    res = {}
+    app = tempfile.mkdtemp(prefix="hd-app-")
+    pl = os.path.join(app, "Elgato", "StreamDeck", "Plugins")
+    for u in ("com.elgato.wave-link", "com.elgato.discord"):
+        os.makedirs(os.path.join(pl, u + ".sdPlugin"))
+        with open(os.path.join(pl, u + ".sdPlugin", "manifest.json"), "wb") as f:
+            f.write(b"ELGATO" + os.urandom(300))        # as the Marketplace ships them: not JSON
+    shutil.copytree(os.path.join(FIX, "com.handdeck.test.sdPlugin"), os.path.join(pl, "com.handdeck.test.sdPlugin"))
+    old_app = os.environ.get("APPDATA")
+    os.environ["APPDATA"] = app
+    h = S.Host(tempfile.mkdtemp(prefix="hd-plug3-"), lambda m: None, "test")
+    old_locked = SD.LOCKED
+    try:
+        res["the locked ones are found and named"] = h.locked_apps() == {"com.elgato.wave-link": "Wave Link",
+                                                                        "com.elgato.discord": "Discord"} \
+            and h.locked_name("com.elgato.wave-link.outputcontrol") == "Wave Link" and h.locked_name("com.other.x") is None
+        cz = CZ.Customize(tempfile.mkdtemp(prefix="hd-cz2-"), lambda m: None, "test", lambda: {}, None, h)
+        st = cz.plugin_api("plugins", {})
+        lk = {x["uuid"]: x for x in st["app"] if x.get("locked")}
+        res["Customize lists them as locked, with why (not left out)"] = set(lk) == {"com.elgato.wave-link", "com.elgato.discord"} \
+            and all("only the Stream Deck app" in x["problem"] for x in lk.values()) \
+            and any(x["uuid"] == "com.handdeck.test" and not x.get("locked") for x in st["app"])
+        SD.LOCKED = h.locked_name
+        deck = {"version": 1, "name": "Mine", "deck": "plus", "cols": 4, "rows": 2, "dials": 4, "pages": [{
+            "name": "Main", "label": "MAIN", "role": None, "tab": True, "dials": [None] * 4, "keys": [
+                {"kind": "multi", "label": "MIC", "ctx": "c0ffee0000000009", "switch": True, "lists": [
+                    [{"action": "com.elgato.wave-link.channellevel", "settings": {}}, {"action": "com.elgato.discord.mute",
+                                                                                        "settings": {}, "state": 1}],
+                    [{"action": "com.elgato.wave-link.channellevel", "settings": {}}]]},
+                {"kind": "foreign", "label": "OUTPUT CONTR", "action": "com.elgato.wave-link.outputcontrol", "ctx": "c0ffee000000000a"},
+                {"kind": "foreign", "label": "STATUS", "action": "com.other.status", "ctx": "c0ffee000000000b"},
+                {"kind": "foreign", "label": "MACRO", "why": "KEY PRESSES"}, None, None, None, None]}]}
+        lv = SD.live(SD.clean(deck), lambda a: None)
+        k = lv["pages"][0]["keys"]
+        res["live: the Multi Action knows its plugins are locked; the grey key too"] = k[0]["locked"] == ["Discord", "Wave Link"] \
+            and not k[0]["ready"] and k[1]["why"] == "LOCKED" and k[1]["by"] == "Wave Link" and not k[2].get("why")
+        tele = types.SimpleNamespace(frame=None, allowed=set(), status="streaming")
+        dk = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": tempfile.mkdtemp(prefix="hd-o2-")}, tele)
+        style = Mo.STYLE
+        Mo.set_deck(SD.clean(deck))
+        Mo.set_style("streamdeck")
+        dk.ui["page"] = "Main"
+        try:
+            said = []
+            for i in range(4):
+                dk.press(("btn", i), False)
+                said.append(dk.ui["toast"])
+            from handdeck import mock_game as MG
+            dk.ui["toast"], dk.ui["toast_until"] = "", 0
+            sigs = []
+            for seat in ("PILOT SEAT", "CO-PILOT SEAT"):            # the game changes; the grey keys show none of it
+                fr = MG.api_pb2.TelemetryStreamResponse()
+                fr.actor.state.player_name = "x"
+                fr.actor.state.seat_name = seat
+                dk.tele.frame = fr
+                sigs.append(dk.signature())
+            dk.tele.frame = None
+            res["a page of grey keys isn't drawn again when the game changes (it was, 15 times a second)"] = sigs[0] == sigs[1]
+            res["a press says why: only in the Stream Deck app (not ADD ITS PLUGINS), its plugin isn't here, key presses"] = \
+                "DISCORD AND WAVE LINK ONLY RUN IN THE STREAM DECK APP" in said[0] and "ADD ITS PLUGINS" not in said[0] \
+                and "WAVE LINK ONLY RUNS IN THE STREAM DECK APP" in said[1] and "ITS PLUGIN ISN'T IN HANDDECK" in said[2] \
+                and "NEVER PRESSES KEYS" in said[3]
+        finally:
+            Mo.set_style(style)
+    finally:
+        SD.LOCKED = old_locked
+        h.stop()
+        if old_app is None:
+            os.environ.pop("APPDATA", None)
+        else:
+            os.environ["APPDATA"] = old_app
+    # closing: nothing starts again between the plugins' stop and the host's (ShoGy AFK did, on a restart)
+    h2 = S.Host(_plugin_home(), lambda m: None, "test")
+    h2.set_layout([{"ctx": "c0ffee000000000c", "plugin": "com.handdeck.test", "action": "com.handdeck.test.counter",
+                    "page": "Main"}])
+    h2.stop()
+    pr = h2.procs.get("com.handdeck.test")
+    if pr is not None:
+        pr.state, pr.next_try = "waiting", 0.0
+        h2._run(pr, time.time())
+    res["closing: a plugin isn't started again"] = pr is None or pr.popen is None
+    from handdeck import panel as P
+    res["the key says it: STREAM DECK APP ONLY"] = P._grey_note({"why": "LOCKED"}) == "STREAM DECK APP ONLY"
+    ed = open(os.path.join(os.path.dirname(HERE), "app", "handdeck", "editor", "index.html"), encoding="utf-8").read()
+    res["Customize says which plugins are locked, on the keys and above them"] = all(x in ed for x in (
+        "function lockedOf", "function usePlLocked", "only the Stream Deck app can run", '"STREAM DECK APP ONLY"'))
+    res["the plugin's settings box fits what it shows (it no longer grows by itself)"] = "function piHeight" in ed \
+        and "scrollHeight+8" not in ed
+    bad = [k_ for k_, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+
+@test(101, "MEMORY, the game of pairs: six pairs on twelve keys, two that differ close again, NEW GAME held while a "
+           "game is under way, the time runs only while the page shows, the best game is kept; its tab is always "
+           "last and never a side page; nothing goes to the game and the page isn't drawn with the game's changes")
+def _():
+    import random
+    import wave
+    from handdeck import memory as ME, model as Mo, panel as P
+    res = {}
+
+    class Clk:
+        t = 100.0
+
+        def __call__(self):
+            return self.t
+    clk = Clk()
+    home = tempfile.mkdtemp(prefix="hd-mem-")
+    path = os.path.join(home, "memory.json")
+    m = ME.Memory(path, LOG.append, random.Random(5), clk)
+    m.show(True)
+    res["twelve cards: six pictures, each twice"] = len(m.cards) == 12 and len(set(m.cards)) == 6 \
+        and all(m.cards.count(c) == 2 for c in m.cards) and set(m.cards) <= set(ME.PICS)
+    pos = {}
+    for i, c in enumerate(m.cards):
+        pos.setdefault(c, []).append(i)
+    pairs = list(pos.values())
+    a, b = pairs[0][0], pairs[1][0]
+    r1 = m.tap(a)
+    r1b = m.tap(a)                                   # the open card again: nothing
+    clk.t += 2
+    r2 = m.tap(b)
+    res["two that differ: both open and red, a move counted"] = (r1, r1b, r2) == ("flip", "", "miss") \
+        and m.face(a) == "wrong" and m.face(b) == "wrong" and m.moves == 1
+    clk.t += ME.SHOW_S + 0.05
+    res["... and they close after a moment"] = m.face(a) == "down" and m.face(b) == "down"
+    m.tap(a)
+    clk.t += 0.5
+    m.tap(b)                                         # differ again; a tap on another card closes them at once
+    c = pairs[2][0]
+    r3 = m.tap(c)
+    res["a tap while two that differ are open closes them and opens the new card"] = r3 == "flip" \
+        and m.face(a) == "down" and m.face(b) == "down" and m.face(c) == "up"
+    r4 = m.tap(pairs[2][1])
+    r5 = m.tap(pairs[2][0])
+    res["a pair stays open (found) and can't be tapped again"] = r4 == "match" and r5 == "" \
+        and m.face(pairs[2][0]) == "found" and m.face(pairs[2][1]) == "found"
+    t_before = m.elapsed()
+    m.show(False)                                   # another page: the time stands
+    clk.t += 60
+    t_away = m.elapsed()
+    m.show(True)
+    clk.t += 2
+    res["the time runs only while the MEMORY page shows"] = abs(t_away - t_before) < 1e-6 \
+        and abs(m.elapsed() - t_before - 2) < 1e-6
+    rest = [pr for pr in pairs if pr[0] not in m.found]
+    out = []
+    for pr in rest:
+        out += [m.tap(pr[0]), m.tap(pr[1])]
+        clk.t += 1
+    moves, secs = m.moves, m.elapsed()
+    res["all pairs: won, the time stops, the best game is kept"] = out[-1] == "won" and m.done and m.new_best \
+        and m.best == {"moves": moves, "secs": round(secs, 1)} and os.path.exists(path) \
+        and any("memory: all 6 pairs in %d moves" % moves in x for x in LOG)
+    clk.t += 30
+    res["... and the time no longer runs"] = abs(m.elapsed() - secs) < 1e-6 and m.tap(0) == ""
+    m2 = ME.Memory(path, LOG.append, random.Random(9), clk)
+    res["the best game is there after a restart"] = m2.best == m.best and m2.played == 1
+    m2.show(True)
+    pos2 = {}
+    for i, c in enumerate(m2.cards):
+        pos2.setdefault(c, []).append(i)
+    wrong = [pr[0] for pr in pos2.values()]
+    for k in range(0, 10, 2):                        # a worse game (more moves) doesn't replace the best
+        m2.tap(wrong[k % 6])
+        m2.tap(wrong[(k + 1) % 6])
+        clk.t += 2
+    for pr in pos2.values():
+        m2.tap(pr[0])
+        m2.tap(pr[1])
+    res["a worse game isn't the best"] = m2.done and not m2.new_best and m2.best == m.best and m2.played == 2
+    with open(path, "w") as f:
+        f.write("{not json")
+    res["a spoilt memory.json: no best, no crash"] = ME.Memory(path, None, random.Random(1), clk).best is None
+    snd = ME.make_sounds(os.path.join(home, "input"))
+    durs = []
+    for k in ("mem_match", "mem_won"):
+        with wave.open(snd[k]) as w:
+            durs.append(w.getnframes() / w.getframerate())
+    res["its two sounds are written (a pair, all pairs)"] = 0.2 < durs[0] < 0.4 and 0.4 < durs[1] < 0.7
+    res["MEMORY's tab: last, in both styles, never a side page"] = Mo.HD_ORDER[-1] == Mo.MEM_TAB \
+        and Mo.tab_label(Mo.MEM_TAB) == "MEMORY" and not P.side_pages_ok(Mo.MEM_TAB) and Mo.MEM_TAB in Mo.SPECIAL
+    # the panel: a press on the tab opens it; a card isn't written to the log; NEW GAME held while a game is under way
+    tele = types.SimpleNamespace(frame=None, allowed=set(), status="no game")
+    dk = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": home}, tele)
+    old_mem = P.MEM
+    try:
+        dk.press(("tab", Mo.MEM_TAB), False)
+        mm = dk.mem
+        res["the tab opens the game (with the game not running too)"] = dk.ui["page"] == Mo.MEM_TAB and mm is not None \
+            and P.MEM is mm
+        sig0 = dk.signature()
+        LOG.clear()
+        dk.press(("btn", 3), False)
+        sig1 = dk.signature()
+        res["a card turns, the page is drawn again, and the card isn't in the log"] = mm.face(3) == "up" and sig0 != sig1 \
+            and not any("memory card" in x for x in LOG)
+        from handdeck import mock_game as MG
+        sigs = []
+        for seat in ("PILOT SEAT", "CO-PILOT SEAT"):
+            fr = MG.api_pb2.TelemetryStreamResponse()
+            fr.actor.state.player_name = "x"
+            fr.actor.state.seat_name = seat
+            dk.tele.frame = fr
+            sigs.append(dk.signature())
+        dk.tele.frame = None
+        res["the game's changes don't draw the page again"] = sigs[0] == sigs[1]
+        r = dk.press(("btn", ME.NEW_GAME), False)
+        cards = list(mm.cards)
+        res["NEW GAME while a game is under way: hold it (it says so), at least a second"] = r == "hold" \
+            and "HOLD NEW GAME" in dk.ui["toast"] and dk.hold_for(("btn", ME.NEW_GAME)) >= 1.0 and mm.playing()
+        dk.press(("btn", ME.NEW_GAME), True)
+        res["... held: a new game"] = not mm.started and mm.moves == 0 and not mm.open \
+            and any("memory: a new game" in x for x in LOG)
+        r2 = dk.press(("btn", ME.NEW_GAME), False)
+        res["before the first card a tap is enough"] = r2 == "done"
+        res["the info keys do nothing"] = dk.press(("btn", ME.BEST), False) == "done" and not mm.started
+        keep = dk.ui["page"]
+        dk.ctx = None
+        fr = MG.api_pb2.TelemetryStreamResponse()
+        fr.actor.state.locomotion = 3                  # seated as the pilot: the context would go to PILOT
+        fr.actor.state.crew_role = 1
+        dk.tele.frame = fr
+        want = Mo.context_page(fr)
+        dk.follow_context()
+        dk.tele.frame = None
+        res["sitting down doesn't take you away from the game"] = want == "PILOT" and dk.ui["page"] == keep == Mo.MEM_TAB
+        dk.press(("btn", 0), False)                    # the game is under way
+        dk.press(("tab", "PILOT"), False)
+        dk.signature()                                 # (each pass of HandDeck asks)
+        t0 = mm.elapsed()
+        res["another page: the game waits"] = dk.ui["page"] == "PILOT" and mm.playing() and mm.t_run is None
+        img = P.render(dict(dk.ui, page=Mo.MEM_TAB), None, None, "no game")
+        res["the page is drawn (HandDeck style)"] = img.size == (P.W, P.H) and t0 == mm.elapsed()
+        glyphs = set("".join(t for t in ("ALL PAIRS FOUND", "%d MOVES  \u00b7  %s", "A NEW BEST!", "NEW GAME TO PLAY AGAIN",
+                                          "MOVES", "TIME", "BEST", "FINISHED", "TAP TWO CARDS", "NO GAME YET", "MOVES IN",
+                                          "OF", "PAIRS", "NEW GAME", "HOLD", "MEMORY")))
+        res["its writing uses letters the panel's font has (ASCII and the middle dot)"] = all(ord(ch) < 128 or ch == "\u00b7"
+                                                                                          for ch in glyphs)
+    finally:
+        P.MEM = old_mem
+    # your own pages come before MEMORY
+    lay = os.path.join(home, "layout.json")
+    with open(lay, "w", encoding="utf-8") as f:
+        json.dump({"own": [{"id": "OWN1", "name": "CARGO", "keys": []}]}, f)
+    try:
+        Mo.load_layout(lay, LOG.append)
+        res["a page of your own comes before MEMORY"] = Mo.HD_ORDER[-2:] == ["OWN1", Mo.MEM_TAB]
+    finally:
+        Mo.reset_layout()
+    res["... and goes again"] = "OWN1" not in Mo.HD_ORDER and Mo.HD_ORDER[-1] == Mo.MEM_TAB
+    bad = [k_ for k_, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(102, "MEMORY with pictures of your own (the memory folder in the HandDeck folder): HandDeck makes the folder with "
+           "a README, six of your pictures a game (each picture once, a spoilt file left out), HandDeck's fill in when "
+           "there are fewer, a photo fills its card (turned as the phone held it), one with a transparent background "
+           "is shown whole, the log names only the file")
+def _():
+    import random
+    from PIL import Image
+    from handdeck import memory as ME, model as Mo, panel as P
+    res = {}
+    home = tempfile.mkdtemp(prefix="hd-mem2-")
+    tele = types.SimpleNamespace(frame=None, allowed=set(), status="no game")
+    dk = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": home}, tele)
+    old_mem = P.MEM
+    try:
+        dk.press(("tab", Mo.MEM_TAB), False)
+        folder = os.path.join(home, "memory")
+        readme = os.path.join(folder, "README.txt")
+        res["HandDeck makes the memory folder, with a README that says how"] = os.path.isdir(folder) \
+            and os.path.exists(readme) and "PNG, JPG" in open(readme, encoding="utf-8").read()
+        m = dk.mem
+        res["with no pictures of your own: HandDeck's"] = all(not c.startswith(ME.OWN) for c in m.cards)
+        cols = [(200, 40, 40), (40, 200, 40), (40, 40, 200), (200, 200, 40), (200, 40, 200)]
+        for k, c in enumerate(cols[:3]):                       # three photos (opaque)
+            Image.new("RGB", (400, 300), c).save(os.path.join(folder, "photo%d.jpg" % k), quality=95)
+        LOG.clear()
+        m.rng = random.Random(4)
+        m.new_game()
+        own = sorted({c for c in m.cards if c.startswith(ME.OWN)})
+        res["three of your own: all three in the game, HandDeck's fill in the other three"] = \
+            own == ["own:photo0.jpg", "own:photo1.jpg", "own:photo2.jpg"] and len(set(m.cards)) == 6 \
+            and any("3 pictures of your own" in x for x in LOG)
+        t = Image.new("RGBA", (300, 300), (0, 0, 0, 0))            # a picture with a transparent background
+        t.paste((250, 250, 0, 255), (100, 50, 200, 250))
+        t.save(os.path.join(folder, "logo.png"))
+        Image.new("RGB", (400, 300), cols[3]).save(os.path.join(folder, "photo3.jpg"), quality=95)
+        Image.new("RGB", (300, 400), (90, 90, 90)).save(os.path.join(folder, "photo4.webp"))
+        with open(os.path.join(folder, "photo0.jpg"), "rb") as f:   # the same picture under another name
+            data = f.read()
+        with open(os.path.join(folder, "copy of photo0.jpg"), "wb") as f:
+            f.write(data)
+        # a phone photo held upright: stored 400 x 300, EXIF says turn it (6 = 90 degrees)
+        ex = Image.Exif()
+        ex[0x0112] = 6
+        Image.new("RGB", (400, 300), cols[4]).save(os.path.join(folder, "phone.jpg"), exif=ex.tobytes(), quality=95)
+        with open(os.path.join(folder, "broken.png"), "wb") as f:
+            f.write(b"\x89PNG not a picture at all" * 50)
+        with open(os.path.join(folder, "notes.txt"), "w") as f:
+            f.write("not a picture")
+        files = m._own_files()
+        res["the folder: pictures only, each picture once (a copy under another name isn't a second)"] = \
+            "notes.txt" not in files and ("photo0.jpg" in files) != ("copy of photo0.jpg" in files) and len(files) == 8
+        LOG.clear()
+        seen = set()
+        for k in range(8):
+            m.rng = random.Random(100 + k)
+            m.new_game()
+            cards = set(m.cards)
+            seen |= cards
+            if len(cards) != 6 or not all(c.startswith(ME.OWN) for c in cards):
+                break
+        res["six or more: every game takes six of yours, a spoilt one left out (and said, by its name only)"] = \
+            len(cards) == 6 and all(c.startswith(ME.OWN) for c in cards) and "own:broken.png" not in seen \
+            and any("memory: broken.png can't be shown" in x for x in LOG) and not any(home in x for x in LOG)
+        res["... a new six each game"] = len(seen) > 6
+        m._own_img.clear()
+        m._prepare("phone.jpg")
+        ph = m._own_img["phone.jpg"][1]
+        res["a phone photo is turned as the phone held it"] = ph.size == (300, 400)
+        m._prepare("photo1.jpg")
+        cov = m.picture("own:photo1.jpg", 164, 118)
+        res["a photo fills its card (cut to fit, rounded corners)"] = cov.size == (164, 118) \
+            and cov.getpixel((82, 59))[:3] == cols[1] and cov.getpixel((0, 0))[3] == 0
+        m._prepare("logo.png")
+        con = m.picture("own:logo.png", 164, 118)
+        res["a picture with a transparent background is shown whole"] = con.size == (118, 118)
+        res["HandDeck's own pictures aren't pictures of yours"] = m.picture("planet", 164, 118) is None
+        # on the panel: an open card shows your picture
+        m.cards = ["own:photo1.jpg"] * 2 + list(m.cards[2:])
+        m.found, m.open, m.done, m.started = set(), [0], False, True
+        img = P.render(dict(dk.ui, page=Mo.MEM_TAB), None, None, "no game")
+        b = P.LAYOUT.grid4[0]
+        px = img.getpixel((int((b[0] + b[2]) / 2), int((b[1] + b[3]) / 2)))
+        res["an open card on the panel shows your picture"] = tuple(px[:3]) == cols[1]
+    finally:
+        P.MEM = old_mem
+    bad = [k_ for k_, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 if __name__ == "__main__":
     bad = 0

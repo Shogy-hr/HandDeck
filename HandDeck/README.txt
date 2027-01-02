@@ -19,10 +19,10 @@ PAGES AND THE < > ARROWS
 The tab row shows a group of pages at a time, between an orange < and > (with 1/2, 2/2 ... under them). The arrows
 only change which tabs the row shows; the page changes when you tap a tab, or when the game switches it (then the
 row goes to the group with that page by itself). It works the same in the HandDeck layout and every Stream Deck
-layout. Standard order: flying (PILOT), on foot (FOOT / SELF) and BLUEPRINTS first, then the rest.
+layout. Standard order: flying (PILOT), on foot (FOOT / SELF) and BLUEPRINTS first, then the rest, MEMORY last.
 Your own order and groups: config.ini [pages], hd_order (HandDeck layout) and sd_order (Stream Deck layouts), for
-example hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY ("|" starts the next group; a page you
-leave out is hidden). Later the web editor will do this too.
+example hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY, MEMORY ("|" starts the next group; a page
+you leave out is hidden). Later the web editor will do this too.
 
 HOW IT TALKS TO THE GAME
 Only through the game's official telemetry interface on your own PC (127.0.0.1:2942), the same one CIG's
@@ -540,6 +540,20 @@ every player's start says so): it says NOT YET (YOU) that day, then NOT YET, and
 leaves it out. Hold it again and it goes back; if the game gives it to you later, its word wins.
 The blueprints every player has from the start count as yours (OWNED), as in the Fabrication Kiosk, and the list
 ends with them (EVERY PLAYER HAS THESE FROM THE START). EMPTY LIST takes your marks off too.
+
+MEMORY (the last tab): a game of pairs for the quiet moments
+Twelve cards, six pairs of pictures (HandDeck's own drawings: a planet, a rocket, a comet ...). Tap two cards: a pair
+stays open (green, with a tick), two that differ turn red and close again after a second (or at once when you tap
+the next card). The bottom row: NEW GAME, MOVES (with how many pairs you found), TIME and BEST (your best game:
+fewest moves, then the fastest; kept in memory.json in this folder). The time starts with your first card and only
+runs while the MEMORY page shows: go to another page and the game waits for you. While a game is under way, hold
+NEW GAME (at least 1 s) to start again, so a slip doesn't end it. A pair plays a short chime, all pairs three notes
+(with CLICK SOUND on). It works with the game running or not, and nothing of it goes to the game; a side page can't
+show it.
+Pictures of your own: put PNG, JPG, WEBP, GIF or BMP files into the memory folder in the HandDeck folder (HandDeck
+makes it when MEMORY first opens; tray icon > Open HandDeck folder). Each game takes six of them, a new six every
+game; with fewer than six, HandDeck's own pictures fill in. Tap NEW GAME to see new ones. A photo fills its card, a
+picture with a transparent background is shown whole. They stay on your PC, and uninstalling HandDeck leaves them.
 
 START WITH STEAMVR
 Turn it on in SET or in the dashboard tab: SteamVR then starts HandDeck by itself (no window; the log is

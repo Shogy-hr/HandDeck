@@ -69,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.8"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.9"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -123,8 +123,8 @@ finger_when_pinned = 1
 
 [pages]
 ; the order of the tabs, and which ones the < > arrows show together ("|" starts the next group). Empty = the
-; standard order (flying, on foot and BLUEPRINTS first). Use the names on the tabs; a tab you leave out is hidden.
-; example: hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY
+; standard order (flying, on foot and BLUEPRINTS first, MEMORY last). Use the names on the tabs; a tab you leave out
+; is hidden. example: hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY, MEMORY
 hd_order =
 ; the same for the Stream Deck layouts, e.g. sd_order = PILOT, SELF, BLUEPRINTS, SHIP | WEP, IFCS, SOCIAL, MINE, SALV, SCAN
 sd_order =
@@ -581,6 +581,22 @@ BP_EMPTY_HOLD = ("KEEP HOLDING TO EMPTY THE LIST (AFTER A GAME WIPE): FROM THEN 
                  "AND YOUR OWN MARKS GO TOO. YOU CAN UNDO IT FOR %d S.")
 BP_EMPTIED = "LIST EMPTIED: ONLY BLUEPRINTS YOU GET FROM NOW ON COUNT. TAP UNDO WITHIN %d S TO GET IT BACK."
 BP_UNDONE = "THE BLUEPRINT LIST IS BACK AS IT WAS"
+
+
+def grey_why(btn):
+    """What a press on a grey key says: why HandDeck can't do it."""
+    label, why = btn.get("label") or "THIS KEY", btn.get("why")
+    if why == "LOCKED":
+        return "%s: %s ONLY RUNS IN THE STREAM DECK APP (LOCKED BY THE MARKETPLACE)" % (label, str(btn.get("by")).upper())
+    if why == "DIAL":
+        return "%s: PLUGINS' DIALS DON'T RUN IN HANDDECK YET" % label
+    if why == "KEY PRESSES":
+        return "%s: A MULTI ACTION WITH KEY PRESSES: HANDDECK NEVER PRESSES KEYS" % label
+    if why == "GAME STEPS":
+        return "%s: A MULTI ACTION WITH GAME ACTIONS: NEVER AS A MACRO (CIG'S RULES)" % label
+    if why or str(btn.get("action") or "").startswith("com.elgato.streamdeck."):
+        return "%s: A STREAM DECK APP ACTION HANDDECK DOESN'T DO" % label
+    return "%s: ITS PLUGIN ISN'T IN HANDDECK (CUSTOMIZE HANDDECK > PLUGINS & ICONS)" % label
 # which sound wins when two come at once (Windows plays one at a time): a more important one cuts in, a less
 # important one waits for the next time
 PRIO = {"pull_up": 100, "eject": 98, "missile": 95, "health": 90, "hull": 90, "oxygen": 85, "altitude": 80,
@@ -669,6 +685,7 @@ class Deck:
         self.on_phone = None     # set by main(): the PHONE key (the phone code at once)
         self.on_side_change = None   # set by main(): a side page shows another page now (saved)
         self.plugins = None      # set by main(): the Stream Deck plugin host (sdplugins.Host)
+        self.mem = None          # the MEMORY game (memory.Memory), made when its page first opens
         self.last = {}           # group tab -> the page of it used last
         self.prev = {}           # folder page -> the page that opened it (its BACK key goes there)
         self.ctx = None
@@ -682,7 +699,7 @@ class Deck:
         c = model.context_page(self.tele.frame)
         if c and c != self.ctx:
             self.ctx = c
-            if c != self.ui["page"] and self.ui["page"] not in ("SET", "BPLIST"):
+            if c != self.ui["page"] and self.ui["page"] not in model.SPECIAL:
                 log("context: %s page" % c)
                 self.ui["page"] = c
                 self.last[model.tab_of(c)] = c
@@ -747,6 +764,8 @@ class Deck:
                 return "hold"
             self.toast(BP_SAY[panel.BP.toggle_mark(val)] % val.upper(), 4)
             return "done"
+        if self.ui["page"] == model.MEM_TAB and kind == "btn":     # MEMORY: a card, or NEW GAME
+            return self._press_memory(val, held)
         tab = None if kind != "tab" else val if model.tab_label(val).lower() == val.lower() else "%s (%s)" % (val, model.tab_label(val))
         log("press: %s%s" % (tab if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
         if kind == "move":
@@ -806,6 +825,10 @@ class Deck:
             if val == model.BP_TAB:
                 self.open_bplist()
                 return "done"
+            if val == model.MEM_TAB:
+                self.memory()
+                self.ui["page"] = val
+                return "done"
             # WORK and SOCIAL open the page of that group you used last; tapping the tab you are on (or tapping it
             # twice) goes back to its first page
             if val in model.GROUPS:
@@ -828,6 +851,9 @@ class Deck:
             views = model.PANELS[btn["panel"]]
             nxt = views[(views.index(cur) + 1) % len(views)] if cur in views else views[0]
             self.ui.setdefault("views", {})[(self.ui["page"], val)] = nxt
+            return "done"
+        if btn is not None and btn["kind"] == "foreign":     # a grey key: why it can't do anything here
+            self.toast(grey_why(btn), 5)
             return "done"
         if btn is not None and btn["kind"] in model.DISPLAY:
             return "done"               # display only
@@ -957,6 +983,10 @@ class Deck:
 
     def _press_multi(self, btn):
         label = btn.get("label") or "MULTI ACTION"
+        if btn.get("locked"):                 # Šogi, 1.0.4-test.8: his mic key (Wave Link + Discord) said ADD ITS PLUGINS
+            self.toast("%s: %s ONLY RUN%s IN THE STREAM DECK APP (LOCKED BY THE MARKETPLACE)"
+                       % (label, " AND ".join(btn["locked"]).upper(), "" if len(btn["locked"]) > 1 else "S"), 6)
+            return "done"
         if not btn.get("ready"):
             self.toast("%s: ADD ITS PLUGINS IN CUSTOMIZE HANDDECK (PLUGINS & ICONS)" % label, 5)
             return "done"
@@ -986,6 +1016,45 @@ class Deck:
         self.toast("OPENING %s" % label, 3)
         return "done"
 
+    def memory(self):
+        """The MEMORY game (made when its page first opens; your best game is kept in memory.json)."""
+        if self.mem is None:
+            from handdeck import memory
+            home = self.cfg.get("home") or HOME
+            folder = os.path.join(home, "memory")          # pictures of your own (README.txt says how)
+            try:
+                os.makedirs(folder, exist_ok=True)
+                readme = os.path.join(folder, "README.txt")
+                if not os.path.exists(readme):
+                    with open(readme, "w", encoding="utf-8", newline="\r\n") as f:
+                        f.write(memory.OWN_README)
+            except OSError as e:
+                log("memory: no memory folder (%r)" % e)
+            self.mem = memory.Memory(os.path.join(home, "memory.json"), log, folder=folder)
+            panel.MEM = self.mem
+        return self.mem
+
+    def _press_memory(self, i, held):
+        """MEMORY: a card turns (a pair found: a chime, all pairs: three notes); NEW GAME deals again, held while a
+        game is under way so a slip doesn't end it."""
+        from handdeck import memory
+        m = self.memory()
+        if not isinstance(i, int):
+            return "done"
+        if i < memory.CARDS:
+            r = m.tap(i)
+            if r in ("match", "won") and self.cfg.get("click"):
+                SOUNDS.play("mem_won" if r == "won" else "mem_match", 20)
+            return "done"
+        if i == memory.NEW_GAME:
+            if m.playing() and not held:
+                self.toast("HOLD NEW GAME TO START AGAIN (THIS GAME ISN'T FINISHED)", 4)
+                return "hold"
+            m.new_game()
+            m.show(True)
+            log("memory: a new game")
+        return "done"
+
     def open_bplist(self, part=None):
         """The BLUEPRINTS list at its first page, or at the first page of a part of it ("recent", say). You leave it
         by the tab bar: < BACK is a page back (Šogi, 1.0.4-test.6: BACK threw him out of the list)."""
@@ -1012,6 +1081,8 @@ class Deck:
             return 3.0                     # EMPTY LIST: three seconds (Šogi, 1.0.4-test.6: not by a slip)
         if target and target[0] == "bprow":
             return max(self.cfg["hold_s"], 1.0)      # a blueprint row: never marked by a brush
+        if target and target[0] == "btn" and self.ui["page"] == model.MEM_TAB:
+            return max(self.cfg["hold_s"], 1.0)      # NEW GAME while a game is under way
         if target and target[0] == "btn" and self.ui["page"] in model.PAGES:
             p = model.PAGES[self.ui["page"]]
             b = p[target[1]] if isinstance(target[1], int) and 0 <= target[1] < len(p) else None
@@ -1026,12 +1097,14 @@ class Deck:
         if self.ui["page"] == "BPLIST":
             a = panel.bp_action(i)
             return "blueprints " + " ".join(str(x) for x in a) if a else "BLUEPRINTS"
+        if self.ui["page"] == model.MEM_TAB:
+            return "memory " + ("card %d" % (i + 1) if i < 12 else ("new game", "moves", "time", "best")[i - 12])
         page = model.PAGES[self.ui["page"]]
         return page[i]["label"] if i < len(page) and page[i] else "empty slot"
 
     def _disp_sig(self, page):
         """What a side page's gauges and lights show (it is drawn again when that changes)."""
-        if not any(b and b["kind"] in model.DISPLAY + ("opmode", "quantum") for b in page):
+        if not any(b and b["kind"] in model.LIVE for b in page):
             return None
         from handdeck import values
         fr = self.tele.frame
@@ -1082,7 +1155,7 @@ class Deck:
         ship = self.tele.frame.vehicle.state.name if self.tele.frame is not None and self.tele.frame.HasField("vehicle") else ""
         hold = (self.ui["hold"][0], round(self.ui["hold"][1], 1)) if self.ui["hold"] else None
         toast = self.ui["toast"] if time.time() < self.ui["toast_until"] else ""
-        disp = any(b and b["kind"] in model.DISPLAY + ("opmode", "quantum") for b in page)
+        disp = any(b and b["kind"] in model.LIVE for b in page)     # 1.0.4-test.8: grey keys drew it 15 times a second
         info = None
         if disp:
             from handdeck import values
@@ -1094,8 +1167,13 @@ class Deck:
         # redraw for blinking only while a warning light really flashes
         flashing = bool(info) and any(x and str(x[1]).endswith("blink") for x in info[2])
         blink = int(time.time() * 3) % 2 if flashing else 0
+        mem = None
+        if self.mem is not None:
+            self.mem.show(self.ui["page"] == model.MEM_TAB)
+            if self.ui["page"] == model.MEM_TAB:
+                mem = self.mem.sig()
         st = self.tele.status
-        if st not in ("streaming", "demo") and self.ui["page"] not in ("SET", "BPLIST"):
+        if st not in ("streaming", "demo") and self.ui["page"] not in model.SPECIAL:
             blink = int(time.time() * 8)                       # the stand-by animation
         elif time.time() - self.ui.get("linked_at", 0) < 2.6:
             blink = ("linked", int(time.time() - self.ui["linked_at"] > 2.5))
@@ -1122,7 +1200,7 @@ class Deck:
                 self.ui["page"], self.ui["hover"], self.ui["pressed"], hold, toast, views, ship, self.tele.status, info, blink,
                 self.tele.allowed is not None, self.ui["set_page"], tuple(sorted(self.ui["values"].items())),
                 self.ui["locked"], self.ui["moving"], self.ui.get("move_msg"), round(self.ui.get("move_frac") or 0, 1),
-                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups),
+                self.ui.get("bp_page"), self.ui.get("update_to"), bp, band, panel.LAYOUT.view, len(panel.LAYOUT.groups), mem,
                 self.ui.get("hdr_alert"), (self.ui.get("phone_qr") or {}).get("url"),
                 self._live_sig([self.ui["page"]] + ([e["page"] for w in ("left", "right") for e in panel.SIDES[w]]
                                                     if panel.SIDES_ON and panel.side_count() else [])))
@@ -1782,6 +1860,7 @@ def main():
     plug = sdplugins.Host(HOME, log, VERSION)
     deck.plugins = panel.PLUGINS = plug
     _sdm.PLUGIN_LOOKUP = plug.plugin_for_action
+    _sdm.LOCKED = plug.locked_name          # plugins the Marketplace locked: their keys say they run only in the app
     from handdeck import iconpacks as _ipk                  # the pictures on your Stream Deck's keys come along
     _sdm.PICTURES = lambda raw, rel, name, tags: _ipk.keep_picture(HOME, raw, rel, name, tags)
     if plug.mans:
@@ -1842,7 +1921,7 @@ def main():
         model.CUSTOM_GROUPS = {"handdeck": model.parse_order(cfg.get("hd_order")),
                                "streamdeck": model.parse_order(cfg.get("sd_order"))}
         panel.relayout(deck.ui["page"])
-        if deck.ui["page"] not in ("SET", "BPLIST") and deck.ui["page"] not in model.PAGES:
+        if deck.ui["page"] not in model.SPECIAL and deck.ui["page"] not in model.PAGES:
             deck.ui["page"] = model.first_page()
             panel.LAYOUT.show_tab(model.tab_of(deck.ui["page"]))
         deck.ctx = None
@@ -2141,6 +2220,8 @@ def main():
     try:
         SOUNDS.add(alerts.make_sounds(os.path.join(ROOT, "input")))
         SOUNDS.add({"click": deck.click})
+        from handdeck import memory as _memory
+        SOUNDS.add(_memory.make_sounds(os.path.join(ROOT, "input")))      # MEMORY: a pair, all pairs
     except OSError as e:
         log("alert sounds: %r" % e)
     from handdeck import voices

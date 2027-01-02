@@ -324,7 +324,7 @@ SIDES_ON = True          # HandDeck turns them off while the panel is on the arm
 
 
 def side_pages_ok(name):
-    return name in model.PAGES and name not in ("SET", "BPLIST")
+    return name in model.PAGES and name not in model.SPECIAL
 
 
 def _side_default(taken):
@@ -413,7 +413,7 @@ def _side_hit(e, u, v):
     """A tap on a side page: its tab bar (no RECENTER, SET, PHONE or BLUEPRINTS there) or a key."""
     L = e["layout"]
     for name, (x0, y0, x1, y1) in L.tabs.items():
-        if name in ("RECENTER", "SET", "PHONE", model.BP_TAB):
+        if name in ("RECENTER", "SET", "PHONE", model.BP_TAB, model.MEM_TAB):
             continue
         if x0 <= u <= x1 and y0 <= v <= y1:
             return ("tab", name)
@@ -466,9 +466,10 @@ def _render_side(e, num, ui, frame, allowed, status):
         b = L.tabs.get(name)
         if b:
             d.rectangle((b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2), fill=BG)
-    bpb = L.tabs.get(model.BP_TAB)
-    if bpb:                                  # BLUEPRINTS stays on the panel itself
-        d.rounded_rectangle(bpb, radius=10, fill=BG, outline=EMPTY, width=1)
+    for t in (model.BP_TAB, model.MEM_TAB):  # BLUEPRINTS and MEMORY stay on the panel itself
+        bpb = L.tabs.get(t)
+        if bpb:
+            d.rounded_rectangle(bpb, radius=10, fill=BG, outline=EMPTY, width=1)
     return img
 
 
@@ -495,6 +496,7 @@ def _draw_handles(img, ui, x_main):
             d.line((cx + sx * 4, cy, cx + sx * 4, cy + sy * L), fill=c, width=10)
 SET_ROWS = 3      # settings per SET page; the 4th row pages through them
 BP = None         # the BLUEPRINTS store (bpstore.Blueprints), set by HandDeck
+MEM = None        # the MEMORY game (memory.Memory), set by HandDeck when its page first opens
 BP_ROWS = 8       # rows on a BLUEPRINTS page (its name and number are in the page's header)
 # the parts of the BLUEPRINTS list, each on pages of its own: key, the pages' name, the name GO TO says
 BP_PARTS = {"mission": ("THIS MISSION CAN GIVE", "MISSION"), "recent": ("RECENTLY RECEIVED", "RECENT"),
@@ -816,6 +818,10 @@ def _render(ui, frame, allowed, status):
         _render_bplist(d, img, ui, frame)
         _long_toast(d, ui)
         return img
+    if ui["page"] == model.MEM_TAB:          # MEMORY: with the game linked or not
+        _render_memory(d, img, ui)
+        _long_toast(d, ui)
+        return img
     if status not in ("streaming", "demo"):
         _render_connecting(d, img, status)
         return img
@@ -925,7 +931,8 @@ def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):
             n = PLUGINS.multi_state(btn.get("ctx"), btn.get("state", 0))
             b = dict(btn, icon=btn["icons"][n] or btn.get("icon"))
         ready = kind != "multi" or btn.get("ready")
-        _draw_sd_key(d, img, box, b, hov, prs, None if ready else "ADD ITS PLUGINS", dim=not ready,
+        note = None if ready else ("STREAM DECK APP ONLY" if btn.get("locked") else "ADD ITS PLUGINS")
+        _draw_sd_key(d, img, box, b, hov, prs, note, dim=not ready,
                      badge="ui_plugin" if kind == "multi" else None,
                      sub={"open": "OPEN", "web": "WEBSITE", "multi": "MULTI ACTION"}[kind])
         return
@@ -1058,7 +1065,7 @@ def _grey_note(btn):
     why = btn.get("why")
     if why:
         return {"KEY PRESSES": "HAS KEY PRESSES", "GAME STEPS": "HAS GAME ACTIONS", "STREAM DECK STEPS": "STREAM DECK ONLY",
-                "NO STEPS": "NO STEPS", "DIAL": "DIAL: NOT YET"}.get(why, why)
+                "NO STEPS": "NO STEPS", "DIAL": "DIAL: NOT YET", "LOCKED": "STREAM DECK APP ONLY"}.get(why, why)
     if str(btn.get("action") or "").startswith("com.elgato.streamdeck."):
         return "STREAM DECK ONLY"
     return "OTHER PLUGIN"
@@ -1769,6 +1776,112 @@ def _render_bplist(d, img, ui, frame):
             if hold and hold[0] == ("btn", i):
                 frac = max(0.0, min(1.0, hold[1]))
                 d.rounded_rectangle((bx0 + 4, by1 - 14, bx0 + 4 + (bx1 - bx0 - 8) * frac, by1 - 6), radius=4, fill=HOLD_RED)
+
+
+def _mem_col(name):
+    """A card picture's colour: a darker one on a light theme, so it still stands out."""
+    from . import memory
+    c = memory.PIC_COL.get(name, (200, 200, 200))
+    if sum(BG[:3]) > 400:
+        c = tuple(int(v * 0.62) for v in c)
+    return _c(*c)
+
+
+def _render_memory(d, img, ui):
+    """MEMORY: twelve cards on the keys 0 to 11 (their backs, or the picture: gold edge while open, red for a
+    moment when the two differ, green with a tick once the pair is found); NEW GAME, MOVES, TIME and BEST below.
+    All pairs found: a band says in how many moves and how long."""
+    from . import memory
+    c = LAYOUT.grid4
+    m = MEM
+    if m is None:
+        _center(d, (c[0][0], c[0][1], c[15][2], c[15][3]), "MEMORY ISN'T READY", font(24), DIM)
+        return
+    now = m.clock()
+    hov, prs, hold = ui.get("hover"), ui.get("pressed"), ui.get("hold")
+    for i in range(memory.CARDS):
+        box = c[i]
+        x0, y0, x1, y1 = box
+        side = min(x1 - x0, y1 - y0)
+        f = m.face(i, now)
+        if f == "down":
+            h = hov == ("btn", i) and not m.done
+            p = prs == ("btn", i) and not m.done
+            d.rounded_rectangle(box, radius=14, fill=PRESS if p else TAB, outline=GOLD if h else EDGE, width=4 if h else 2)
+            ink = PRESS_INK if p else HANDLE
+            d.rounded_rectangle((x0 + 8, y0 + 8, x1 - 8, y1 - 8), radius=10, outline=ink, width=1)
+            s = max(12, int(side * 0.32))
+            img.alpha_composite(icons.get("mem_back", s, ink), (int((x0 + x1 - s) / 2), int((y0 + y1 - s) / 2)))
+            continue
+        edge = OK if f == "found" else HOLD_RED if f == "wrong" else GOLD
+        d.rounded_rectangle(box, radius=14, fill=MID, outline=edge, width=3)
+        own = m.picture(m.cards[i], x1 - x0 - 12, y1 - y0 - 12)       # a picture of your own (memory folder)
+        if own is not None:
+            img.alpha_composite(own, (int((x0 + x1 - own.width) / 2), int((y0 + y1 - own.height) / 2)))
+            d.rounded_rectangle(box, radius=14, outline=edge, width=3)
+        else:
+            s = max(16, int(side * 0.7))
+            img.alpha_composite(icons.get("mem_" + m.cards[i], s, _mem_col(m.cards[i])),
+                                (int((x0 + x1 - s) / 2), int((y0 + y1 - s) / 2)))
+        if f == "found":
+            if own is not None:                  # on a photo: the tick on a dark disc
+                d.ellipse((x1 - 38, y0 + 4, x1 - 6, y0 + 36), fill=(6, 16, 16, 230))
+            _tick(d, x1 - 32, y0 + 10, OK, 18)
+    # the bottom row: NEW GAME (held while a game is under way), MOVES, TIME, BEST (information only)
+    k = max(0.5, min(1.0, (c[12][3] - c[12][1]) / 130.0))     # small keys (Stream Deck Mini): smaller writing
+    fs = lambda n: max(11, int(n * k))                          # noqa: E731
+    playing = m.playing()
+    for i in (memory.NEW_GAME, memory.MOVES, memory.TIME, memory.BEST):
+        box = c[i]
+        x0, y0, x1, y1 = box
+        kh = y1 - y0
+        if i == memory.NEW_GAME:
+            h, p = hov == ("btn", i), prs == ("btn", i)
+            d.rounded_rectangle(box, radius=14, fill=PRESS if p else (ACCENT_DARK if m.done else TAB),
+                                outline=GOLD if (h or m.done) else (HOLD_RED if playing else EDGE), width=4 if h else 2)
+            ink = PRESS_INK if p else (GOLD if m.done else INK)
+            if not playing:
+                _center(d, box, "NEW GAME", font(fs(24)), ink)
+                continue
+            _center(d, (x0, y0, x1, y0 + kh * 0.6), "NEW GAME", font(fs(22)), ink)
+            lamp = COL["trigger"][1]                  # as on the other keys you hold: a ring and HOLD
+            ry = y1 - max(18, int(33 * k))
+            d.ellipse((x0 + 14, ry, x0 + 26, ry + 12), outline=lamp, width=2)
+            d.text((x0 + 33, ry - 4), "HOLD", font=font(fs(18)), fill=PRESS_INK if p else lamp)
+            if hold and hold[0] == ("btn", i):
+                frac = max(0.0, min(1.0, hold[1]))
+                d.rounded_rectangle((x0 + 4, y1 - 12, x0 + 4 + (x1 - x0 - 8) * frac, y1 - 5), radius=4, fill=HOLD_RED)
+            continue
+        d.rounded_rectangle(box, radius=14, outline=EDGE, width=1)
+        if i == memory.MOVES:
+            title, value, sub = "MOVES", str(m.moves), "%d OF %d PAIRS" % (len(m.found) // 2, memory.PAIRS)
+        elif i == memory.TIME:
+            title, value = "TIME", memory.clock_text(m.elapsed(now))
+            sub = "FINISHED" if m.done else ("TAP TWO CARDS" if not m.started else "")
+        else:
+            b = m.best
+            title, value = "BEST", str(b["moves"]) if b else "---"
+            sub = ("MOVES IN %s" % memory.clock_text(b["secs"])) if b else "NO GAME YET"
+        _center(d, (x0, y0 + 4, x1, y0 + kh * 0.28), title, font(fs(15)), DIM)
+        vc = GOLD if (i == memory.BEST and m.new_best and m.done) else INK
+        _center(d, (x0, y0 + kh * 0.24, x1, y0 + kh * 0.76), value, font(_fit_size(d, value, x1 - x0 - 16, fs(38), 14)), vc)
+        if sub:
+            _center(d, (x0, y0 + kh * 0.72, x1, y1 - 4), sub, font(_fit_size(d, sub, x1 - x0 - 12, fs(14), 10)), DIM)
+    if m.done:                                   # all pairs: how many moves, how long, and the best game
+        x0, y0, x1, y1 = c[4][0] - 6, c[4][1] + 6, c[7][2] + 6, c[7][3] - 6
+        band = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(band).rounded_rectangle((x0, y0 - 36, x1, y1 + 36), radius=20, fill=(6, 16, 16, 235),
+                                               outline=GOLD, width=3)
+        img.alpha_composite(band)
+        hh = y1 - y0 + 72
+        top = y0 - 36
+        _center(d, (x0, top + hh * 0.06, x1, top + hh * 0.34), "ALL PAIRS FOUND", font(fs(34)), GOLD)
+        line = "%d MOVES  \u00b7  %s" % (m.moves, memory.clock_text(m.elapsed(now)))
+        _center(d, (x0, top + hh * 0.36, x1, top + hh * 0.6), line, font(fs(26)), (235, 245, 240, 255))
+        b = m.best
+        note = "A NEW BEST!" if m.new_best else ("BEST: %d MOVES  \u00b7  %s" % (b["moves"], memory.clock_text(b["secs"])) if b else "")
+        _center(d, (x0, top + hh * 0.62, x1, top + hh * 0.8), note, font(fs(20)), (121, 224, 180, 255) if m.new_best else (170, 190, 186, 255))
+        _center(d, (x0, top + hh * 0.8, x1, top + hh * 0.96), "NEW GAME TO PLAY AGAIN", font(fs(15)), (170, 190, 186, 255))
 
 
 def calib_points():

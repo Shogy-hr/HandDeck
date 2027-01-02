@@ -108,7 +108,7 @@ WS_POPUP = 0x80000000
 WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE, WS_EX_TOPMOST = 0x00080000, 0x00000080, 0x08000000, 0x00000008
 SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
-SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0004, 0x0010
 ULW_ALPHA, AC_SRC_ALPHA = 2, 1
 TME_LEAVE = 2
 MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY = 0, 1
@@ -143,7 +143,9 @@ class DeskPanel:
         self._pic = None
         self._pic_posted = False
         self._size = (0, 0)              # window size now
-        self._drag = None
+        self._drag = None                # (the mouse, the panel's place, since when) while you move the panel
+        self._pic_waiting = False        # a picture came while you moved it: drawn when you let go
+        self._drag_moves = 0
         self._tracking = False
         self._dib = None
         self._thread = None
@@ -180,8 +182,9 @@ class DeskPanel:
         """The newest panel picture (PIL RGBA); drawn by the window's thread."""
         with self._lock:
             self._pic = img
-            post = not self._pic_posted
-            self._pic_posted = True
+            post = not self._pic_posted and self._drag is None    # while you move it: drawn once you let go
+            self._pic_posted = self._pic_posted or post
+            self._pic_waiting = self._drag is not None
         if post:
             self._post(WM_APP_PIC)
 
@@ -312,6 +315,24 @@ class DeskPanel:
             _u32.ShowWindow(self.hwnd, SW_HIDE)
             self._drag = None
 
+    def _drag_done(self):
+        """You let go of the panel: its place is kept, and a picture that came meanwhile is drawn now."""
+        took = time.time() - self._drag[2]
+        self._drag = None
+        self.q.put(("placed", self.pos[0], self.pos[1], self.scale))
+        if took > 0.4:                      # how smoothly it went (Šogi, 1.0.4-test.8: "as if it weighed 50 kg")
+            self.log("desktop panel: moved in %.1f s (%d mouse steps)" % (took, self._drag_moves))
+        with self._lock:
+            waiting, self._pic_waiting = self._pic_waiting, False
+        if waiting and self._pic is not None:
+            self._draw()
+        else:
+            self._push(self.pos)
+
+    @property
+    def dragging(self):
+        return self._drag is not None
+
     def _xy(self, lp):
         x = ctypes.c_short(lp & 0xFFFF).value
         y = ctypes.c_short((lp >> 16) & 0xFFFF).value
@@ -326,12 +347,14 @@ class DeskPanel:
                 if not self._tracking:
                     tme = TRACKMOUSEEVENT(ctypes.sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0)
                     self._tracking = bool(_u32.TrackMouseEvent(ctypes.byref(tme)))
-                if self._drag:
+                if self._drag:                  # only the window moves: its picture isn't blended again for each step
                     cur = wt.POINT()
                     _u32.GetCursorPos(ctypes.byref(cur))
-                    (cx, cy), (wx, wy) = self._drag
+                    (cx, cy), (wx, wy) = self._drag[:2]
                     self.pos = (wx + cur.x - cx, wy + cur.y - cy)
-                    self._push(self.pos)
+                    _u32.SetWindowPos(hwnd, None, self.pos[0], self.pos[1], 0, 0,
+                                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+                    self._drag_moves += 1
                     return 0
                 x, y = self._xy(lp)
                 self.q.put(("move", x, y))
@@ -345,14 +368,12 @@ class DeskPanel:
                 _u32.ReleaseCapture()
                 x, y = self._xy(lp)
                 if self._drag:
-                    self._drag = None
-                    self.q.put(("placed", self.pos[0], self.pos[1], self.scale))
+                    self._drag_done()
                 self.q.put(("up", x, y))
                 return 0
             if msg == WM_CAPTURECHANGED:
                 if self._drag:
-                    self._drag = None
-                    self.q.put(("placed", self.pos[0], self.pos[1], self.scale))
+                    self._drag_done()
                 return 0
             if msg == WM_MOUSELEAVE:
                 self._tracking = False
@@ -385,7 +406,8 @@ class DeskPanel:
                 if self.pos and _u32.GetAsyncKeyState(0x01) & 0x8000:     # the left button is still down
                     cur = wt.POINT()
                     _u32.GetCursorPos(ctypes.byref(cur))
-                    self._drag = ((cur.x, cur.y), self.pos)
+                    self._drag = ((cur.x, cur.y), self.pos, time.time())
+                    self._drag_moves = 0
                 return 0
             if msg == WM_TIMER:
                 if self.mode == "overlay" and self.visible:     # stay over the game (a game can push itself up)

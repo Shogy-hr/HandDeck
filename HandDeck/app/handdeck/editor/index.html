@@ -396,8 +396,10 @@ const fresh=k=>{const n=clone(k);if(n&&n.kind==="plugin"&&!n.ctx)n.ctx=newCtx();
 const plugOf=u=>PL.plugins.find(p=>p.uuid===u);const actOf=(u,a)=>{const p=plugOf(u);return p&&p.actions.find(x=>x.uuid===a)};
 const plIcon=(u,a)=>"/plugin-icon/"+encodeURIComponent(u)+"/"+encodeURIComponent(a)+".png";
 const SAMPLE=f=>{const x=DK.fields[f];if(!x)return "--";return x.kind==="Ratio01"||x.kind==="Gauge"?"100%":x.kind==="Bool"?"ON":x.kind==="Enum"?"···":"0"};
-function greyNote(k){const w=k.why;if(w)return {"KEY PRESSES":"HAS KEY PRESSES","GAME STEPS":"HAS GAME ACTIONS","STREAM DECK STEPS":"STREAM DECK ONLY","NO STEPS":"NO STEPS","DIAL":"DIAL: NOT YET"}[w]||w;
- return String(k.action||"").startsWith("com.elgato.streamdeck.")?"STREAM DECK ONLY":"OTHER PLUGIN"}
+function greyNote(k){const w=k.why;if(w)return {"KEY PRESSES":"HAS KEY PRESSES","GAME STEPS":"HAS GAME ACTIONS","STREAM DECK STEPS":"STREAM DECK ONLY","NO STEPS":"NO STEPS","DIAL":"DIAL: NOT YET","LOCKED":"STREAM DECK APP ONLY"}[w]||w;
+ if(lockedOf(k.action))return "STREAM DECK APP ONLY";return String(k.action||"").startsWith("com.elgato.streamdeck.")?"STREAM DECK ONLY":"OTHER PLUGIN"}
+/* a plugin of your Stream Deck app that the Marketplace locked (its files only the app can read): its keys stay grey here */
+function lockedOf(a){if(!HDL||!a)return null;const x=PL.app.find(p=>p.locked&&(a===p.uuid||a.startsWith(p.uuid+".")));return x?x.name:null}
 const hasAction=a=>PL.plugins.some(p=>!p.problem&&p.actions.some(x=>x.uuid===a&&x.keypad));
 function multiNeeds(k){if(!HDL)return [];const out=new Set();for(const l of k.lists||[])for(const x of l)if(x.action&&!hasAction(x.action))out.add(x.action);return [...out]}
 function keyEl(k){const e=document.createElement("div");
@@ -422,14 +424,15 @@ function keyEl(k){const e=document.createElement("div");
  if(k.kind==="foreign"){const note=greyNote(k);const u=k.icon&&iconUrl(k.icon);
   if(u){e.className="k sdk grey";const im=add("img","plk");im.alt="";im.src=u;im.onerror=()=>{im.style.visibility="hidden"};add("small","",note)}
   else{e.className="k foreign";add("b","",k.label||"");add("small","",note)}
-  e.title=k.why==="DIAL"?"a plugin's dial: HandDeck doesn't run plugins' dials yet":k.why?"a Multi Action with "+k.why.toLowerCase()+": HandDeck never presses keys or sends game actions as a macro (CIG's rules)":
+  const lk=lockedOf(k.action)||(k.why==="LOCKED"&&k.by);
+  e.title=lk?lk+" only runs in the Stream Deck app: the Stream Deck Marketplace locked it, so HandDeck can't run it":k.why==="DIAL"?"a plugin's dial: HandDeck doesn't run plugins' dials yet":k.why?"a Multi Action with "+k.why.toLowerCase()+": HandDeck never presses keys or sends game actions as a macro (CIG's rules)":
    String(k.action||"").startsWith("com.elgato.streamdeck.")?"a Stream Deck app action HandDeck doesn't do: greyed out":"a key of a Stream Deck plugin HandDeck doesn't have: greyed out; it works once you add that plugin (PLUGINS & ICONS)";return e}
- if(k.kind==="open"||k.kind==="web"||k.kind==="multi"){const u=k.icon&&iconUrl(k.icon);const miss=k.kind==="multi"?multiNeeds(k):[];
+ if(k.kind==="open"||k.kind==="web"||k.kind==="multi"){const u=k.icon&&iconUrl(k.icon);const miss=k.kind==="multi"?multiNeeds(k):[];const lk=[...new Set(miss.map(lockedOf).filter(Boolean))];
   e.className="k sdk"+(miss.length?" grey":"");if(u){const im=add("img","plk");im.alt="";im.src=u;im.onerror=()=>{im.style.visibility="hidden"};if(k.title)add("b","pt",k.title)}else add("b","",k.label||"");
-  add("small","",miss.length?"NEEDS PLUGINS":k.kind==="open"?"OPEN":k.kind==="web"?"WEBSITE":"MULTI ACTION");
+  add("small","",lk.length?"STREAM DECK APP ONLY":miss.length?"NEEDS PLUGINS":k.kind==="open"?"OPEN":k.kind==="web"?"WEBSITE":"MULTI ACTION");
   e.title=k.kind==="open"?"opens "+(splitCmd(k.path)[0].replace(/\\/g,"/").split("/").pop()||"it")+" on your PC (the first time HandDeck asks: hold the key)":
    k.kind==="web"?(k.bg?"sends a request to "+webName(k.url)+" (no browser)":"opens "+webName(k.url)+" in your browser"):
-   (miss.length?"a Multi Action: its plugins aren't in HandDeck yet ("+miss.length+")":"a Multi Action: its plugin steps run one after another")+(k.switch?"; a Switch: the next press runs its other list":"");return e}
+   (lk.length?"a Multi Action with "+lk.join(" and ")+", which only run in the Stream Deck app (the Stream Deck Marketplace locked them)":miss.length?"a Multi Action: its plugins aren't in HandDeck yet ("+miss.length+")":"a Multi Action: its plugin steps run one after another")+(k.switch?"; a Switch: the next press runs its other list":"");return e}
  const nav=(k.kind==="goto"||k.kind==="back")&&/^[<]|[>]$/.test(k.label||"");
  e.className="k "+(k.kind==="trigger"?"trig":k.kind==="toggle"?"toggle":k.kind==="pageinfo"?"info":nav?"nav":k.kind==="goto"?"goto":"special")+(k.hold?" hold":"");
  const u=iconUrl(iconOf(k));if(u&&!nav&&k.kind!=="pageinfo"){const i=add("span",isMine(k.icon)?"ic mine":"ic");i.style.setProperty("--u","url("+u+")")}
@@ -814,7 +817,7 @@ $("newPage").onclick=()=>{if(isSD()){if(D.pages.length>=40)return toast("A deck 
   let m=1;while(taken("PAGE "+m))m++;
   before();OWN.push({id:"OWN"+n,name:"PAGE "+m,keys:Array(16).fill(null)});page="OWN"+n}
  sel=null;CARDS=allCards();commit();$("pageName").focus();$("pageName").select();toast("A new page: give it a name, then drag cards onto its keys")};
-const taken=(v,but)=>pageNames().some(p=>p!==but&&pname(p)===v)||["SET","BLUEPRINTS","RECENTER"].includes(v);   // tab names in use
+const taken=(v,but)=>pageNames().some(p=>p!==but&&pname(p)===v)||["SET","BLUEPRINTS","RECENTER","MEMORY"].includes(v);   // tab names in use
 $("pageName").onchange=()=>{const v=isSD()?String($("pageName").value).toUpperCase().trim().slice(0,8):ownName($("pageName").value);
  if(!v){drawPageTools();return toast("A page needs a name")}if(v===pname(page))return;
  if(!isSD()&&taken(v,page)){drawPageTools();return toast("There is a tab called "+v+" already")}before();if(isSD())pg(page).label=v;else own(page).name=v;CARDS=allCards();commit()};
@@ -834,11 +837,15 @@ addEventListener("keydown",ev=>{if(ev.target.matches("input,select,textarea"))re
 function drawAll(){if(!pageNames().includes(page))page=pageNames()[0];drawDeckSel();drawTabs();drawGrid();drawPageTools();drawChips();drawCards();drawKeyBox();drawUsePl();$("undo").disabled=!past.length;$("redo").disabled=!future.length}
 /* "Use these plugins in HandDeck": grey keys of a Stream Deck profile whose plugins your Stream Deck app has, added in one go (the ones that look like they press keys start unticked) */
 const usePlOff=new Set(),usePlSeen=new Set();
-function usePlList(){if(!HDL||!isSD()||!D)return [];const need=new Map();
- for(const p of D.pages)for(const k of p.keys||[]){if(!k)continue;if(k.kind==="foreign"&&k.action&&!k.why&&!hasAction(k.action))need.set(k.action,(need.get(k.action)||0)+1);
-  if(k.kind==="multi")for(const a of multiNeeds(k))need.set(a,(need.get(a)||0)+1)}
+function usePlNeed(){const need=new Map();if(!HDL||!isSD()||!D)return need;
+ for(const p of D.pages)for(const k of p.keys||[]){if(!k)continue;if(k.kind==="foreign"&&k.action&&(!k.why||k.why==="LOCKED")&&!hasAction(k.action))need.set(k.action,(need.get(k.action)||0)+1);
+  if(k.kind==="multi")for(const a of multiNeeds(k))need.set(a,(need.get(a)||0)+1)}return need}
+function usePlList(){const need=usePlNeed();if(!need.size)return [];
  const out=[];for(const ap of PL.app){if(ap.added||ap.problem)continue;const acts=(ap.actions||[]).filter(a=>need.has(a));if(acts.length)out.push({p:ap,keys:acts.reduce((n,a)=>n+need.get(a),0)})}return out}
-function drawUsePl(){const b=$("usePl");if(!b)return;const list=usePlList();b.innerHTML="";b.classList.toggle("hidden",!list.length);if(!list.length)return;
+function usePlLocked(){const need=usePlNeed();const out=new Set();for(const a of need.keys()){const n=lockedOf(a);if(n)out.add(n)}return [...out]}
+function drawUsePl(){const b=$("usePl");if(!b)return;const list=usePlList(),locked=usePlLocked();b.innerHTML="";b.classList.toggle("hidden",!list.length&&!locked.length);
+ if(locked.length){const t=document.createElement("span");t.textContent=locked.join(", ")+": the Stream Deck Marketplace locked "+(locked.length===1?"this plugin":"these plugins")+", so only the Stream Deck app can run "+(locked.length===1?"it":"them")+". Their keys stay grey here.";b.appendChild(t)}
+ if(!list.length)return;
  for(const x of list)if(!usePlSeen.has(x.p.uuid)){usePlSeen.add(x.p.uuid);if(x.p.risky)usePlOff.add(x.p.uuid)}
  const n=list.reduce((a,x)=>a+x.keys,0);const t=document.createElement("b");t.textContent=n+" grey key"+(n===1?"":"s")+" here can work: your Stream Deck app has "+(list.length===1?"the plugin":"the plugins")+".";b.appendChild(t);
  for(const x of list){const l=document.createElement("label");l.className="chk";const c=document.createElement("input");c.type="checkbox";c.checked=!usePlOff.has(x.p.uuid);
@@ -925,7 +932,14 @@ function piShow(k){const row=$("piRow");if(!HDL||!k||k.kind!=="plugin"){piClose(
  api("pi",{ctx:k.ctx,plugin:k.plugin,action:k.action,page,col:sel%cols,row:Math.floor(sel/cols),title:k.title||null})
   .then(j=>{if(PIC===k.ctx)$("piFrame").src=j.url}).catch(e=>{PIC=null;row.classList.add("hidden");toast(e.message)})}
 function piClose(){PIC=null;$("piRow").classList.add("hidden");const f=$("piFrame");if(f.getAttribute("src")&&f.getAttribute("src")!=="about:blank")f.src="about:blank"}
-$("piFrame").onload=()=>{const f=$("piFrame");clearInterval(f._t);const fit=()=>{try{const d=f.contentDocument;if(d&&d.documentElement)f.style.height=Math.min(900,Math.max(160,d.documentElement.scrollHeight+8))+"px"}catch(e){}};fit();f._t=setInterval(fit,700)};
+/* the plugin's settings page's own height: the bottom of what it shows, not of the box it was given (a page whose
+   body fills 100% of its box grew it by 8 px every 0.7 s, up to 900: Šogi, 1.0.4-test.8, Star Citizen Status) */
+function piHeight(f){try{const d=f.contentDocument,w=d&&d.defaultView;if(!d||!d.body)return 0;const vh=f.clientHeight;let b=0;
+ const all=d.body.querySelectorAll("*");for(let i=0;i<all.length&&i<4000;i++){const el=all[i];const r=el.getBoundingClientRect();if(!r.width&&!r.height)continue;
+  const cs=w.getComputedStyle(el);if(cs.position==="fixed"||cs.display==="none")continue;if(r.height>=vh-2&&r.bottom<=vh+2)continue;
+  b=Math.max(b,r.bottom+(parseFloat(cs.marginBottom)||0)+w.scrollY)}
+ return b?Math.min(900,Math.max(160,Math.ceil(b)+14)):0}catch(e){return 0}}
+$("piFrame").onload=()=>{const f=$("piFrame");clearInterval(f._t);const fit=()=>{const h=piHeight(f);if(h&&Math.abs(h-f.clientHeight)>2)f.style.height=h+"px"};fit();f._t=setInterval(fit,700)};
 function packPick(k){const bar=$("packBar"),grid=$("packIcons");
  if(!HDL||!PL.packs.length){bar.classList.add("hidden");grid.classList.add("hidden");return}
  bar.classList.remove("hidden");const ps=$("packSel");

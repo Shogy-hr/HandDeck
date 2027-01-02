@@ -756,6 +756,100 @@ EMOTES = {
 DRAW.update(EMOTES)
 
 
+# --- MEMORY (memory.py): the pictures on its cards, filled shapes that read at a glance, and the back --------
+def _erase(p, fn):
+    """Draws fn with the pen clear (it cuts a gap into what is there), then the colour again."""
+    c, p.c = p.c, (0, 0, 0, 0)
+    try:
+        fn()
+    finally:
+        p.c = c
+
+
+def _ell(cx, cy, rx, ry, rot, t0, t1, n=36):
+    a = math.radians(rot)
+    out = []
+    for k in range(n + 1):
+        t = t0 + (t1 - t0) * k / n
+        x, y = rx * math.cos(t), ry * math.sin(t)
+        out.append((cx + x * math.cos(a) - y * math.sin(a), cy + x * math.sin(a) + y * math.cos(a)))
+    return out
+
+
+def _m_planet(p):        # a planet with a ring: the ring behind it, the planet, the ring in front
+    p.line(_ell(50, 52, 45, 13, -18, 0, 2 * math.pi), 6)
+    p.circle(50, 50, 25, fill=True)
+    front = _ell(50, 52, 45, 13, -18, 0.15, math.pi - 0.15)
+    _erase(p, lambda: p.line(front, 15))
+    p.line(front, 6)
+
+
+def _m_star(p):
+    pts = [(50 + (41 if k % 2 == 0 else 17) * math.cos(math.radians(-90 + 36 * k)),
+            54 + (41 if k % 2 == 0 else 17) * math.sin(math.radians(-90 + 36 * k))) for k in range(10)]
+    p.poly(pts)
+
+
+def _m_moon(p):          # a crescent
+    p.circle(48, 52, 36, fill=True)
+    _erase(p, lambda: p.circle(66, 40, 31, fill=True))
+
+
+def _m_comet(p):         # a head and its tail
+    p.poly([(56, 24), (76, 44), (14, 88)])
+    p.circle(67, 33, 16, fill=True)
+    _erase(p, lambda: p.line([(44, 30), (18, 56)], 6))
+    p.line([(40, 24), (22, 42)], 5)
+    p.line([(76, 58), (56, 80)], 5)
+
+
+def _m_rocket(p):        # a plain rocket (no ship of the game): nose, body, fins, window, flame
+    p.poly([(50, 8), (62, 26), (62, 62), (38, 62), (38, 26)])
+    p.poly([(38, 40), (24, 66), (38, 64)])
+    p.poly([(62, 40), (76, 66), (62, 64)])
+    _erase(p, lambda: p.circle(50, 34, 7, fill=True))
+    p.poly([(43, 68), (57, 68), (50, 90)])
+
+
+def _m_satellite(p):     # a body, two solar panels and a dish
+    p.rect(40, 40, 60, 62, fill=True, r=3)
+    for x0, x1 in ((6, 34), (66, 94)):
+        p.rect(x0, 42, x1, 60, 5, r=2)
+        p.line([((x0 + x1) / 2, 42), ((x0 + x1) / 2, 60)], 4)
+    p.line([(34, 51), (40, 51)], 5)
+    p.line([(60, 51), (66, 51)], 5)
+    p.line([(50, 40), (50, 26)], 5)
+    p.arc(50, 16, 12, 20, 160, 6)
+
+
+def _m_galaxy(p):        # two spiral arms round a bright middle
+    for turn in (0.0, math.pi):
+        pts = [(50 + (5 + 11 * t) * math.cos(t + turn), 50 + (5 + 11 * t) * math.sin(t + turn) * 0.8)
+               for t in [k * 0.12 for k in range(32)]]
+        p.line(pts, 7)
+    p.circle(50, 50, 9, fill=True)
+
+
+def _m_ufo(p):           # a flying saucer with its dome and lights
+    box = (*p.p(8, 48), *p.p(92, 72))
+    p.d.ellipse(box, fill=p.c)
+    p.d.pieslice((*p.p(30, 28), *p.p(70, 68)), 180, 360, fill=p.c)
+    _erase(p, lambda: p.line([(26, 48), (74, 48)], 5))
+    for x in (28, 50, 72):
+        _erase(p, lambda x=x: p.circle(x, 62, 4, fill=True))
+    p.line([(36, 76), (30, 88)], 5)
+    p.line([(64, 76), (70, 88)], 5)
+
+
+def _m_back(p):          # the back of a card: a small four-point spark
+    p.poly([(50, 18), (58, 42), (82, 50), (58, 58), (50, 82), (42, 58), (18, 50), (42, 42)])
+
+
+DRAW.update({"mem_planet": _m_planet, "mem_star": _m_star, "mem_moon": _m_moon, "mem_comet": _m_comet,
+             "mem_rocket": _m_rocket, "mem_satellite": _m_satellite, "mem_galaxy": _m_galaxy, "mem_ufo": _m_ufo,
+             "mem_back": _m_back})
+
+
 # StarDeck's field ids (Stream Deck keys) -> HandDeck's icons
 FIELD_ICON = {"ifcs_coupled": "decouple", "ifcs_cruise": "cruise", "doors_open": "doors", "doors_lock": "door_lock",
               "pwr_engines": "pwr_eng", "pwr_shields": "pwr_shld", "pwr_weapons": "pwr_wpn", "ifcs_g_safe": "g_safe",

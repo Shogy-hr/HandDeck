@@ -49,6 +49,23 @@ SD_VERSION = (7, 1)                 # the Stream Deck version HandDeck answers t
 RISKY = re.compile(r"hot ?keys?|key ?strokes?|key ?press|press(?:es)? keys|send ?keys|keyboard|macros?|"
                    r"multi.?actions?|key ?logic|auto ?click|simulat", re.I)
 MONITOR_EVERY = 3.0
+LOCK_MAGIC = b"ELGATO"          # a manifest the Stream Deck Marketplace locked: only the Stream Deck app can read it
+
+
+def is_locked(folder):
+    """A plugin folder whose manifest is locked (encrypted by the Stream Deck Marketplace): HandDeck can't run it, and
+    never tries to open it (Wave Link, Discord, StarDeck and others installed from the Marketplace, 2026)."""
+    try:
+        with open(os.path.join(folder, "manifest.json"), "rb") as f:
+            return f.read(len(LOCK_MAGIC)) == LOCK_MAGIC
+    except OSError:
+        return False
+
+
+def pretty(uuid):
+    """A name for a plugin HandDeck can't read: com.elgato.wave-link -> Wave Link."""
+    last = str(uuid).rsplit(".", 1)[-1].replace("-", " ").replace("_", " ").strip()
+    return " ".join(w[:1].upper() + w[1:] for w in last.split()) or str(uuid)
 
 
 def app_plugins_dir():
@@ -476,6 +493,7 @@ class Host:
         self._vis_dirty = False
         self.web = None               # set by HandDeck: () -> CUSTOMIZE HANDDECK's address (web-page plugins run from it)
         self.runs = []                # a Multi Action's steps still to come: (when, step ctx, userDesiredState or None)
+        self._locked, self._locked_at = {}, 0.0
         self.scan()
 
     # --- start and stop --------------------------------------------------------------------------------------
@@ -494,6 +512,8 @@ class Host:
 
     def stop(self):
         with self.lock:
+            self.enabled = False     # nothing starts again while HandDeck closes (1.0.4-test.8: ShoGy AFK started
+            self.closing = True      # once more between its stop and the host's, on a restart from the tray icon)
             procs = list(self.procs.values())
         for p in procs:
             self._kill(p, "HandDeck closes")
@@ -705,6 +725,30 @@ class Host:
             self.rev += 1
         return None
 
+    def locked_apps(self):
+        """The Stream Deck app's plugins the Marketplace locked: {uuid: name} (read again at most every 30 s)."""
+        now = time.time()
+        if now - self._locked_at < 30:
+            return self._locked
+        out = {}
+        ad = app_plugins_dir()
+        try:
+            for n in os.listdir(ad) if ad and os.path.isdir(ad) else []:
+                if n.lower().endswith(".sdplugin") and is_locked(os.path.join(ad, n)):
+                    out[n[:-len(".sdPlugin")]] = pretty(n[:-len(".sdPlugin")])
+        except OSError:
+            pass
+        self._locked, self._locked_at = out, now
+        return out
+
+    def locked_name(self, action):
+        """The name of the locked plugin a key's action belongs to (None: not one of those)."""
+        a = str(action or "")
+        for u, name in self.locked_apps().items():
+            if a == u or a.startswith(u + "."):
+                return name
+        return None
+
     def multi_state(self, ctx, first=0):
         """Which list of a Multi Action Switch runs next (0 or 1); first: the one the Stream Deck app was at."""
         e = self.store.data["keys"].get(ctx)
@@ -807,6 +851,8 @@ class Host:
                 "plugin": {"uuid": man.uuid, "version": man.version}}
 
     def _launch(self, proc):
+        if getattr(self, "closing", False):
+            return
         man = proc.man
         why = man.problem()
         if why:
@@ -1236,6 +1282,12 @@ class Host:
                         try:
                             m = Manifest(d)
                         except ValueError:
+                            if is_locked(d):              # said, so the player knows why its keys stay grey
+                                u = n[:-len(".sdPlugin")]
+                                app.append({"uuid": u, "name": pretty(u), "version": "", "author": "", "added": False,
+                                            "problem": "locked by the Stream Deck Marketplace: only the Stream Deck "
+                                                       "app can run it", "kind": None, "risky": False, "actions": [],
+                                            "locked": True})
                             continue
                         if m.uuid.startswith("com.elgato.") and not m.actions:
                             continue

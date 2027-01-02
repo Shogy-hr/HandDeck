@@ -150,6 +150,8 @@ PANELS = {"pilot": ("PILOT", "LAW", "SEAT"), "nav": ("LOC", "QT"), "mission": ("
           "ship": ("ALL", "DEF", "FUEL")}
 PANEL_LABEL = {"pilot": "PILOT", "nav": "NAVIGATION", "mission": "MISSION", "flight": "FLIGHT", "game": "GAME", "ship": "SHIP"}
 DISPLAY = ("gauge", "annunciator", "panel", "status", "foreign")
+LIVE = ("gauge", "annunciator", "panel", "status", "opmode", "quantum")   # keys that show the game: drawn again as it
+                                                                       # changes (a grey key shows nothing of it)
 
 
 def _field_label(fid):
@@ -256,9 +258,12 @@ PAGES["INFO"] = [                   # gauges, lights and panels: display only (a
 ]
 PAGES["MY"] = [None] * 16            # your own page: build it in the editor (shogy-hr.com/handdeck/editor/)
 # the tabs, in the order the bar shows them (the < > arrows page through them a group at a time): flying, on foot
-# and BLUEPRINTS always come first. BPLIST is the BLUEPRINTS page (its tab says BLUEPRINTS).
+# and BLUEPRINTS always come first. BPLIST is the BLUEPRINTS page (its tab says BLUEPRINTS). MEMGAME, the game of
+# pairs (memory.py, its tab says MEMORY), is always last.
 BP_TAB = "BPLIST"
-PAGE_ORDER = ["PILOT", "FOOT", BP_TAB, "SHIP", "WORK", "SOCIAL", "INFO", "MY"]
+MEM_TAB = "MEMGAME"
+SPECIAL = ("SET", BP_TAB, MEM_TAB)   # pages HandDeck draws itself (not keys of a page); never a side page
+PAGE_ORDER = ["PILOT", "FOOT", BP_TAB, "SHIP", "WORK", "SOCIAL", "INFO", "MY", MEM_TAB]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
 HD_PAGES, HD_ORDER, HD_GROUPS = PAGES, PAGE_ORDER, GROUPS
@@ -309,7 +314,7 @@ def set_deck(deck):
     SD_LABELS = {p["name"]: p["label"] for p in deck["pages"]}
     tabs = [p["name"] for p in deck["pages"] if p.get("tab", True)]
     first = [n for want in ("flight", "foot") for n in tabs if SD_ROLES.get(n) == want][:2]
-    SD_TABS = first + [BP_TAB] + [n for n in tabs if n not in first]
+    SD_TABS = first + [BP_TAB] + [n for n in tabs if n not in first and n != MEM_TAB] + [MEM_TAB]
     if STYLE == "streamdeck":
         set_style("streamdeck")
 
@@ -338,6 +343,8 @@ def shape():
 def tab_label(name):
     if name == BP_TAB:
         return "BLUEPRINTS"
+    if name == MEM_TAB:
+        return "MEMORY"
     return SD_LABELS.get(name, name) if STYLE == "streamdeck" else HD_LABELS.get(name, name)
 
 
@@ -769,7 +776,7 @@ def load_layout(path, log):
     for pid, name, _keys in own:                     # first the ids, so a key on any page may open one of them
         HD_PAGES[pid] = [None] * 16
         HD_LABELS[pid] = name
-        HD_ORDER.append(pid)
+        HD_ORDER.insert(HD_ORDER.index(MEM_TAB) if MEM_TAB in HD_ORDER else len(HD_ORDER), pid)   # MEMORY stays last
     n = 0
     targets = set(HD_PAGES)
     for name, keys in pages.items():
