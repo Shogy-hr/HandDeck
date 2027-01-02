@@ -69,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.7"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.8"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 
@@ -836,6 +836,10 @@ class Deck:
             if note:
                 self.toast("%s: %s" % (btn.get("label") or "PLUGIN", note))
             return "done"
+        if btn is not None and btn["kind"] == "multi":    # a Multi Action: its plugin steps, one after another
+            return self._press_multi(btn)
+        if btn is not None and btn["kind"] in ("open", "web"):   # the Stream Deck app's Open and Website keys
+            return self._press_open(btn, held)
         if btn is not None and btn["kind"] == "back":
             t = btn.get("target")
             self.ui["page"] = t if t in model.PAGES else self.prev.get(self.ui["page"], model.first_page())
@@ -951,6 +955,37 @@ class Deck:
         self.ui["hover"], self.ui["pressed"], self.ui["hold"] = hover, pressed, hold
         return result, nearest
 
+    def _press_multi(self, btn):
+        label = btn.get("label") or "MULTI ACTION"
+        if not btn.get("ready"):
+            self.toast("%s: ADD ITS PLUGINS IN CUSTOMIZE HANDDECK (PLUGINS & ICONS)" % label, 5)
+            return "done"
+        if self.plugins is None:
+            self.toast("%s: PLUGINS OFF" % label)
+            return "done"
+        from handdeck import streamdeck
+        lists = [[{"delay": st["delay"]} if "delay" in st else {"ctx": streamdeck.step_ctx(btn["ctx"], li, si),
+                                                              "state": st.get("state")}
+                  for si, st in enumerate(lst)] for li, lst in enumerate(btn.get("lists") or [])]
+        note = self.plugins.run_multi(btn["ctx"], lists, bool(btn.get("switch")), btn.get("state", 0))
+        if note:
+            self.toast("%s: %s" % (label, note))
+        return "done"
+
+    def _press_open(self, btn, held):
+        """Open and Website keys: a command HandDeck hasn't opened before needs a hold, once (the panel says what)."""
+        from handdeck import opener
+        home = self.cfg.get("home") or HOME
+        label = btn.get("label") or opener.name(btn).upper()
+        if opener.needs_ok(home, btn):
+            if not held:                 # the key's name, and the file that really runs (a name can say anything)
+                self.toast("%s: HOLD TO OPEN %s (HANDDECK ASKS ONCE)" % (label, opener.name(btn).upper()[:40]), 6)
+                return "hold"
+            opener.confirm(home, btn)
+        opener.run(btn, log, self.cfg.get("open_starter"))
+        self.toast("OPENING %s" % label, 3)
+        return "done"
+
     def open_bplist(self, part=None):
         """The BLUEPRINTS list at its first page, or at the first page of a part of it ("recent", say). You leave it
         by the tab bar: < BACK is a page back (Šogi, 1.0.4-test.6: BACK threw him out of the list)."""
@@ -977,6 +1012,11 @@ class Deck:
             return 3.0                     # EMPTY LIST: three seconds (Šogi, 1.0.4-test.6: not by a slip)
         if target and target[0] == "bprow":
             return max(self.cfg["hold_s"], 1.0)      # a blueprint row: never marked by a brush
+        if target and target[0] == "btn" and self.ui["page"] in model.PAGES:
+            p = model.PAGES[self.ui["page"]]
+            b = p[target[1]] if isinstance(target[1], int) and 0 <= target[1] < len(p) else None
+            if b and b.get("kind") in ("open", "web"):
+                return max(self.cfg["hold_s"], 1.5)  # the first time an Open key opens something: a real hold
         return self.cfg["hold_s"]
 
     def _label(self, i):
@@ -1027,6 +1067,8 @@ class Deck:
                     continue
                 if b.get("kind") == "plugin":
                     ctxs.append(b["ctx"])
+                if b.get("kind") == "multi" and b.get("switch") and self.plugins is not None:
+                    anim.append(("multi", b["ctx"], self.plugins.multi_state(b["ctx"], b.get("state", 0))))
                 ic = b.get("icon")
                 if ic and icons.animated(ic):
                     anim.append(icons.frame_no(ic))
@@ -1821,6 +1863,13 @@ def main():
                     keys.append({"ctx": b["ctx"], "plugin": b["plugin"], "action": b["action"], "page": name,
                                  "col": i % pc, "row": i // pc, "title": b.get("title"), "icon": b.get("icon"),
                                  "settings": b.get("settings")})
+                elif b and b.get("kind") == "multi" and b.get("ctx"):
+                    for li, lst in enumerate(b.get("lists") or []):
+                        for si, st in enumerate(lst):
+                            if st.get("plugin"):
+                                keys.append({"ctx": _sdm.step_ctx(b["ctx"], li, si), "plugin": st["plugin"],
+                                             "action": st["action"], "page": name, "col": i % pc, "row": i // pc,
+                                             "settings": st.get("settings"), "in_multi": True})
         plug.set_layout(keys, cols if model.STYLE == "streamdeck" else 4, rows if model.STYLE == "streamdeck" else 4)
         if keys:
             log("plugins: %d key(s) of %d plugin(s) on the pages" % (len(keys), len({k["plugin"] for k in keys})))
@@ -1841,6 +1890,9 @@ def main():
                 for b in model.PAGES.get(name, []):
                     if b and b.get("kind") == "plugin":
                         vis.add(b["ctx"])
+                    elif b and b.get("kind") == "multi" and b.get("ctx"):    # its steps show with it
+                        vis.update(_sdm.step_ctx(b["ctx"], li, si) for li, lst in enumerate(b.get("lists") or [])
+                                   for si, st in enumerate(lst) if st.get("plugin"))
             plug.set_visible(vis)
             plug.hold({c for c in (deck.plugin_ctx(t) for t in held if t) if c}, now)
             plug.tick(now)
@@ -2012,6 +2064,12 @@ def main():
         if kind == "sound_test":
             log("sound check (Customize HandDeck): %s on %s" % (sound_check() or "no sound",
                                                                cfg["sound_out"] or "Windows' default output"))
+            return
+        if kind == "plugins":                          # a plugin added or removed: its keys work (or go grey) now
+            model.reset_layout()
+            model.load_layout(os.path.join(HOME, "layout.json"), log)
+            load_deck()
+            apply_layout()
             return
         if kind == "deck":
             vals = (("layout", "streamdeck"), ("sd_source", "file"))

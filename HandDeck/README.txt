@@ -219,7 +219,10 @@ game's rules (HandDeck marks plugins that look like it). Add only plugins you tr
 Then on KEYS: Cards > PLUGINS, drag one onto a key, set it up in the plugin's own settings below the key (its
 settings page, as in the Stream Deck app), give it a title or an icon if you like, and SAVE TO HANDDECK. A Stream
 Deck profile you open (or MY STREAM DECK) brings its plugin keys along, with their settings, when HandDeck has
-those plugins; without them they show greyed out.
+those plugins; without them they show greyed out, with their picture, and keep their settings: they work as soon
+as you add the plugin. When your Stream Deck app has the plugins of such grey keys, KEYS says so above the keys:
+tick the ones you want (plugins that look like they press keys start unticked) and USE THESE PLUGINS IN HANDDECK
+adds them in one go.
 Plugins in JavaScript (most of today's) run on Node.js: HandDeck fetches Node.js 24 once from nodejs.org (about
 34 MB, HandDeck\runtime), checks it by its SHA-256 and only then uses it. Plugins that are a Windows program run
 as they are; older web-page plugins run in Microsoft Edge with no window (from HandDeck, on this PC only). Dials
@@ -243,9 +246,21 @@ send anything to the game. SET > STREAM DECK says where the pages come from:
                   right-click > Import Stream Deck profile ... and pick a .streamDeckProfile (in the Stream Deck
                   app: the profile's menu > Export) or a deck.json. HandDeck reads only that file, saves it as
                   deck.json and shows it at once (LAYOUT: STREAM DECK, STREAM DECK: DECK.JSON). StarDeck's keys
-                  work, and keys of plugins HandDeck has; keyboard shortcuts, multi-actions and keys of other
-                  plugins show greyed out.
+                  work, and keys of plugins HandDeck has; keyboard shortcuts and keys of other plugins show
+                  greyed out.
   STANDARD ...    StarDeck's own pages for that Stream Deck model
+The Stream Deck app's own keys that work in HandDeck too:
+  OPEN            opens a program, a file, a folder or a shortcut on this PC (the same command, its arguments
+                  too). The first time a key opens something HandDeck asks: hold the key (the panel says which file
+                  runs). After that it opens at once; the ones you confirmed are in HandDeck\opened.json.
+  WEBSITE         opens the page in your browser (or, "access in background", sends the request without one:
+                  that needs a hold the first time too).
+  MULTI ACTION    its steps one after another, as the Stream Deck app runs them: plugin actions (when HandDeck
+                  has their plugins) and waits. A MULTI ACTION SWITCH runs one list, the next press the other,
+                  and shows the picture of the one it runs next. A Multi Action with a key press (Hotkey, Text)
+                  or a game action stays greyed out: HandDeck never presses keys, and never sends game actions as
+                  a macro (CIG's rules).
+Keyboard shortcuts (Hotkey, Text), Switch Profile and the plugins' dials (Stream Deck +) stay greyed out.
 The pictures you put on your Stream Deck's keys come along with MY STREAM DECK, an imported profile or one opened
 in CUSTOMIZE HANDDECK: HandDeck keeps them in its own icon pack "My Stream Deck keys" (HandDeck\iconpacks), so the
 same key shows the same picture on HandDeck. They stay on your PC.
@@ -511,7 +526,7 @@ HandDeck keeps its own list: at the first start it reads all your old game logs 
 RECORDS - PLEASE STAND BY, with a bar), then only the new ones, and follows Game.log live. The list is saved per
 game branch in this folder (blueprints_LIVE.json, blueprints_PTU.json); the Fabrication Kiosk on shogy-hr.com
 can import it. EMPTY LIST (after a wipe) empties it: from then on only blueprints you receive count. Touch it and
-it says what it does; hold it 3 s to empty the list. For 30 s the key says UNDO: tap it and the list is back as it
+it says what it does; hold it 3 s to empty the list. For 59 s the key says UNDO: tap it and the list is back as it
 was (with anything the game gave you in between).
 Which mission gives which blueprints comes from the game's files, in a table on shogy-hr.com that HandDeck
 downloads and keeps for offline use. Blueprints received before your oldest saved log are not known. Ship parts are

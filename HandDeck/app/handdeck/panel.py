@@ -911,10 +911,23 @@ def _draw_cell(d, img, ui, frame, allowed, page, i, box, data, sd):
         _draw_plugin_key(d, img, box, btn, hov, prs)
         return
     if kind == "foreign":
+        if btn.get("icon"):                  # the picture you gave it on your Stream Deck, greyed out
+            _draw_sd_key(d, img, box, btn, False, False, _grey_note(btn), dim=True)
+            return
         x0, y0, x1, y1 = box
         d.rounded_rectangle(box, radius=14, outline=EMPTY, width=2)
         _center(d, (x0, y0 + 10, x1, y1 - 30), btn.get("label") or "", font(19), DIM)
-        _center(d, (x0, y1 - 32, x1, y1 - 8), "OTHER PLUGIN", font(13), HANDLE)
+        _center(d, (x0, y1 - 32, x1, y1 - 8), _grey_note(btn), font(13), HANDLE)
+        return
+    if kind in ("open", "web", "multi"):     # the Stream Deck app's Open and Website keys, a Multi Action
+        b = btn
+        if kind == "multi" and btn.get("icons") and PLUGINS is not None:
+            n = PLUGINS.multi_state(btn.get("ctx"), btn.get("state", 0))
+            b = dict(btn, icon=btn["icons"][n] or btn.get("icon"))
+        ready = kind != "multi" or btn.get("ready")
+        _draw_sd_key(d, img, box, b, hov, prs, None if ready else "ADD ITS PLUGINS", dim=not ready,
+                     badge="ui_plugin" if kind == "multi" else None,
+                     sub={"open": "OPEN", "web": "WEBSITE", "multi": "MULTI ACTION"}[kind])
         return
     if btn["kind"] == "pageinfo":            # which page of how many, across two keys
         if i > 0 and page[i - 1] is btn:
@@ -1038,6 +1051,53 @@ def plugin_key_picture(ctx, px=144):
         img.alpha_composite(_scaled(v["pic"], px, False), (0, 0))
     _plugin_title(ImageDraw.Draw(img), v, 0, 0, px)
     return img
+
+
+def _grey_note(btn):
+    """What a grey key says under its name: why HandDeck can't do it."""
+    why = btn.get("why")
+    if why:
+        return {"KEY PRESSES": "HAS KEY PRESSES", "GAME STEPS": "HAS GAME ACTIONS", "STREAM DECK STEPS": "STREAM DECK ONLY",
+                "NO STEPS": "NO STEPS", "DIAL": "DIAL: NOT YET"}.get(why, why)
+    if str(btn.get("action") or "").startswith("com.elgato.streamdeck."):
+        return "STREAM DECK ONLY"
+    return "OTHER PLUGIN"
+
+
+def _draw_sd_key(d, img, box, btn, hov, prs, note=None, dim=False, badge=None, sub=None):
+    """A key from a Stream Deck profile (Open, Website, a Multi Action, a grey key of a plugin HandDeck hasn't): the
+    picture you gave it on the Stream Deck, as a Stream Deck shows it (your title over it), else its name."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    d.rounded_rectangle(box, radius=14, fill=None if dim else COL[model.OFF][0],
+                        outline=GOLD if hov else (EMPTY if dim else EDGE), width=4 if hov else 2)
+    side = max(20, min(x1 - x0, y1 - y0) - 12)
+    px, py = (x0 + x1) // 2 - side // 2, (y0 + y1) // 2 - side // 2
+    pic = icons.get(btn["icon"], side, INK) if btn.get("icon") else None
+    if pic is not None:
+        im = _scaled(pic, side, bool(prs))
+        if dim:
+            im = im.copy()
+            im.putalpha(im.getchannel("A").point(lambda a: a * 35 // 100))
+        img.alpha_composite(im, (px, py))
+        if btn.get("title") and btn.get("kind") != "foreign":
+            _plugin_title(d, {"title": btn["title"], "show": True, "size": 11, "align": "bottom"}, px, py, side)
+    else:
+        if prs:
+            d.rounded_rectangle((px, py, px + side, py + side), radius=max(4, side // 9), fill=PRESS)
+        ink = DIM if dim else (PRESS_INK if prs else INK)
+        label = btn.get("label") or ""
+        _center(d, (x0 + 6, y0 + 10, x1 - 6, y1 - (34 if (sub or note) else 10)), label,
+                font(_fit_size(d, label, x1 - x0 - 16, 21, 12)), ink)
+        if sub and not note:
+            _center(d, (x0, y1 - 34, x1, y1 - 12), sub, font(13), DIM if dim or not prs else PRESS_INK)
+    if note:
+        _shade(img, (x0 + 6, y1 - 30, x1 - 6, y1 - 6), 8, 170)
+        _center(d, (x0 + 6, y1 - 30, x1 - 6, y1 - 6), note, font(_fit_size(d, note, x1 - x0 - 20, 14, 10)),
+                HANDLE if dim else WARN)
+    if badge:
+        ic = icons.get(badge, 18, HANDLE)
+        if ic is not None:
+            img.alpha_composite(ic, (x0 + 7, y0 + 7))
 
 
 def _draw_plugin_key(d, img, box, btn, hov, prs):

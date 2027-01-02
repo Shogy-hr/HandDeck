@@ -107,6 +107,7 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 .share input{flex:1 1 220px}
 .how{background:#0c2b2a;border:2px solid #3fb6a4;border-radius:8px;padding:10px 14px;margin-top:10px;color:#cfe5e1;font-size:15.5px}
 .banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#2a2b12;border:2px solid var(--gold);border-radius:10px;padding:10px 14px;margin:0 0 14px;color:#f6ecb2}
+.banner label.chk{display:flex;align-items:center;gap:6px;font-size:14.5px}
 .banner b{flex:1 1 260px}
 #trash{position:fixed;left:50%;bottom:22px;transform:translate(-50%,calc(100% + 60px));z-index:40;background:#3a1612;border:2px dashed var(--warn);color:#ffd0c8;border-radius:14px;padding:14px 26px;font:700 16px var(--ff);letter-spacing:.08em;text-transform:uppercase;transition:transform .15s}
 #trash.show{transform:translate(-50%,0)}
@@ -141,6 +142,12 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 .k .pch i:first-child{background:var(--acc);color:#1d1a08;border-color:var(--acc)}
 .k .pln{width:80%;height:.9cqw;background:var(--edge);border-radius:1cqw;margin-top:1cqw;opacity:.7}.k .pln.s{width:50%}
 .k.foreign{--kb:transparent;border-style:dashed;--kf:var(--dim)}
+.k.sdk{--kb:#0a1515;padding:0;overflow:hidden}
+.k.sdk .plk{position:absolute;top:6%;left:50%;transform:translateX(-50%);height:88%;aspect-ratio:1;border-radius:1.2cqw;object-fit:cover}
+.k.sdk b.pt{position:absolute;left:4%;right:4%;bottom:9%;text-transform:none;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000;font-size:calc(2.2cqw * var(--ks,1))}
+.k.sdk small{left:auto;right:1cqw;top:.5cqw;bottom:auto;color:var(--dim);text-shadow:0 0 3px #000}
+.k.sdk.grey{--kb:transparent;border-style:dashed}.k.sdk.grey .plk{opacity:.35}
+.card .k.sdk b.pt{font-size:11px}
 .card .k.disp b,.card .k.panelk b{font-size:11px}.card .k .gv{font-size:14px}.card .k .pch i{font-size:8px;padding:1px 3px}.card .k.lamp b{font-size:13px;border-width:2px}
 .card .k .gring,.card .k .garc{border-width:2px;font-size:9px}.card .k .pln{height:3px}
 .ghost .k.disp b,.ghost .k.panelk b{font-size:12px}.ghost .k .gv{font-size:16px}.ghost .k.lamp b{font-size:16px;border-width:3px}.ghost .k .pch i{font-size:9px;padding:1px 3px}.ghost .k .gring,.ghost .k .garc{border-width:3px;font-size:10px}
@@ -229,6 +236,7 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 60px}
 <div class="banner hidden" id="shared"><b id="sharedText"></b><button class="btn gold" id="sharedLoad">Open it</button><button class="btn" id="sharedNo">Keep mine</button></div>
 <p class="intro">A virtual HandDeck. <b>Drag a card onto a key</b> to put it there, drag a key onto another key to <b>swap</b> them, or onto a tab to move it to that page. Tap a key to rename it or change it. Pick <b>Deck</b> at the top for the shape of any Stream Deck (+, XL, MK.2, Mini, Neo, + XL), start from StarDeck's pages for it, or <b>open your own Stream Deck profile</b>. Your work stays in this browser; share it as a link or download it for HandDeck.</p>
 <div class="deckrow"><button class="btn" id="profBtn">Open Stream Deck profile…</button><input type="file" id="profFile" accept=".streamDeckProfile,.zip,.json" class="hidden"><span class="src" id="deckSrc"></span></div>
+<div class="banner hidden" id="usePl"></div>
 <div class="ed">
  <section class="stage">
   <div class="hd" id="hd">
@@ -388,6 +396,10 @@ const fresh=k=>{const n=clone(k);if(n&&n.kind==="plugin"&&!n.ctx)n.ctx=newCtx();
 const plugOf=u=>PL.plugins.find(p=>p.uuid===u);const actOf=(u,a)=>{const p=plugOf(u);return p&&p.actions.find(x=>x.uuid===a)};
 const plIcon=(u,a)=>"/plugin-icon/"+encodeURIComponent(u)+"/"+encodeURIComponent(a)+".png";
 const SAMPLE=f=>{const x=DK.fields[f];if(!x)return "--";return x.kind==="Ratio01"||x.kind==="Gauge"?"100%":x.kind==="Bool"?"ON":x.kind==="Enum"?"···":"0"};
+function greyNote(k){const w=k.why;if(w)return {"KEY PRESSES":"HAS KEY PRESSES","GAME STEPS":"HAS GAME ACTIONS","STREAM DECK STEPS":"STREAM DECK ONLY","NO STEPS":"NO STEPS","DIAL":"DIAL: NOT YET"}[w]||w;
+ return String(k.action||"").startsWith("com.elgato.streamdeck.")?"STREAM DECK ONLY":"OTHER PLUGIN"}
+const hasAction=a=>PL.plugins.some(p=>!p.problem&&p.actions.some(x=>x.uuid===a&&x.keypad));
+function multiNeeds(k){if(!HDL)return [];const out=new Set();for(const l of k.lists||[])for(const x of l)if(x.action&&!hasAction(x.action))out.add(x.action);return [...out]}
 function keyEl(k){const e=document.createElement("div");
  if(!k){e.className="k empty";const b=document.createElement("b");b.textContent="+";e.appendChild(b);return e}
  const add=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;e.appendChild(x);return x};
@@ -407,7 +419,17 @@ function keyEl(k){const e=document.createElement("div");
   add("span","pln");add("span","pln s");e.title="dial panel: tap it in VR for the next view (display only)";return e}
  if(k.kind==="opmode"){e.className="k disp";add("b","","OPER");add("span","gv","FLIGHT");e.title="operator mode: shows it, a press steps to the next";return e}
  if(k.kind==="status"){e.className="k disp";add("b","","TELEMETRY");add("span","gv","LINKED");e.title="the link to the game (display only)";return e}
- if(k.kind==="foreign"){e.className="k foreign";add("b","",k.label||"");add("small","","OTHER PLUGIN");e.title="a key of another Stream Deck plugin: HandDeck shows it, greyed out";return e}
+ if(k.kind==="foreign"){const note=greyNote(k);const u=k.icon&&iconUrl(k.icon);
+  if(u){e.className="k sdk grey";const im=add("img","plk");im.alt="";im.src=u;im.onerror=()=>{im.style.visibility="hidden"};add("small","",note)}
+  else{e.className="k foreign";add("b","",k.label||"");add("small","",note)}
+  e.title=k.why==="DIAL"?"a plugin's dial: HandDeck doesn't run plugins' dials yet":k.why?"a Multi Action with "+k.why.toLowerCase()+": HandDeck never presses keys or sends game actions as a macro (CIG's rules)":
+   String(k.action||"").startsWith("com.elgato.streamdeck.")?"a Stream Deck app action HandDeck doesn't do: greyed out":"a key of a Stream Deck plugin HandDeck doesn't have: greyed out; it works once you add that plugin (PLUGINS & ICONS)";return e}
+ if(k.kind==="open"||k.kind==="web"||k.kind==="multi"){const u=k.icon&&iconUrl(k.icon);const miss=k.kind==="multi"?multiNeeds(k):[];
+  e.className="k sdk"+(miss.length?" grey":"");if(u){const im=add("img","plk");im.alt="";im.src=u;im.onerror=()=>{im.style.visibility="hidden"};if(k.title)add("b","pt",k.title)}else add("b","",k.label||"");
+  add("small","",miss.length?"NEEDS PLUGINS":k.kind==="open"?"OPEN":k.kind==="web"?"WEBSITE":"MULTI ACTION");
+  e.title=k.kind==="open"?"opens "+(splitCmd(k.path)[0].replace(/\\/g,"/").split("/").pop()||"it")+" on your PC (the first time HandDeck asks: hold the key)":
+   k.kind==="web"?(k.bg?"sends a request to "+webName(k.url)+" (no browser)":"opens "+webName(k.url)+" in your browser"):
+   (miss.length?"a Multi Action: its plugins aren't in HandDeck yet ("+miss.length+")":"a Multi Action: its plugin steps run one after another")+(k.switch?"; a Switch: the next press runs its other list":"");return e}
  const nav=(k.kind==="goto"||k.kind==="back")&&/^[<]|[>]$/.test(k.label||"");
  e.className="k "+(k.kind==="trigger"?"trig":k.kind==="toggle"?"toggle":k.kind==="pageinfo"?"info":nav?"nav":k.kind==="goto"?"goto":"special")+(k.hold?" hold":"");
  const u=iconUrl(iconOf(k));if(u&&!nav&&k.kind!=="pageinfo"){const i=add("span",isMine(k.icon)?"ic mine":"ic");i.style.setProperty("--u","url("+u+")")}
@@ -517,7 +539,9 @@ function drawKeyBox(){const k=sel===null?null:slotsOf(page)[sel];$("keyBox").cla
  const F=k.field&&DK.fields[k.field];
  const t={trigger:"Sends the game action ",toggle:"A switch that shows on / off: ",goto:"Opens a page",back:"Goes back to the page before",pageinfo:"Shows the page name (does nothing when pressed)",master_mode:"Switches NAV / SCM and shows which is on",quantum:"Quantum drive: shows when it is ready",
   gauge:"Shows "+(F?F.long:"quantum travel")+". Display only: pressing it does nothing.",annunciator:"A warning light ("+(F?F.long:"")+"). Display only.",panel:"A dial panel like on a Stream Deck +: in VR, tap it for its next view. Display only.",
-  opmode:"Shows the operator mode; a press steps to the next mode.",status:"Shows the link to the game. Display only.",foreign:"A key of another Stream Deck plugin: HandDeck shows its name, greyed out.",
+  opmode:"Shows the operator mode; a press steps to the next mode.",status:"Shows the link to the game. Display only.",foreign:"A key of another Stream Deck plugin (or a Stream Deck app action HandDeck doesn't do): HandDeck shows its name and picture, greyed out. It works once you add its plugin.",
+  open:"The Stream Deck app's Open key: opens a program, file or folder on your PC. The first time HandDeck asks: hold the key.",web:"The Stream Deck app's Website key: opens a page in your browser.",
+  multi:"A Multi Action from your Stream Deck: its plugin steps and waits run one after another. Key presses and game actions never (CIG's rules).",
   plugin:"A key of a Stream Deck plugin: your press goes to the plugin and the key shows what the plugin sends. What the plugin does is up to the plugin and you. "}[k.kind]||k.kind;
  w.appendChild(document.createTextNode(t));if(k.kind==="trigger"||k.kind==="toggle"){const c=document.createElement("code");c.textContent=k.kind==="trigger"?k.action:k.field;w.appendChild(c);if(a)w.appendChild(document.createTextNode(" · "+a.group))}
  const plk=k.kind==="plugin";$("labelName").textContent=plk?"Title":"Label";$("label").classList.toggle("free",plk);$("label").maxLength=plk?40:12;
@@ -616,6 +640,24 @@ async function unzip(buf,want,bin){const dv=new DataView(buf);let e=buf.byteLeng
   const raw=method===0?data:await inflate(data);out[name]=bin&&bin(name)?raw:td.decode(raw)}
  return out}
 const PLUGIN="com.cloudimperiumgames.stardeck.",OPEN_CHILD="com.elgato.streamdeck.profile.openchild",BACK_TO_PARENT="com.elgato.streamdeck.profile.backtoparent";
+const SYS_OPEN="com.elgato.streamdeck.system.open",SYS_WEB="com.elgato.streamdeck.system.website",MULTI="com.elgato.streamdeck.multiactions.routine",MULTI_SWITCH="com.elgato.streamdeck.multiactions.routine2",MULTI_DELAY="com.elgato.streamdeck.multiactions.delay";
+const KEY_PRESSES=new Set(["com.elgato.streamdeck.system.hotkey","com.elgato.streamdeck.system.hotkeyswitch","com.elgato.streamdeck.system.text","com.elgato.streamdeck.system.multimedia"]);
+/* an Open key's command as the Stream Deck app keeps it -> [what, arguments]; short names for Open and Website keys */
+function splitCmd(c){c=String(c||"").trim();if(c[0]==='"'){const e=c.indexOf('"',1);return e>0?[c.slice(1,e).trim(),c.slice(e+1).trim()]:[c.replace(/"/g,"").trim(),""]}return [c,""]}
+function openName(c){const [t,a]=splitCmd(c);const m=/--processStart\s+"?([^\s"]+)/.exec(a);const b=m?m[1]:(t.replace(/\\/g,"/").replace(/\/+$/,"").split("/").pop()||t);return b.replace(/\.[^.]*$/,"")||b}
+function webName(u){u=String(u||"").trim();const m=/^[a-z][a-z0-9+.-]*:\/\/(?:www\.)?([^/:?#]+)/i.exec(u);return m?m[1]:u.split(":")[0]}
+const smallJ=(o,n)=>{try{return JSON.stringify(o).length<=(n||65536)}catch(e){return false}};
+function foreignKey(action,s,title){if(!(title||action))return null;const k={kind:"foreign",label:(title||action.split(".").pop()).slice(0,12).toUpperCase()};
+ if(ID_RE.test(action||"")){k.action=action;if(s&&typeof s==="object"&&Object.keys(s).length&&smallJ(s))k.settings=s}if(title)k.title=String(title).slice(0,80);return k}
+/* a Multi Action (or Multi Action Switch): its plugin steps and waits run one after another; a key press (Hotkey, Text) or a game action in it keeps it grey */
+function multiKey(a,title){const sw=a.UUID===MULTI_SWITCH;const label=(title||(sw?"MULTI SWITCH":"MULTI ACTION")).slice(0,12).toUpperCase();let why=null;const lists=[];
+ for(const lst of (a.Actions||[]).slice(0,sw?2:1)){const steps=[];for(const st of ((lst&&lst.Actions)||[]).slice(0,20)){const u=String((st&&st.UUID)||"");const s=st&&st.Settings&&typeof st.Settings==="object"?st.Settings:{};
+   if(u===MULTI_DELAY){const ms=Math.max(0,Math.min(60000,parseInt(s.delay)||0));steps.push({delay:ms})}
+   else if(u.startsWith(PLUGIN))why=why||"GAME STEPS";else if(KEY_PRESSES.has(u))why=why||"KEY PRESSES";else if(u.startsWith("com.elgato.streamdeck."))why=why||"STREAM DECK STEPS";
+   else if(ID_RE.test(u)){const x={action:u,settings:smallJ(s,16384)?s:{}};if(st.State===0||st.State===1)x.state=st.State;steps.push(x)}}
+  lists.push(steps)}
+ if(why||!lists.some(l=>l.some(x=>x.action)))return {kind:"foreign",label,why:why||"NO STEPS"};
+ const k={kind:"multi",label,lists,ctx:newCtx()};if(sw&&lists.length===2)k.switch=true;if(title)k.title=String(title).slice(0,80);if(sw&&(a.State===1))k.state=1;return k}
 const PANEL_OF={"encoder-pilot":"pilot","encoder-navigation":"nav","encoder-mission":"mission","encoder-instruments":"flight","encoder-game":"game","encoder-ship":"ship",pilot:"pilot",navigation:"nav",mission:"mission","flight-instrument":"flight",game:"game","ship-status":"ship"};
 const START_KEY={pilot:"pld_start",nav:"navd_start",mission:"msd_start",flight:"fd_start",game:"gmd_start",ship:"ssd_start"};
 const ROLES={flight:"flight",pilot:"flight",ship:"ship","on foot":"foot",foot:"foot",self:"foot",mining:"mining",salvage:"salvage",scanning:"scanning"};
@@ -626,7 +668,9 @@ function mapKey(action,s,title,names,folders){s=s||{};const F=DK.fields;
   if(p){const k={kind:"plugin",plugin:p.uuid,action,ctx:newCtx(),label:(title||action.split(".").pop()).slice(0,12).toUpperCase(),settings:s};if(title)k.title=String(title).slice(0,80);return k}}
  if(action===OPEN_CHILD){const t=folders[String(s.ProfileUUID||"").toLowerCase()];return t?{kind:"goto",target:t,label:(title||t).slice(0,12).toUpperCase()}:null}
  if(action===BACK_TO_PARENT)return {kind:"back",label:"< BACK"};
- if(!action.startsWith(PLUGIN))return action?{kind:"foreign",label:(title||action.split(".").pop()).slice(0,12).toUpperCase()}:null;
+ if(action===SYS_OPEN){const c=String(s.path||"").trim();return c?{kind:"open",path:c.slice(0,1000),label:(title||openName(c)||"OPEN").slice(0,12).toUpperCase()}:null}
+ if(action===SYS_WEB){const u=String(s.path||"").trim();if(!u)return null;const k={kind:"web",url:u.slice(0,2000),label:(title||webName(u)||"WEBSITE").slice(0,12).toUpperCase()};if(s.openInBrowser===false)k.bg=true;return k}
+ if(!action.startsWith(PLUGIN)){const k=foreignKey(action,s,title);if(k&&HDL)k.ctx=newCtx();return k}
  const a=action.slice(PLUGIN.length);
  if(a==="trigger"){const act=s.action_name;if(!act)return null;const x=actionOf(act);const k={kind:"trigger",action:act,label:((x&&x.label)||act.slice(0,12)).toUpperCase()};if(s.press_hold==="held")k.hold_ms=1500;if(DANGER.has(act))k.hold=true;return k}
  if(a==="state-toggle"){const f=s.field_id;return F[f]&&F[f].toggle?{kind:"toggle",field:f,label:F[f].label}:null}
@@ -650,8 +694,12 @@ function fromManifests(top,readPage){const model=(top.Device||{}).Model||"";let 
  const names=raw.map(([,pm],i)=>uniq((pm.Name||"PAGE "+(i+1)).trim()));const folders={};fraw.forEach(([id,pm],i)=>{folders[id]=uniq((pm.Name||"FOLDER "+(i+1)).trim())});
  const page=(name,pm,tab,pid)=>{const keys=Array(cols*rows).fill(null),dials=Array(nd).fill(null);
   for(const c of pm.Controllers||[])for(const [at,a] of Object.entries(c.Actions||{})){const [x,y]=at.split(",").map(Number);const st=a.States||[{}];const s0=st[Math.min(a.State||0,st.length-1)]||{};const title=s0.Title||a.Name;
-   const k=mapKey(a.UUID||"",a.Settings,title,names,folders);
-   if(k&&HDL&&typeof s0.Image==="string"&&s0.Image&&c.Type!=="Encoder"&&["trigger","toggle","goto","master_mode","quantum","plugin"].includes(k.kind)&&!k.icon)k._img=[pid,s0.Image,title||""];
+   const own=typeof s0.Title==="string"&&s0.Title.trim()?s0.Title:null;
+   let k=(a.UUID===MULTI||a.UUID===MULTI_SWITCH)&&c.Type!=="Encoder"?multiKey(a,own):(a.UUID===SYS_OPEN||a.UUID===SYS_WEB)?mapKey(a.UUID,a.Settings,own,names,folders):mapKey(a.UUID||"",a.Settings,title,names,folders);
+   if(k&&k.kind==="plugin"&&c.Type==="Encoder"){k=foreignKey(k.action,a.Settings,title);if(k)k.why="DIAL"}
+   if(k&&HDL&&c.Type!=="Encoder"&&["trigger","toggle","goto","master_mode","quantum","plugin","foreign","open","web","multi"].includes(k.kind)&&!k.icon){
+    if(k.switch){const im=[0,1].map(i=>(st[i]||{}).Image);if(im.some(v=>typeof v==="string"&&v))k._imgs=im.map(v=>typeof v==="string"&&v?[pid,v,title||""]:null)}
+    else if(typeof s0.Image==="string"&&s0.Image)k._img=[pid,s0.Image,title||""]}
    if(c.Type==="Encoder"){if(x<nd)dials[x]=k}else if(x<cols&&y<rows)keys[y*cols+x]=k}
   return {name,label:(SHORT[name.toLowerCase()]||name.toUpperCase()).slice(0,8),role:ROLES[name.trim().toLowerCase()]||null,tab,keys,dials}};
  const pages=raw.map(([id,pm],i)=>page(names[i],pm,true,id)).concat(fraw.map(([id,pm])=>page(folders[id],pm,false,id)));
@@ -668,7 +716,8 @@ async function openProfile(file){const buf=await file.arrayBuffer();
  before();D=deck;mode="sd";page=D.pages[0].name;sel=null;CARDS=allCards();commit();
  toast("Opened "+deck.name+": "+deck.pages.length+" pages"+(pics?", "+pics+" key picture"+(pics===1?"":"s")+" from your Stream Deck":""));$("name").value=deck.name.slice(0,40);ls.set("hd_name",$("name").value)}
 /* the pictures you put on your Stream Deck's keys come along (Customize HandDeck keeps them in its pack "My Stream Deck keys") */
-async function keyPictures(buf,deck,pre,lower){const all=[];for(const p of deck.pages)for(const k of (p.keys||[]).concat(p.dials||[]))if(k&&k._img){all.push(k)}
+async function keyPictures(buf,deck,pre,lower){const all=[];const sw=[];
+ for(const p of deck.pages)for(const k of (p.keys||[]).concat(p.dials||[])){if(k&&k._img)all.push(k);if(k&&k._imgs){sw.push(k);k._imgs.forEach((v,i)=>{if(v){const x={_img:v,_sw:[k,i]};all.push(x)}});delete k._imgs}}
  if(!HDL||!all.length){for(const k of all)delete k._img;return 0}
  const path=k=>{const mp=lower[(pre+"Profiles/"+k._img[0]+"/manifest.json").toLowerCase()];return mp?(mp.slice(0,-"manifest.json".length)+k._img[1]).toLowerCase():null};
  const want=new Set(all.map(path).filter(Boolean));let files={};try{files=await unzip(buf,n=>want.has(n.toLowerCase()),()=>true)}catch(e){}
@@ -676,7 +725,8 @@ async function keyPictures(buf,deck,pre,lower){const all=[];for(const p of deck.
  for(const k of all){const pth=path(k);const data=pth&&byLow[pth];if(data&&data.length<=4194304){
    if(!(pth in got)){try{const r=await fetch("/api/upload?kind=keypic&name="+encodeURIComponent(k._img[1].split("/").pop())+"&title="+encodeURIComponent(k._img[2].slice(0,60))+"&tag="+encodeURIComponent(deck.name||""),
      {method:"POST",headers:{"X-HandDeck-Token":HDL.t,"Content-Type":"application/octet-stream"},body:data});const j=await r.json();got[pth]=r.ok&&j.icon?j.icon:null}catch(e){got[pth]=null}}
-   if(got[pth]){k.icon=got[pth];n++}}delete k._img}
+   if(got[pth]){if(k._sw){const [m,i]=k._sw;m.icons=m.icons||[null,null];m.icons[i]=got[pth]}else k.icon=got[pth];n++}}delete k._img}
+ for(const m of sw)if(m.icons){m.icon=m.icons[m.state||0]||m.icons.find(Boolean)}
  if(n){try{plKeep(await api("plugins",{}))}catch(e){}}return n}
 function cleanDeck(d){if(!d||typeof d!=="object")return null;const cols=+d.cols,rows=+d.rows,nd=+(d.dials||0);if(!(cols>=1&&cols<=10&&rows>=1&&rows<=6&&nd>=0&&nd<=8))return null;
  const names=(d.pages||[]).filter(p=>p&&typeof p.name==="string").map(p=>p.name);const pages=[];
@@ -700,7 +750,14 @@ function clean(k,names){if(!k||typeof k!=="object")return null;const label=Strin
  else if(k.kind==="gauge"&&(DK.fields[k.field]||k.field==="qt")){o={kind:"gauge",field:k.field,label:label||k.field.toUpperCase(),look:["number","bar","fill","ring","arc"].includes(k.look)?k.look:"number"};if(Array.isArray(k.range)&&k.range.length===2&&k.range.every(x=>typeof x==="number"))o.range=k.range;if(typeof k.color==="string"&&/^#[0-9a-f]{3,8}$/i.test(k.color))o.color=k.color}
  else if(k.kind==="annunciator"&&DK.fields[k.field]&&String(k.field).startsWith("ann_"))o={kind:"annunciator",field:k.field,label:label||k.field.toUpperCase()};
  else if(k.kind==="panel"&&PANELS[k.panel]){o={kind:"panel",panel:k.panel,label:label||PANEL_LABEL[k.panel]};if(typeof k.start==="string")o.start=k.start.toUpperCase().slice(0,8)}
- else if(k.kind==="foreign")o={kind:"foreign",label};
+ else if(k.kind==="foreign"){o={kind:"foreign",label};if(ID_RE.test(k.action||"")){o.action=k.action;if(k.settings&&typeof k.settings==="object"&&smallJ(k.settings))o.settings=k.settings}
+  if(typeof k.why==="string")o.why=k.why.toUpperCase().slice(0,20);if(typeof k.title==="string")o.title=k.title.slice(0,80);if(/^[A-Za-z0-9_~.-]{4,80}$/.test(k.ctx||""))o.ctx=k.ctx}
+ else if(k.kind==="open"&&typeof k.path==="string"&&k.path.trim()&&k.path.length<=1000&&!/[\r\n]/.test(k.path)){o={kind:"open",path:k.path.trim(),label:label||"OPEN"};if(typeof k.title==="string")o.title=k.title.slice(0,80)}
+ else if(k.kind==="web"&&typeof k.url==="string"&&k.url.trim()&&k.url.length<=2000&&!/[\s]/.test(k.url)){o={kind:"web",url:k.url.trim(),label:label||"WEBSITE"};if(k.bg)o.bg=true;if(typeof k.title==="string")o.title=k.title.slice(0,80)}
+ else if(k.kind==="multi"&&/^[A-Za-z0-9_~.-]{4,80}$/.test(k.ctx||"")&&Array.isArray(k.lists)){const lists=k.lists.slice(0,2).map(l=>(Array.isArray(l)?l:[]).slice(0,20).map(x=>x&&typeof x.delay==="number"?{delay:Math.max(0,Math.min(60000,Math.round(x.delay)))}:
+   x&&ID_RE.test(x.action||"")&&!x.action.startsWith(PLUGIN)&&!x.action.startsWith("com.elgato.streamdeck.")?Object.assign({action:x.action,settings:x.settings&&typeof x.settings==="object"&&smallJ(x.settings,16384)?x.settings:{}},x.state===0||x.state===1?{state:x.state}:{}):null).filter(Boolean));
+  if(lists.some(l=>l.some(x=>x.action))){o={kind:"multi",label:label||"MULTI ACTION",ctx:k.ctx,lists};if(k.switch&&lists.length===2)o.switch=true;if(k.state===1)o.state=1;if(typeof k.title==="string")o.title=k.title.slice(0,80);
+   if(Array.isArray(k.icons)&&k.icons.length===2&&k.icons.every(x=>x===null||(isPack(x)&&x.length<240)))o.icons=k.icons}}
  else if(k.kind==="plugin"&&ID_RE.test(k.plugin||"")&&ID_RE.test(k.action||"")&&/^[A-Za-z0-9_~.-]{4,80}$/.test(k.ctx||"")){o={kind:"plugin",plugin:k.plugin,action:k.action,ctx:k.ctx,label:label||k.action.split(".").pop().toUpperCase().slice(0,12)};
   if(typeof k.title==="string")o.title=k.title.slice(0,80);if(k.settings&&typeof k.settings==="object"&&JSON.stringify(k.settings).length<=65536)o.settings=k.settings}
  if(o&&typeof k.icon==="string"&&(C.icons.includes(k.icon)||(isPack(k.icon)&&k.icon.length<240)||(isMine(k.icon)&&MY.includes(k.icon))))o.icon=k.icon;return o}
@@ -774,7 +831,31 @@ $("q").oninput=drawCards;
 $("deckSel").onchange=()=>setDeck($("deckSel").value);
 addEventListener("keydown",ev=>{if(ev.target.matches("input,select,textarea"))return;const m=ev.ctrlKey||ev.metaKey;
  if(m&&ev.key.toLowerCase()==="z"){ev.preventDefault();ev.shiftKey?redo():undo()}else if(m&&ev.key.toLowerCase()==="y"){ev.preventDefault();redo()}else if(ev.key==="Escape"&&sel!==null){sel=null;drawAll()}});
-function drawAll(){if(!pageNames().includes(page))page=pageNames()[0];drawDeckSel();drawTabs();drawGrid();drawPageTools();drawChips();drawCards();drawKeyBox();$("undo").disabled=!past.length;$("redo").disabled=!future.length}
+function drawAll(){if(!pageNames().includes(page))page=pageNames()[0];drawDeckSel();drawTabs();drawGrid();drawPageTools();drawChips();drawCards();drawKeyBox();drawUsePl();$("undo").disabled=!past.length;$("redo").disabled=!future.length}
+/* "Use these plugins in HandDeck": grey keys of a Stream Deck profile whose plugins your Stream Deck app has, added in one go (the ones that look like they press keys start unticked) */
+const usePlOff=new Set(),usePlSeen=new Set();
+function usePlList(){if(!HDL||!isSD()||!D)return [];const need=new Map();
+ for(const p of D.pages)for(const k of p.keys||[]){if(!k)continue;if(k.kind==="foreign"&&k.action&&!k.why&&!hasAction(k.action))need.set(k.action,(need.get(k.action)||0)+1);
+  if(k.kind==="multi")for(const a of multiNeeds(k))need.set(a,(need.get(a)||0)+1)}
+ const out=[];for(const ap of PL.app){if(ap.added||ap.problem)continue;const acts=(ap.actions||[]).filter(a=>need.has(a));if(acts.length)out.push({p:ap,keys:acts.reduce((n,a)=>n+need.get(a),0)})}return out}
+function drawUsePl(){const b=$("usePl");if(!b)return;const list=usePlList();b.innerHTML="";b.classList.toggle("hidden",!list.length);if(!list.length)return;
+ for(const x of list)if(!usePlSeen.has(x.p.uuid)){usePlSeen.add(x.p.uuid);if(x.p.risky)usePlOff.add(x.p.uuid)}
+ const n=list.reduce((a,x)=>a+x.keys,0);const t=document.createElement("b");t.textContent=n+" grey key"+(n===1?"":"s")+" here can work: your Stream Deck app has "+(list.length===1?"the plugin":"the plugins")+".";b.appendChild(t);
+ for(const x of list){const l=document.createElement("label");l.className="chk";const c=document.createElement("input");c.type="checkbox";c.checked=!usePlOff.has(x.p.uuid);
+  c.onchange=()=>{if(c.checked)usePlOff.delete(x.p.uuid);else usePlOff.add(x.p.uuid)};l.appendChild(c);l.append(x.p.name+(x.p.risky?" (looks like it can press keys or run macros: your call)":""));b.appendChild(l)}
+ const ok=ls.get("hd_plugins_ok","")==="1";
+ if(!ok){const l=document.createElement("label");l.className="chk";const c=document.createElement("input");c.type="checkbox";c.onchange=()=>{ls.set("hd_plugins_ok",c.checked?"1":"");drawUsePl()};l.appendChild(c);
+  l.append("I understand: plugins are other people's programs, and what they do is up to them and me");b.appendChild(l)}
+ const go=document.createElement("button");go.type="button";go.className="btn gold";go.textContent="Use these plugins in HandDeck";go.disabled=!ok;
+ go.onclick=async()=>{const uuids=list.filter(x=>!usePlOff.has(x.p.uuid)).map(x=>x.p.uuid);if(!uuids.length){toast("Tick a plugin first");return}
+  const waiting=D.pages.flatMap(p=>(p.keys||[]).filter(k=>k&&k.kind==="multi"&&multiNeeds(k).length));
+  go.disabled=true;go.textContent="Copying…";try{const j=await api("plugins_import",{uuids});plKeep(j);const got=(j.added||[]).length,k2=upgradeGrey()+waiting.filter(k=>!multiNeeds(k).length).length;
+   toast(got+" plugin"+(got===1?"":"s")+" in HandDeck: "+k2+" key"+(k2===1?"":"s")+" work now"+((j.errors||[]).length?" ("+j.errors.length+" couldn't be copied)":""))}
+  catch(e){toast(e.message);go.disabled=false;go.textContent="Use these plugins in HandDeck"}};b.appendChild(go)}
+function upgradeGrey(){if(!isSD())return 0;let n=0;const was=snap();
+ for(const p of D.pages)p.keys=(p.keys||[]).map(k=>{if(k&&k.kind==="foreign"&&k.action&&!k.why){const pl=PL.plugins.find(q=>!q.problem&&q.actions.some(a=>a.uuid===k.action&&a.keypad));
+   if(pl){n++;const o={kind:"plugin",plugin:pl.uuid,action:k.action,ctx:k.ctx||newCtx(),label:k.label,settings:k.settings||{}};if(k.title)o.title=k.title;if(k.icon)o.icon=k.icon;return o}}return k});
+ if(n){past.push(was);if(past.length>80)past.shift();future=[]}commit();return n}
 async function sharedLink(){const m=location.hash.match(/^#l=([zj][A-Za-z0-9_-]+)$/);if(!m)return;let d;try{d=await unpack(m[1])}catch(e){toast("That shared link is damaged");return}
  const deck=d&&d.cols?cleanDeck(d):null;const ow=deck?[]:cleanOwn(d.own),pgs=deck?null:cleanPages(d.pages,C.pages.concat(ow.map(o=>o.id)));const n=deck?deck.pages.map(p=>p.label):Object.keys(pgs||{}).map(p=>NAMES[p]).concat(ow.map(o=>o.name));if(!n.length)return;
  $("sharedText").textContent="Shared "+(deck?(DECK_LABEL[deck.deck]||"Stream Deck")+" deck":"layout")+(d.name?" “"+String(d.name).slice(0,40)+"”":"")+": "+n.join(", ");$("shared").classList.remove("hidden");
@@ -864,7 +945,7 @@ let plTimer=0;
 async function plLoad(){if(!HDL)return;try{plKeep(await api("plugins",{}))}catch(e){$("plList").textContent="HandDeck didn't answer: "+e.message}
  clearTimeout(plTimer);if(!$("plView").classList.contains("hidden")||(PL.node&&PL.node.busy))plTimer=setTimeout(plLoad,2000)}
 function plKeep(j){if(j.plugins){PL.plugins=j.plugins;PL.app=j.app||[];PL.bad=j.bad||[];PL.node=j.node||null}if(j.packs){PL.packs=j.packs;PL.packs_app=!!j.packs_app}
- if(C&&DK){CARDS=allCards();drawChips();drawCards();drawGrid()}if(!$("plView").classList.contains("hidden"))plDraw()}
+ if(C&&DK){CARDS=allCards();drawChips();drawCards();drawGrid();drawUsePl()}if(!$("plView").classList.contains("hidden"))plDraw()}
 function plRow(img,title,sub){const row=document.createElement("div");row.className="plrow";
  if(img){const i=document.createElement("img");i.src=img;i.alt="";i.onerror=()=>{i.style.visibility="hidden"};row.appendChild(i)}
  const pn=document.createElement("div");pn.className="pn";const b=document.createElement("b");b.textContent=title;pn.appendChild(b);const s=document.createElement("small");s.textContent=sub;pn.appendChild(s);row.appendChild(pn);

@@ -3742,7 +3742,8 @@ def _():
         res["a followed profile's key picture is kept and shown"] = isinstance(k0.get("icon"), str) and \
             k0["icon"].startswith("pack:%s/" % iconpacks.MINE) and iconpacks.resolve(home, k0["icon"]) is not None
         res["... never one from outside the profile"] = not k1.get("icon")
-        res["... a greyed-out key gets none"] = k2["kind"] == "foreign" and not k2.get("icon")
+        res["... a greyed-out key keeps its picture too (1.0.5 plan: it shows greyed out)"] = k2["kind"] == "foreign" \
+            and k2.get("icon") == k0["icon"]
         again = SD.clean(SD.from_profile_dir(prof))["pages"][0]["keys"][0]["icon"]
         res["the same picture is the same file (kept once)"] = again == k0["icon"] and \
             len(iconpacks.icons(home, iconpacks.MINE)) == 1
@@ -4266,7 +4267,7 @@ def _():
 @test(98, "1.0.4: the BLUEPRINTS page (Šogi, 1.0.4-test.6: seven pages, BACK threw him out, PAGE did NEXT, RESET "
           "said nothing): every part on pages of its own, named in the header with PAGE x / y; < BACK a page back and "
           "NEXT > a page on, dimmed at the ends; GO TO the next part; EMPTY LIST says what it does when touched, empties "
-          "when held 3 s, then UNDO for 30 s (with what the game gave since); a drawn tick; only characters Bahnschrift has")
+          "when held 3 s, then UNDO for 59 s (with what the game gave since); a drawn tick; only characters Bahnschrift has")
 def _():
     import json as _json
     import re as _re
@@ -4381,7 +4382,7 @@ def _():
             and "UNDO" in deck.ui["toast"] and len(b.owned) == n0 > 0
         deck.press(("btn", 14), True)
         res["held: empty, said so, back on page 1, the key is UNDO"] = not b.owned and "LIST EMPTIED" in deck.ui["toast"] \
-            and deck.ui["bp_page"] == 0 and panel.bp_action(14) == ("undo",) and b.undo_left() > 25
+            and deck.ui["bp_page"] == 0 and panel.bp_action(14) == ("undo",) and 55 < b.undo_left() <= 59
         del drawn[:]
         pics["undo"] = panel.render(dict(deck.ui, toast="", toast_until=0), f, set(), "streaming")
         res["the UNDO key counts down"] = "UNDO" in drawn and any(_re.fullmatch(r"\d+ S LEFT", t) for t in drawn)
@@ -4443,6 +4444,239 @@ def _():
         im.save(os.path.join(tempfile.gettempdir(), "hd-test-bp-page-%s.png" % k))
     none.save(os.path.join(tempfile.gettempdir(), "hd-test-bp-no-contract.png"))
     bad = [k for k, v in res.items() if not v]
+    return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
+
+
+@test(99, "1.0.5 plan (in 1.0.4-test.8): your Stream Deck profile opens and works: a grey key keeps its picture, "
+          "action and settings (and works once you add its plugin); Open and Website keys; a Multi Action (Switch) runs "
+          "its plugin steps and waits, one after another, but one with a key press or a game action stays grey; an Open "
+          "key needs a hold the first time; Use these plugins in HandDeck; the editor reads a profile the same way")
+def _():
+    import json as _json
+    import shutil
+    import subprocess
+    import io as _io
+    from PIL import Image, ImageDraw
+    from handdeck import streamdeck as SD, sdplugins as S, model as Mo, panel as P, customize as CZ
+    res = {}
+    MS, MU, DL = SD.MULTI_SWITCH, SD.MULTI, SD.MULTI_DELAY
+
+    def png(c):
+        b = _io.BytesIO()
+        Image.new("RGBA", (72, 72), c).save(b, "PNG")
+        return b.getvalue()
+    pics = {"a.png": png((200, 40, 40, 255)), "b.png": png((40, 200, 40, 255)), "c.png": png((40, 40, 200, 255)),
+            "d.png": png((200, 200, 40, 255))}
+    top = {"Name": "Mine", "Device": {"Model": "20GBD9901"}, "Pages": {"Pages": ["p1"]}}
+    page = {"Name": "Main", "Controllers": [{"Type": "Keypad", "Actions": {
+        "0,0": {"UUID": MS, "State": 1, "Name": "Multi Action Switch", "States": [{"Image": "a.png"}, {"Image": "b.png"}],
+                "Actions": [{"Actions": [{"UUID": "com.handdeck.test.toggle", "Settings": {"x": 1}, "State": 1},
+                                         {"UUID": DL, "Settings": {"delay": 400}}, {"UUID": "com.handdeck.test.counter"}]},
+                            {"Actions": [{"UUID": "com.handdeck.test.toggle", "State": 0}]}]},
+        "1,0": {"UUID": MU, "States": [{"Title": "Macro"}], "Actions": [{"Actions": [
+            {"UUID": "com.elgato.streamdeck.system.hotkey", "Settings": {}}, {"UUID": "com.handdeck.test.counter"}]}]},
+        "2,0": {"UUID": SD.SYS_OPEN, "Name": "Open", "States": [{"Image": "c.png"}],
+                "Settings": {"path": '"C:\\Users\\x\\AppData\\Local\\Discord\\Update.exe" --processStart Discord.exe'}},
+        "3,0": {"UUID": SD.SYS_WEB, "Name": "Website", "States": [{}], "Settings": {"openInBrowser": True,
+                                                                                  "path": "https://www.elgato.com/x"}},
+        "0,1": {"UUID": "com.other.status", "Name": "Status", "Settings": {"a": 1}, "States": [{"Image": "d.png"}]},
+        "1,1": {"UUID": SD.SYS_WEB, "States": [{"Title": "LIGHT"}], "Settings": {"openInBrowser": False,
+                                                                               "path": "http://192.168.1.5/light?on=1"}},
+        "2,1": {"UUID": MU, "Actions": [{"Actions": [{"UUID": "com.cloudimperiumgames.stardeck.trigger",
+                                                      "Settings": {"action_name": "v_toggle_qdrive_engagement"}}]}]}}},
+        {"Type": "Encoder", "Actions": {"0,0": {"UUID": "com.handdeck.test.counter", "Name": "Counter"}}}]}
+    have = {"com.handdeck.test."}
+    look = lambda a: next((x[:-1] for x in sorted(have) if a.startswith(x)), None)
+    old = SD.PLUGIN_LOOKUP, SD.PICTURES
+    SD.PLUGIN_LOOKUP, SD.PICTURES = look, (lambda raw, rel, name, tags: "pack:test/" + rel if raw else None)
+    try:
+        d = SD.clean(SD.from_manifests(top, lambda pid: page, "Mine", lambda pid, rel: pics.get(rel)))
+    finally:
+        SD.PLUGIN_LOOKUP, SD.PICTURES = old
+    k = d["pages"][0]["keys"]
+    dial = d["pages"][0]["dials"][0]
+    res["a Multi Action Switch: both lists (plugin steps, a wait), both pictures, the list it was at"] = \
+        k[0]["kind"] == "multi" and k[0].get("switch") and k[0].get("state") == 1 and bool(k[0].get("ctx")) \
+        and k[0]["lists"] == [[{"action": "com.handdeck.test.toggle", "settings": {"x": 1}, "state": 1}, {"delay": 400},
+                               {"action": "com.handdeck.test.counter", "settings": {}}],
+                              [{"action": "com.handdeck.test.toggle", "settings": {}, "state": 0}]] \
+        and k[0]["icons"] == ["pack:test/a.png", "pack:test/b.png"] and k[0]["icon"] == "pack:test/b.png"
+    res["one with a key press stays grey and says why; one with a game action too (CIG's rules)"] = \
+        {f: v for f, v in k[1].items() if f != "ctx"} == {"kind": "foreign", "label": "MACRO", "why": "KEY PRESSES"} \
+        and k[6]["kind"] == "foreign" \
+        and k[6]["why"] == "GAME STEPS"
+    res["Open: named by what it opens (Discord), its picture"] = k[2]["kind"] == "open" and k[2]["label"] == "DISCORD" \
+        and k[2]["path"].endswith("--processStart Discord.exe") and k[2]["icon"] == "pack:test/c.png"
+    res["Website: named by its site; in the background when the Stream Deck says so"] = \
+        k[3] == {"kind": "web", "label": "ELGATO.COM", "url": "https://www.elgato.com/x"} \
+        and k[5] == {"kind": "web", "label": "LIGHT", "url": "http://192.168.1.5/light?on=1", "bg": True}
+    res["a grey key keeps its picture, action, settings and own id"] = k[4]["kind"] == "foreign" and \
+        k[4]["action"] == "com.other.status" and k[4]["settings"] == {"a": 1} and k[4]["icon"] == "pack:test/d.png" \
+        and bool(k[4].get("ctx"))
+    res["a plugin's dial: grey, DIAL: NOT YET"] = dial["kind"] == "foreign" and dial.get("why") == "DIAL"
+    d2 = SD.clean(_json.loads(_json.dumps(d)))
+    res["deck.json keeps all of it"] = d2 == d
+    lv = SD.live(d, look)
+    res["live: the Multi Action knows its plugin and is ready; the grey key stays grey"] = lv["pages"][0]["keys"][0]["ready"] \
+        and lv["pages"][0]["keys"][0]["lists"][0][0]["plugin"] == "com.handdeck.test" and lv["pages"][0]["keys"][4]["kind"] == "foreign"
+    have.add("com.other.")
+    lv2 = SD.live(d, look)["pages"][0]["keys"][4]
+    res["... its plugin added: the grey key works, same id, settings and picture"] = lv2["kind"] == "plugin" and \
+        lv2["plugin"] == "com.other" and lv2["ctx"] == k[4]["ctx"] and lv2["settings"] == {"a": 1} and lv2["icon"] == k[4]["icon"]
+    have.discard("com.other.")
+    nolook = SD.live(d, lambda a: None)["pages"][0]["keys"][0]
+    res["a Multi Action without its plugin: not ready, says which"] = not nolook["ready"] and \
+        nolook["needs"] == ["com.handdeck.test.counter", "com.handdeck.test.toggle"]
+    # the editor reads a profile the same way (its own JavaScript copy of the converter)
+    node = shutil.which("node")
+    if node:
+        html = open(os.path.join(os.path.dirname(HERE), "app", "handdeck", "editor", "index.html"), encoding="utf-8").read()
+        a = html.index('const PLUGIN="com.cloudimperiumgames.stardeck."')
+        b = html.index("function mapKey(")
+        js = "const newCtx=()=>'c0ffee00c0ffee00';const ID_RE=/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;" + html[a:b] + \
+             "const S=" + _json.dumps({"a": page["Controllers"][0]["Actions"]["0,0"], "b": page["Controllers"][0]["Actions"]["1,0"],
+                                       "c": page["Controllers"][0]["Actions"]["2,1"], "cmd": k[2]["path"]}) + ";" + \
+             "console.log(JSON.stringify({m:multiKey(S.a,null),x:multiKey(S.b,'Macro'),g:multiKey(S.c,null),o:openName(S.cmd)," \
+             "w:webName('https://www.elgato.com/x'),e:webName('microsoft-edge:'),f:foreignKey('com.other.status',{a:1},'Status')}))"
+        js = js.replace("const PLUGIN=", "var PLUGIN=", 1)
+        r = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=30)
+        try:
+            j = _json.loads(r.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            j = {"error": (r.stderr or r.stdout)[-300:]}
+        mk = dict(k[0])
+        for f in ("ctx", "icon", "icons", "title"):
+            mk.pop(f, None)
+        jm = dict(j.get("m") or {})
+        jm.pop("ctx", None)
+        res["the editor's copy reads it the same: Multi Action, grey ones and why, names %s" % (j.get("error") or "")] = \
+            jm == mk and j.get("x") == {"kind": "foreign", "label": "MACRO", "why": "KEY PRESSES"} and \
+            (j.get("g") or {}).get("why") == "GAME STEPS" and j.get("o") == "Discord" and j.get("w") == "elgato.com" \
+            and j.get("e") == "microsoft-edge" and j.get("f") == {"kind": "foreign", "label": "STATUS", "action": "com.other.status",
+                                                                  "settings": {"a": 1}, "title": "Status"}
+    # the plugin host runs a Multi Action's steps (a pretend connection to the plugin)
+    home = _plugin_home()
+    h = S.Host(home, lambda m: None, "test")
+    sent = []
+
+    class Conn:
+        def send(self, t):
+            sent.append(_json.loads(t))
+            return True
+
+        def close(self):
+            pass
+    mk = SD.live(d, look)["pages"][0]["keys"][0]
+    steps = []
+    for li, lst in enumerate(mk["lists"]):
+        for si, st in enumerate(lst):
+            if st.get("plugin"):
+                steps.append({"ctx": SD.step_ctx(mk["ctx"], li, si), "plugin": st["plugin"], "action": st["action"],
+                              "page": "Main", "settings": st.get("settings"), "in_multi": True})
+    try:
+        h.set_layout(steps)
+        lists = [[{"delay": st["delay"]} if "delay" in st else {"ctx": SD.step_ctx(mk["ctx"], li, si), "state": st.get("state")}
+                  for si, st in enumerate(lst)] for li, lst in enumerate(mk["lists"])]
+        res["its plugin not running: a note, nothing runs"] = h.run_multi(mk["ctx"], lists, True, 1) in ("PLUGIN STARTING", "PLUGIN STOPPED") \
+            and not h.runs
+        h.procs["com.handdeck.test"].conn = Conn()
+        h.set_visible({x["ctx"] for x in steps})
+        appear = [m for m in sent if m["event"] == "willAppear"]
+        res["its steps appear with it, as steps of a Multi Action (no place of their own)"] = len(appear) == 3 and \
+            all(m["payload"]["isInMultiAction"] and "coordinates" not in m["payload"] for m in appear)
+        del sent[:]
+        t0 = time.time()
+        r1 = h.run_multi(mk["ctx"], lists, True, 1)
+        h.tick(t0 + 0.01)
+        ev1 = [(m["event"], m["action"].rsplit(".", 1)[-1], m["payload"].get("userDesiredState")) for m in sent]
+        res["a Switch at its second list runs that one first, then the other %s" % ev1] = r1 is None and \
+            ev1 == [("keyDown", "toggle", 0), ("keyUp", "toggle", 0)] and h.multi_state(mk["ctx"], 1) == 0
+        del sent[:]
+        h.run_multi(mk["ctx"], lists, True, 1)
+        h.tick(time.time() + 0.01)
+        first = [(m["event"], m["action"].rsplit(".", 1)[-1]) for m in sent]
+        h.tick(time.time() + 0.45)
+        after = [(m["event"], m["action"].rsplit(".", 1)[-1]) for m in sent]
+        res["... its first list: a step, the 0.4 s wait, the next step %s" % after] = \
+            first == [("keyDown", "toggle"), ("keyUp", "toggle")] and after[2:] == [("keyDown", "counter"), ("keyUp", "counter")] \
+            and sent[0]["payload"]["userDesiredState"] == 1 and h.multi_state(mk["ctx"], 1) == 1
+    finally:
+        h.stop()
+    # on the panel and in a press
+    img = Image.new("RGBA", (420, 200), (0, 0, 0, 255))
+    dd = ImageDraw.Draw(img)
+    model_style = Mo.STYLE
+    try:
+        from handdeck import icons as _ic
+        old_get = _ic.get
+        _ic.get = lambda name, size, color: Image.new("RGBA", (size, size), (255, 0, 0, 255)) if str(name).startswith("pack:") else old_get(name, size, color)
+        P._draw_sd_key(dd, img, (10, 10, 190, 190), {"kind": "open", "icon": "pack:x/y.png", "label": "X"}, False, False)
+        P._draw_sd_key(dd, img, (210, 10, 390, 190), {"kind": "foreign", "icon": "pack:x/y.png", "label": "X"}, False, False,
+                       "OTHER PLUGIN", dim=True)
+        bright, grey = img.getpixel((100, 60))[:3], img.getpixel((300, 60))[:3]
+        res["drawn with its picture; a grey key's picture greyed out (%s, %s)" % (bright, grey)] = bright[0] > 200 and grey[0] < 140
+    finally:
+        _ic.get = old_get
+    tmp = tempfile.mkdtemp(prefix="hd-open-")
+    opened = []
+    tele = types.SimpleNamespace(frame=None, allowed=set(), status="streaming")
+    deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": tmp,
+                   "open_starter": lambda a, b: opened.append((a, b))}, tele)
+    Mo.set_deck(SD.live(d, lambda a: None))
+    Mo.set_style("streamdeck")
+    deck.ui["page"] = "Main"
+    try:
+        r = deck.press(("btn", 2), False)
+        res["Open, the first time: a hold, and the panel says what it opens"] = r == "hold" and \
+            "DISCORD: HOLD TO OPEN UPDATE.EXE" in deck.ui["toast"] and deck.hold_for(("btn", 2)) >= 1.5 and not opened
+        deck.press(("btn", 2), True)
+        time.sleep(0.3)
+        r2 = deck.press(("btn", 2), False)
+        time.sleep(0.3)
+        kept = _json.load(open(os.path.join(tmp, "opened.json")))
+        res["held: it opens (with its arguments), kept; the next time at once"] = r2 == "done" and \
+            opened[:2] == [("C:\\Users\\x\\AppData\\Local\\Discord\\Update.exe", "--processStart Discord.exe")] * 2 \
+            and kept["ok"] == [k[2]["path"]] and "OPENING DISCORD" in deck.ui["toast"]
+        res["the log names only the file (a path can carry your user name)"] = any(x.startswith("open: Update.exe") for x in LOG) \
+            and not any("AppData" in x for x in LOG)
+        del opened[:]
+        r3 = deck.press(("btn", 3), False)
+        time.sleep(0.3)
+        res["a web page opens at once, in your browser"] = r3 == "done" and opened == [("https://www.elgato.com/x", "")]
+        res["a request in the background needs a hold first"] = deck.press(("btn", 5), False) == "hold"
+        deck.press(("btn", 0), False)
+        res["a Multi Action without its plugins says where to add them"] = "ADD ITS PLUGINS" in deck.ui["toast"]
+        res["a grey key does nothing"] = deck.press(("btn", 4), False) == "done"
+    finally:
+        Mo.set_style(model_style)
+    # Use these plugins in HandDeck: the Stream Deck app's copies, added in one go; HandDeck reads its pages again
+    app = tempfile.mkdtemp(prefix="hd-app-")
+    os.makedirs(os.path.join(app, "Elgato", "StreamDeck", "Plugins"))
+    shutil.copytree(os.path.join(FIX, "com.handdeck.test.sdPlugin"),
+                    os.path.join(app, "Elgato", "StreamDeck", "Plugins", "com.handdeck.test.sdPlugin"))
+    old_app = os.environ.get("APPDATA")
+    os.environ["APPDATA"] = app
+    h2 = S.Host(tempfile.mkdtemp(prefix="hd-plug2-"), lambda m: None, "test")
+    try:
+        cz = CZ.Customize(tempfile.mkdtemp(prefix="hd-cz-"), lambda m: None, "test", lambda: {}, None, h2)
+        st = cz.plugin_api("plugins", {})
+        entry = [x for x in st["app"] if x["uuid"] == "com.handdeck.test"]
+        res["the Stream Deck app's plugins say which keys they make and if they look risky"] = entry and \
+            "com.handdeck.test.counter" in entry[0]["actions"] and "risky" in entry[0]
+        out = cz.plugin_api("plugins_import", {"uuids": ["com.handdeck.test", "com.nothere"]})
+        res["... added in one go (one that isn't there: said), and HandDeck reads its pages again"] = \
+            out["added"] == ["com.handdeck.test"] and len(out["errors"]) == 1 and "com.handdeck.test" in h2.mans \
+            and cz.take_apply() == ("plugins", "com.handdeck.test")
+    finally:
+        h2.stop()
+        if old_app is None:
+            os.environ.pop("APPDATA", None)
+        else:
+            os.environ["APPDATA"] = old_app
+    ed = open(os.path.join(os.path.dirname(HERE), "app", "handdeck", "editor", "index.html"), encoding="utf-8").read()
+    res["the editor: the banner, the import, the grey keys turned into plugin keys"] = all(x in ed for x in (
+        'id="usePl"', "Use these plugins in HandDeck", 'api("plugins_import"', "function upgradeGrey", "x.p.risky"))
+    bad = [k_ for k_, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 
 

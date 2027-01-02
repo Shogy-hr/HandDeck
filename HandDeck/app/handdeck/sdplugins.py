@@ -332,6 +332,7 @@ class Key:
         self.mark = None              # ("ok" | "alert", until)
         self.down = None              # last time the finger was still on it (pressed)
         self.rev = 0
+        self.in_multi = False         # a step of a Multi Action key (never drawn; it runs when that key is pressed)
 
 
 def _proc_list():
@@ -474,6 +475,7 @@ class Host:
         self.enabled = True
         self._vis_dirty = False
         self.web = None               # set by HandDeck: () -> CUSTOMIZE HANDDECK's address (web-page plugins run from it)
+        self.runs = []                # a Multi Action's steps still to come: (when, step ctx, userDesiredState or None)
         self.scan()
 
     # --- start and stop --------------------------------------------------------------------------------------
@@ -560,6 +562,7 @@ class Host:
                 if moved and key.appeared:                    # moved to another key: it shows again, somewhere else
                     self._send_disappear(key)
                 old_title = key.title
+                key.in_multi = bool(k.get("in_multi"))
                 key.title = k.get("title") if isinstance(k.get("title"), str) else None
                 key.icon = k.get("icon") if isinstance(k.get("icon"), str) else None
                 if not self.store.has(ctx):
@@ -606,8 +609,9 @@ class Host:
 
     def _payload(self, key, extra=None):
         st = self.store.key(key.ctx)
-        p = {"settings": st.get("settings") or {}, "coordinates": {"column": key.col, "row": key.row},
-             "controller": "Keypad", "isInMultiAction": False, "resources": {}}
+        p = {"settings": st.get("settings") or {}, "controller": "Keypad", "isInMultiAction": key.in_multi, "resources": {}}
+        if not key.in_multi:                          # a Multi Action's step has no place of its own on the deck
+            p["coordinates"] = {"column": key.col, "row": key.row}
         act = self._action(key)
         if act and len(act.states) > 1:
             p["state"] = int(st.get("state") or 0)
@@ -671,6 +675,52 @@ class Host:
             key.rev += 1
             return None
 
+    def run_multi(self, ctx, lists, switch=False, first=0):
+        """Your press on a Multi Action key: its steps one after another, as the Stream Deck app runs them (a plugin
+        action gets keyDown and keyUp, a wait waits). A Multi Action Switch runs one list, the next press the other.
+        lists: [[{"ctx": step's ctx, "state": 0 | 1 | None} | {"delay": ms}]]. Returns None (it runs) or a short note."""
+        with self.lock:
+            n = self.multi_state(ctx, first) if switch and len(lists) > 1 else 0
+            steps = lists[min(n, len(lists) - 1)] if lists else []
+            for st in steps:                            # every plugin it needs must be running, or nothing runs
+                if "ctx" not in st:
+                    continue
+                key = self.keys.get(st["ctx"])
+                if key is None:
+                    return "NOT SET UP"
+                if key.plugin not in self.mans:
+                    return "PLUGIN NOT ADDED"
+                proc = self.procs.get(key.plugin)
+                if not proc or not proc.conn:
+                    return "PLUGIN STARTING" if proc and proc.state in ("starting", "waiting") else "PLUGIN STOPPED"
+            t = time.time()
+            for st in steps:
+                if "delay" in st:
+                    t += max(0, min(int(st["delay"]), 60000)) / 1000.0
+                elif "ctx" in st:
+                    self.runs.append((t, st["ctx"], st.get("state")))
+            if switch and len(lists) > 1:
+                self.store.key(ctx)["state"] = 1 - n
+                self.store.touch()
+            self.rev += 1
+        return None
+
+    def multi_state(self, ctx, first=0):
+        """Which list of a Multi Action Switch runs next (0 or 1); first: the one the Stream Deck app was at."""
+        e = self.store.data["keys"].get(ctx)
+        return int(e.get("state") or 0) if isinstance(e, dict) and "state" in e else (1 if first == 1 else 0)
+
+    def _step(self, ctx, state):
+        key = self.keys.get(ctx)
+        if key is None:
+            return
+        if not key.appeared:
+            self._send_appear(key)
+        p = self._payload(key, {"userDesiredState": state} if state in (0, 1) else None)
+        self._send_key(key, "keyDown", p)
+        self._send_key(key, "keyUp", p)
+        key.rev += 1
+
     def hold(self, ctxs, now=None):
         """The keys a finger (or the mouse, the laser) is still on: their press goes on."""
         now = now or time.time()
@@ -694,6 +744,11 @@ class Host:
     def tick(self, now=None):
         now = now or time.time()
         with self.lock:
+            if self.runs:                                   # a Multi Action's steps whose time has come, in order
+                due = sorted((r for r in self.runs if r[0] <= now), key=lambda r: r[0])
+                self.runs = [r for r in self.runs if r[0] > now]
+                for _t, ctx, state in due:
+                    self._step(ctx, state)
             for key in self.keys.values():
                 if key.down is not None and now - key.down > UP_AFTER:
                     self._key_up(key)
@@ -1185,7 +1240,8 @@ class Host:
                         if m.uuid.startswith("com.elgato.") and not m.actions:
                             continue
                         app.append({"uuid": m.uuid, "name": m.name, "version": m.version, "author": m.author,
-                                    "problem": m.problem(), "added": m.uuid in self.mans, "kind": m.kind})
+                                    "problem": m.problem(), "added": m.uuid in self.mans, "kind": m.kind,
+                                    "risky": m.risky, "actions": sorted(a for a, x in m.actions.items() if x.keypad)})
             except OSError:
                 pass
         return {"plugins": out, "bad": bad, "app": app, "node": self.node.status(), "port": self.port}

@@ -31,7 +31,7 @@ CONTRACTS_URL = "https://shogy-hr.com/handdeck/contracts.json"
 RECEIVED = re.compile(rb'^<([^>]+)>[^\n]*?Added notification "Received Blueprint: (.+?): "', re.M)
 CONTRACT = re.compile(rb'contractDefinitionId\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]')
 NEEDLE = b"Received Blueprint"
-UNDO_S = 30                   # EMPTY LIST can be taken back (UNDO) for this long
+UNDO_S = 59                   # EMPTY LIST can be taken back (UNDO) for this long (Šogi: just under a minute)
 CHUNK = 8 << 20
 
 

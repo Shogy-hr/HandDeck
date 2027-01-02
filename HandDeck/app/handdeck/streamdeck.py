@@ -14,16 +14,32 @@ It comes from one of three places:
 
 StarDeck's keys (CIG's Star Citizen plugin) are mirrored: they talk to the game through its telemetry, like
 HandDeck. A key of another plugin works when HandDeck has that plugin too (CUSTOMIZE HANDDECK > PLUGINS, sdplugins.py:
-it gets the key's own settings); without the plugin it shows its title, greyed out, and does nothing.
+it gets the key's own settings); without the plugin it shows its title and picture, greyed out, and does nothing. It
+keeps its action and settings, so it works as soon as you add that plugin (live() makes it a plugin key).
+The Stream Deck app's own Open (a program, a file, a folder) and Website keys work too, and a Multi Action (or Multi
+Action Switch) whose steps are plugin actions and waits: HandDeck runs them one after another. A Multi Action with a
+key press (Hotkey, Text) or a game action stays grey: HandDeck never presses keys, and never sends game actions as a
+macro (CIG's rules).
 """
 import glob
 import hashlib
 import json
 import os
+import re
 
 PLUGIN = "com.cloudimperiumgames.stardeck."
 OPEN_CHILD = "com.elgato.streamdeck.profile.openchild"
 BACK_TO_PARENT = "com.elgato.streamdeck.profile.backtoparent"
+SYS_OPEN = "com.elgato.streamdeck.system.open"            # Open: a program, a file, a folder or a shortcut
+SYS_WEB = "com.elgato.streamdeck.system.website"          # Website: in the browser, or a request in the background
+MULTI = "com.elgato.streamdeck.multiactions.routine"       # Multi Action: its steps one after another
+MULTI_SWITCH = "com.elgato.streamdeck.multiactions.routine2"   # Multi Action Switch: one list, then the other
+MULTI_DELAY = "com.elgato.streamdeck.multiactions.delay"   # a wait between two steps
+KEY_PRESSES = {"com.elgato.streamdeck.system.hotkey", "com.elgato.streamdeck.system.hotkeyswitch",
+               "com.elgato.streamdeck.system.text", "com.elgato.streamdeck.system.multimedia"}
+MAX_STEPS = 20
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+_CTX = re.compile(r"^[A-Za-z0-9_~.-]{4,80}$")
 
 # Stream Deck models: Device.Model in a profile -> (id, columns, rows, dials, name)
 MODELS = {
@@ -61,7 +77,36 @@ def _labels():
 
 PLUGIN_LOOKUP = None     # set by HandDeck: action UUID -> the uuid of a plugin HandDeck has for it (sdplugins), or None
 PICTURES = None          # set by HandDeck: (picture bytes, file name, key title, tags) -> a "pack:" picture, or None
-PICTURE_KINDS = ("trigger", "toggle", "goto", "master_mode", "quantum", "plugin")   # keys that show a picture
+PICTURE_KINDS = ("trigger", "toggle", "goto", "master_mode", "quantum", "plugin", "foreign", "open", "web",
+                 "multi")                                   # keys that show the picture you gave them on the Stream Deck
+
+
+def split_command(cmd):
+    """An Open key's command as the Stream Deck app keeps it -> (what to open, its arguments):
+    '"C:\\...\\Update.exe" --processStart Discord.exe' -> ('C:\\...\\Update.exe', '--processStart Discord.exe')."""
+    cmd = str(cmd or "").strip()
+    if cmd.startswith('"'):
+        end = cmd.find('"', 1)
+        if end > 0:
+            return cmd[1:end].strip(), cmd[end + 1:].strip()
+        return cmd.strip('"').strip(), ""
+    return cmd, ""
+
+
+def open_name(cmd):
+    """A short name for an Open key: 'DISCORD' for Discord's Update.exe --processStart Discord.exe, else the file's or
+    folder's own name ('STARCITIZEN' for StarCitizen.url)."""
+    target, args = split_command(cmd)
+    m = re.search(r"--processStart\s+\"?([^\s\"]+)", args)
+    base = m.group(1) if m else os.path.basename(target.replace("\\", "/").rstrip("/")) or target
+    return os.path.splitext(base)[0] or base
+
+
+def web_name(url):
+    """A short name for a Website key: its site ('ELGATO.COM'), or what it opens ('MICROSOFT-EDGE')."""
+    u = str(url or "").strip()
+    m = re.match(r"^[a-z][a-z0-9+.-]*://(?:www\.)?([^/:?#]+)", u, re.I)
+    return m.group(1) if m else u.split(":", 1)[0]
 
 
 def map_key(action, settings, title=None, pages=None, folders=None):
@@ -83,8 +128,19 @@ def map_key(action, settings, title=None, pages=None, folders=None):
         return {"kind": "goto", "target": target, "label": (title or target or "FOLDER")[:12].upper()} if target else None
     if action == BACK_TO_PARENT:
         return {"kind": "back", "label": "< BACK"}
+    if action == SYS_OPEN:
+        cmd = str(s.get("path") or "").strip()
+        return {"kind": "open", "path": cmd[:1000], "label": (title or open_name(cmd) or "OPEN")[:12].upper()} if cmd else None
+    if action == SYS_WEB:
+        url = str(s.get("path") or "").strip()
+        if not url:
+            return None
+        k = {"kind": "web", "url": url[:2000], "label": (title or web_name(url) or "WEBSITE")[:12].upper()}
+        if s.get("openInBrowser") is False:
+            k["bg"] = True                       # "access in background": a request, no browser
+        return k
     if not action.startswith(PLUGIN):
-        return {"kind": "foreign", "label": (title or action.rsplit(".", 1)[-1])[:12].upper()} if (title or action) else None
+        return _foreign(action, s, title)
     a = action[len(PLUGIN):]
     if a == "trigger":
         act = s.get("action_name")
@@ -148,6 +204,115 @@ def map_key(action, settings, title=None, pages=None, folders=None):
             k["start"] = "AUTO"
         return k
     return {"kind": "foreign", "label": (title or a)[:12].upper()}
+
+
+def _foreign(action, settings, title):
+    """A key of a plugin HandDeck hasn't (or a Stream Deck action it doesn't do): grey, but it keeps what it is."""
+    if not (title or action):
+        return None
+    k = {"kind": "foreign", "label": (title or action.rsplit(".", 1)[-1])[:12].upper()}
+    if _ID.match(action or ""):
+        k["action"] = action
+        if isinstance(settings, dict) and settings and _small(settings):
+            k["settings"] = settings
+    if title:
+        k["title"] = str(title)[:80]
+    return k
+
+
+def _small(d, most=64 * 1024):
+    try:
+        return len(json.dumps(d)) <= most
+    except (TypeError, ValueError):
+        return False
+
+
+def multi_key(a, title):
+    """A Multi Action (or Multi Action Switch) -> a "multi" key: its steps are plugin actions and waits, which HandDeck
+    runs one after another. One key press (Hotkey, Text) or game action in it, and it stays grey: HandDeck never
+    presses keys, and never sends game actions as a macro (CIG's rules)."""
+    switch = a.get("UUID") == MULTI_SWITCH
+    label = (title or ("MULTI SWITCH" if switch else "MULTI ACTION"))[:12].upper()
+    lists, why = [], None
+    for lst in (a.get("Actions") or [])[:2 if switch else 1]:
+        steps = []
+        for st in ((lst.get("Actions") or []) if isinstance(lst, dict) else [])[:MAX_STEPS]:
+            u = str(st.get("UUID") or "") if isinstance(st, dict) else ""
+            s = st.get("Settings") if isinstance(st.get("Settings"), dict) else {}
+            if u == MULTI_DELAY:
+                try:
+                    steps.append({"delay": max(0, min(int(s.get("delay") or 0), 60000))})
+                except (TypeError, ValueError):
+                    pass
+            elif u.startswith(PLUGIN):
+                why = why or "GAME STEPS"
+            elif u in KEY_PRESSES:
+                why = why or "KEY PRESSES"
+            elif u.startswith("com.elgato.streamdeck."):
+                why = why or "STREAM DECK STEPS"
+            elif _ID.match(u):
+                step = {"action": u, "settings": s if _small(s, 16 * 1024) else {}}
+                if st.get("State") in (0, 1):
+                    step["state"] = st["State"]
+                steps.append(step)
+        lists.append(steps)
+    if why or not any(any("action" in x for x in lst) for lst in lists):
+        return {"kind": "foreign", "label": label, "why": why or "NO STEPS"}
+    k = {"kind": "multi", "label": label, "lists": lists}
+    if switch and len(lists) == 2:
+        k["switch"] = True
+        if a.get("State") == 1:
+            k["state"] = 1                       # the list the Stream Deck app was at
+    if title:
+        k["title"] = str(title)[:80]
+    return k
+
+
+def live(deck, lookup=None):
+    """The deck as it works with the plugins HandDeck has now: a grey key of a plugin you have added since becomes
+    that plugin's key (with its settings); a Multi Action's steps learn their plugins (ready when all are there)."""
+    lookup = lookup or PLUGIN_LOOKUP
+    if not isinstance(deck, dict):
+        return deck
+    out = dict(deck, pages=[])
+    for p in deck.get("pages") or []:
+        q = dict(p)
+        for part in ("keys", "dials"):
+            q[part] = [_live_key(k, lookup, "%s|%s|%s|%d" % (deck.get("name"), p.get("name"), part, i), part == "dials")
+                       for i, k in enumerate(p.get(part) or [])]
+        out["pages"].append(q)
+    return out
+
+
+def _live_key(k, lookup, seed, dial):
+    if not isinstance(k, dict):
+        return k
+    if k.get("kind") == "foreign" and k.get("action") and lookup and not dial:
+        pl = lookup(k["action"])
+        if pl:
+            b = {"kind": "plugin", "plugin": pl, "action": k["action"],
+                 "ctx": k.get("ctx") or "sd" + hashlib.sha1((seed + k["action"]).encode("utf-8")).hexdigest()[:16],
+                 "label": k.get("label") or k["action"].rsplit(".", 1)[-1][:12].upper()}
+            for f in ("title", "settings", "icon"):
+                if k.get(f) is not None:
+                    b[f] = k[f]
+            return b
+    if k.get("kind") == "multi":
+        b = dict(k, lists=[[dict(st, plugin=(lookup(st["action"]) if lookup else None)) if "action" in st else dict(st)
+                            for st in lst] for lst in k.get("lists") or []])
+        needs = sorted({st["action"] for lst in b["lists"] for st in lst if "action" in st and not st.get("plugin")})
+        b["ready"] = not needs
+        if needs:
+            b["needs"] = needs
+        if not b.get("ctx"):
+            b["ctx"] = "sd" + hashlib.sha1((seed + "multi").encode("utf-8")).hexdigest()[:16]
+        return b
+    return k
+
+
+def step_ctx(ctx, li, si):
+    """The plugin host's context for step si of list li of a Multi Action key."""
+    return "%s-m%d%d" % (ctx, li, si)
 
 
 def _role(name):
@@ -442,17 +607,28 @@ def from_manifests(top, read_page, fallback_name="", read_file=None):
                 states = a.get("States") or [{}]
                 st = states[min(a.get("State", 0) or 0, len(states) - 1)] or {}
                 title = st.get("Title") or a.get("Name")
-                k = map_key(a.get("UUID", ""), a.get("Settings"), title, names, fnames)
+                own = st.get("Title") if isinstance(st.get("Title"), str) and st.get("Title").strip() else None
+                if a.get("UUID") in (MULTI, MULTI_SWITCH) and c.get("Type") != "Encoder":
+                    k = multi_key(a, own)                # its name is "Multi Action": your title, or none
+                elif a.get("UUID") in (SYS_OPEN, SYS_WEB):
+                    k = map_key(a["UUID"], a.get("Settings"), own)    # "Open": your title, else what it opens
+                else:
+                    k = map_key(a.get("UUID", ""), a.get("Settings"), title, names, fnames)
                 if k and k.get("kind") in PICTURE_KINDS and c.get("Type") != "Encoder" and not k.get("icon"):
-                    pic = picture(pid, st, title, name)
-                    if pic:
-                        k["icon"] = pic
-                if k and k.get("kind") == "plugin":
-                    if c.get("Type") == "Encoder":
-                        k = {"kind": "foreign", "label": k["label"]}       # a plugin's dial: nothing like it here
-                    else:                                                   # the same key keeps its settings
-                        seed = "%s|%s|%s|%s" % (top.get("Name") or fallback_name, name, at, k["action"])
-                        k["ctx"] = "sd" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]
+                    if k.get("switch"):                 # a Multi Action Switch shows the picture of the list it runs next
+                        pics = [picture(pid, x or {}, title, name) for x in (states + [{}, {}])[:2]]
+                        if any(pics):
+                            k["icons"] = pics
+                            k["icon"] = pics[min(int(a.get("State") or 0), 1)] or next(x for x in pics if x)
+                    else:
+                        pic = picture(pid, st, title, name)
+                        if pic:
+                            k["icon"] = pic
+                if k and k.get("kind") == "plugin" and c.get("Type") == "Encoder":
+                    k = dict(_foreign(k["action"], a.get("Settings"), title), why="DIAL")   # plugins' dials: not yet
+                if k and k.get("kind") in ("plugin", "foreign", "multi") and c.get("Type") != "Encoder":
+                    seed = "%s|%s|%s|%s" % (top.get("Name") or fallback_name, name, at, k.get("action") or a.get("UUID", ""))
+                    k["ctx"] = "sd" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]   # the same key keeps its settings
                 if c.get("Type") == "Encoder":
                     if x < ndial:
                         dials[x] = k
@@ -478,7 +654,7 @@ def _short(name):
 
 # --- checking a deck (from a file or the editor) ------------------------------------------------------
 KINDS = ("trigger", "toggle", "gauge", "annunciator", "panel", "quantum", "master_mode", "opmode", "status", "goto",
-         "back", "pageinfo", "foreign", "plugin")
+         "back", "pageinfo", "foreign", "plugin", "open", "web", "multi")
 
 
 def clean(deck):
@@ -524,6 +700,10 @@ def _clean_key(k, names, F):
         o = model.plugin_key(k)
         if o is None:
             return None
+    elif kind in ("foreign", "open", "web", "multi"):
+        o = clean_extra(k, o)
+        if o is None:
+            return None
     elif kind == "trigger":
         a = k.get("action")
         if not isinstance(a, str) or not a.replace("_", "").isalnum() or len(a) > 80:
@@ -562,6 +742,68 @@ def _clean_key(k, names, F):
             o["target"] = t
     if isinstance(k.get("icon"), str) and len(k["icon"]) < (240 if k["icon"].startswith("pack:") else 60):
         o["icon"] = k["icon"]
+    return o
+
+
+def clean_extra(k, o=None):
+    """A grey key, an Open, Website or Multi Action key from outside (deck.json, layout.json), checked; None if wrong."""
+    kind = k.get("kind")
+    o = dict(o or {"kind": kind, "label": str(k.get("label", "")).upper()[:12]})
+    if isinstance(k.get("title"), str):
+        o["title"] = k["title"][:80]
+    if kind in ("foreign", "multi") and isinstance(k.get("ctx"), str) and _CTX.match(k["ctx"]):
+        o["ctx"] = k["ctx"]
+    if kind == "foreign":
+        if isinstance(k.get("action"), str) and _ID.match(k["action"]):
+            o["action"] = k["action"]
+            if isinstance(k.get("settings"), dict) and _small(k["settings"]):
+                o["settings"] = k["settings"]
+        if isinstance(k.get("why"), str):
+            o["why"] = k["why"].upper()[:20]
+        return o
+    if kind == "open":
+        cmd = k.get("path")
+        if not isinstance(cmd, str) or not cmd.strip() or len(cmd) > 1000 or "\n" in cmd or "\r" in cmd:
+            return None
+        o["path"] = cmd.strip()
+        return o
+    if kind == "web":
+        url = k.get("url")
+        if not isinstance(url, str) or not url.strip() or len(url) > 2000 or any(c in url for c in "\r\n\t "):
+            return None
+        o["url"] = url.strip()
+        if k.get("bg"):
+            o["bg"] = True
+        return o
+    # multi
+    if "ctx" not in o:
+        return None
+    lists = []
+    for lst in (k.get("lists") or [])[:2]:
+        steps = []
+        for st in (lst if isinstance(lst, list) else [])[:MAX_STEPS]:
+            if not isinstance(st, dict):
+                continue
+            if "delay" in st and isinstance(st["delay"], (int, float)):
+                steps.append({"delay": int(max(0, min(st["delay"], 60000)))})
+            elif isinstance(st.get("action"), str) and _ID.match(st["action"]) and not st["action"].startswith(PLUGIN) \
+                    and not st["action"].startswith("com.elgato.streamdeck."):
+                x = {"action": st["action"], "settings": st["settings"] if isinstance(st.get("settings"), dict)
+                     and _small(st["settings"], 16 * 1024) else {}}
+                if st.get("state") in (0, 1):
+                    x["state"] = st["state"]
+                steps.append(x)
+        lists.append(steps)
+    if not any(any("action" in x for x in lst) for lst in lists):
+        return None
+    o["lists"] = lists
+    if k.get("switch") and len(lists) == 2:
+        o["switch"] = True
+        if k.get("state") == 1:
+            o["state"] = 1
+    ics = k.get("icons")
+    if isinstance(ics, list) and len(ics) == 2 and all(x is None or (isinstance(x, str) and len(x) < 240) for x in ics):
+        o["icons"] = ics
     return o
 
 

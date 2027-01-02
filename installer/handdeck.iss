@@ -100,6 +100,7 @@ Type: files; Name: "{app}\finger_calibration.json"
 Type: files; Name: "{app}\HandDeck_update_log.txt"
 Type: files; Name: "{app}\update_url.txt"
 Type: files; Name: "{app}\contracts_cache.json"
+Type: files; Name: "{app}\opened.json"
 ; Node.js fetched for JavaScript plugins, and the plugins' logs (the plugins, icon packs and their settings are yours: they stay)
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\plugins\logs"

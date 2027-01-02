@@ -298,8 +298,11 @@ STYLE = "handdeck"
 
 
 def set_deck(deck):
-    """Uses this deck (from streamdeck.py) for the Stream Deck style."""
+    """Uses this deck (from streamdeck.py) for the Stream Deck style: with the plugins HandDeck has now (a grey key of a
+    plugin added since works, a Multi Action learns its plugins)."""
     global DECK, SD_PAGES, SD_ROLES, SD_LABELS, SD_TABS
+    from . import streamdeck
+    deck = streamdeck.live(deck)
     DECK = deck
     SD_PAGES = {p["name"]: list(p["keys"]) + list(p["dials"]) for p in deck["pages"]}
     SD_ROLES = {p["name"]: p.get("role") for p in deck["pages"]}
@@ -472,6 +475,10 @@ def button_view(btn, frame, allowed):
         return "display", "", None, False
     if kind == "plugin":
         return "plugin", "", None, True
+    if kind in ("open", "web"):
+        return "trigger", "", None, True
+    if kind == "multi":
+        return ("trigger" if btn.get("ready") else UNKNOWN), "", None, bool(btn.get("ready"))
     if kind == "opmode":
         op = enum_text(frame, "actor.state.operator_mode")
         act = "v_operator_mode_cycle_forward"
@@ -692,6 +699,13 @@ def _key_from_json(k, targets=None):
         b = plugin_key(k)
         if b is None:
             return None
+    elif kind in ("open", "web", "multi"):           # the Stream Deck app's Open and Website keys, a Multi Action
+        from . import streamdeck
+        b = streamdeck.clean_extra(k)
+        if b is None:
+            return None
+        if kind == "multi":
+            b = streamdeck._live_key(b, streamdeck.PLUGIN_LOOKUP, "layout", False)
     else:
         return None
     if icon:

@@ -331,9 +331,23 @@ class Customize:
         if what == "plugin_import":
             summ = pl.import_app(body.get("uuid"))
             self._node_if_needed(summ)
+            self._queue(("plugins", summ.get("uuid")))   # grey keys of that plugin work now: the pages are read again
             return dict(self.plugin_state(), plugin=summ)
+        if what == "plugins_import":                     # "Use these plugins in HandDeck" (a Stream Deck profile's)
+            done, errors = [], []
+            for uuid in (body.get("uuids") or [])[:40]:
+                try:
+                    summ = pl.import_app(uuid)
+                    self._node_if_needed(summ)
+                    done.append(summ.get("uuid"))
+                except ValueError as e:
+                    errors.append("%s: %s" % (uuid, e))
+            if done:
+                self._queue(("plugins", ",".join(done)))
+            return dict(self.plugin_state(), added=done, errors=errors)
         if what == "plugin_remove":
             pl.remove(body.get("uuid"))
+            self._queue(("plugins", body.get("uuid")))
             return self.plugin_state()
         if what == "plugin_restart":
             pl.restart(body.get("uuid"))
