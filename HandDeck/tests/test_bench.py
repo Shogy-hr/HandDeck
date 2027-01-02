@@ -449,7 +449,8 @@ def _():
     wide = rec[2] - rec[0] > 1.3 * tw and st[2] - st[0] < tw + 10 and ph[2] - ph[0] < tw + 10
     fits = ph[2] <= L.W - panel.PAD + 1 and st[2] < ph[0] and rec[2] < st[0]
     five = len(pages) >= 5
-    head = L.hit_laser(40, panel.PAD + 20) == ("move", None) and L.hit(40, panel.PAD + 20) is None
+    hx = L.logo_box[2] + 40                                  # the header beside the logo (the logo is a key: MEMORY)
+    head = L.hit_laser(hx, panel.PAD + 20) == ("move", None) and L.hit(hx, panel.PAD + 20) is None
     tap = L.hit((ph[0] + ph[2]) / 2, (ph[1] + ph[3]) / 2) == ("tab", "PHONE")
     img = panel.render({"page": "SET", "set_page": 0, "values": {"anchor": "world"}}, None, set(), "demo")
     return order and wide and fits and five and head and tap and img is not None, \
@@ -901,7 +902,7 @@ def _():
     model.set_style("handdeck")
     model.CUSTOM_GROUPS = {}
     L = panel.relayout("PILOT")
-    res["handdeck groups"] = L.groups == [["PILOT", "FOOT", model.BP_TAB, "SHIP", "WORK"], ["SOCIAL", "INFO", "MY", model.MEM_TAB]]
+    res["handdeck groups"] = L.groups == [["PILOT", "FOOT", model.BP_TAB, "SHIP", "WORK"], ["SOCIAL", "INFO", "MY"]]
     tele = types.SimpleNamespace(frame=None, allowed=set(), status="streaming")
     deck = M.Deck({"locked": False, "hold_s": 0.5, "click": False}, tele)
     deck.ui["page"] = "PILOT"
@@ -933,7 +934,7 @@ def _():
         model.set_style("streamdeck")
         L = panel.relayout("Flight")
         first = [model.tab_label(t) for t in L.groups[0][:3]]
-        if first != ["PILOT", "SELF", "BLUEPRINTS"] or sum(len(g) for g in L.groups) != len(model.PAGE_ORDER):
+        if first != ["PILOT", "SELF", "BLUEPRINTS"] or sum(len(g) for g in L.groups) != len(model.tab_order()):
             res["stream deck " + m] = False
         panel.render({"page": "Flight", "values": {}, "views": {}}, None, set(), "demo")
     model.set_style("handdeck")
@@ -4869,11 +4870,51 @@ def _():
     res["its two sounds are written (a pair, all pairs)"] = 0.2 < durs[0] < 0.4 and 0.4 < durs[1] < 0.7
     res["MEMORY's tab: last, in both styles, never a side page"] = Mo.HD_ORDER[-1] == Mo.MEM_TAB \
         and Mo.tab_label(Mo.MEM_TAB) == "MEMORY" and not P.side_pages_ok(Mo.MEM_TAB) and Mo.MEM_TAB in Mo.SPECIAL
-    # the panel: a press on the tab opens it; a card isn't written to the log; NEW GAME held while a game is under way
+    # hidden at first: three taps on the HandDeck logo show its tab (and open it), three more hide it
     tele = types.SimpleNamespace(frame=None, allowed=set(), status="no game")
-    dk = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": home}, tele)
-    old_mem = P.MEM
+    ini = os.path.join(home, "config.ini")
+    with open(ini, "w", encoding="utf-8") as f:
+        f.write("[pages]\nhd_order =\nmemory = 0\n")
+    dk = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": home, "cfg_path": ini}, tele)
+    old_mem, old_on = P.MEM, Mo.MEM_ON
     try:
+        Mo.MEM_ON = False
+        Mo.set_style("handdeck")
+        Mo.CUSTOM_GROUPS = {}
+        P.relayout("PILOT")
+        dk.ui["page"] = "PILOT"
+        res["hidden at first: no MEMORY tab"] = all(Mo.MEM_TAB not in g for g in P.LAYOUT.groups)
+        lb = P.LAYOUT.logo_box
+        lc = ((lb[0] + lb[2]) / 2, (lb[1] + lb[3]) / 2)
+        res["the logo is a key of its own (finger, laser and mouse)"] = P.LAYOUT.hit(*lc) == ("logo", None) \
+            and P.LAYOUT.hit_laser(*lc) == ("logo", None) and P.hit_any(lc[0], lc[1], laser=True) == ("logo", None)
+        LOG.clear()
+        t0 = CLOCK.t
+        for k in range(2):
+            dk.press(("logo", None), False)
+            CLOCK.t += 0.4
+        two = Mo.MEM_ON
+        CLOCK.t += 3                                  # too slow: the count starts again
+        dk.press(("logo", None), False)
+        CLOCK.t += 0.4
+        slow = Mo.MEM_ON
+        dk.press(("logo", None), False)
+        CLOCK.t += 0.4
+        dk.press(("logo", None), False)
+        res["two taps, or three too slow, do nothing"] = not two and not slow
+        res["three taps show the tab and open the game (kept in config.ini)"] = Mo.MEM_ON and dk.ui["page"] == Mo.MEM_TAB \
+            and any(Mo.MEM_TAB in g for g in P.LAYOUT.groups) and "memory = 1" in open(ini).read() \
+            and "TAP THE LOGO 3 TIMES TO HIDE IT" in dk.ui["toast"] and dk.mem is not None \
+            and any("memory: the MEMORY tab shown" in x for x in LOG) and not any("press: logo" in x for x in LOG)
+        for k in range(3):
+            CLOCK.t += 0.3
+            dk.press(("logo", None), False)
+        res["three more hide it again (and leave its page)"] = not Mo.MEM_ON and dk.ui["page"] == Mo.first_page() \
+            and all(Mo.MEM_TAB not in g for g in P.LAYOUT.groups) and "memory = 0" in open(ini).read() \
+            and "BRING IT BACK" in dk.ui["toast"]
+        CLOCK.t = max(CLOCK.t, t0) + 5
+        Mo.MEM_ON = True
+        P.relayout("PILOT")
         dk.press(("tab", Mo.MEM_TAB), False)
         mm = dk.mem
         res["the tab opens the game (with the game not running too)"] = dk.ui["page"] == Mo.MEM_TAB and mm is not None \
@@ -4928,6 +4969,8 @@ def _():
                                                                                           for ch in glyphs)
     finally:
         P.MEM = old_mem
+        Mo.MEM_ON = old_on
+        P.relayout("PILOT")
     # your own pages come before MEMORY
     lay = os.path.join(home, "layout.json")
     with open(lay, "w", encoding="utf-8") as f:
@@ -4954,8 +4997,9 @@ def _():
     home = tempfile.mkdtemp(prefix="hd-mem2-")
     tele = types.SimpleNamespace(frame=None, allowed=set(), status="no game")
     dk = M.Deck({"locked": False, "hold_s": 0.5, "click": False, "home": home}, tele)
-    old_mem = P.MEM
+    old_mem, old_on = P.MEM, Mo.MEM_ON
     try:
+        Mo.MEM_ON = True
         dk.press(("tab", Mo.MEM_TAB), False)
         folder = os.path.join(home, "memory")
         readme = os.path.join(folder, "README.txt")
@@ -5027,6 +5071,7 @@ def _():
         res["an open card on the panel shows your picture"] = tuple(px[:3]) == cols[1]
     finally:
         P.MEM = old_mem
+        Mo.MEM_ON = old_on
     bad = [k_ for k_, v in res.items() if not v]
     return not bad, "all ok" if not bad else "failed: " + ", ".join(bad)
 

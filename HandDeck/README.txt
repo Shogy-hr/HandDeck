@@ -19,7 +19,8 @@ PAGES AND THE < > ARROWS
 The tab row shows a group of pages at a time, between an orange < and > (with 1/2, 2/2 ... under them). The arrows
 only change which tabs the row shows; the page changes when you tap a tab, or when the game switches it (then the
 row goes to the group with that page by itself). It works the same in the HandDeck layout and every Stream Deck
-layout. Standard order: flying (PILOT), on foot (FOOT / SELF) and BLUEPRINTS first, then the rest, MEMORY last.
+layout. Standard order: flying (PILOT), on foot (FOOT / SELF) and BLUEPRINTS first, then the rest, MEMORY last (once
+it shows, see MEMORY).
 Your own order and groups: config.ini [pages], hd_order (HandDeck layout) and sd_order (Stream Deck layouts), for
 example hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY, MEMORY ("|" starts the next group; a page
 you leave out is hidden). Later the web editor will do this too.
@@ -541,8 +542,9 @@ leaves it out. Hold it again and it goes back; if the game gives it to you later
 The blueprints every player has from the start count as yours (OWNED), as in the Fabrication Kiosk, and the list
 ends with them (EVERY PLAYER HAS THESE FROM THE START). EMPTY LIST takes your marks off too.
 
-MEMORY (the last tab): a game of pairs for the quiet moments
-Twelve cards, six pairs of pictures (HandDeck's own drawings: a planet, a rocket, a comet ...). Tap two cards: a pair
+MEMORY: a game of pairs for the quiet moments (hidden at first)
+Tap the HandDeck logo (top left) three times: the MEMORY tab appears as the last one and opens. Three taps again hide
+it (config.ini [pages] memory keeps which it is). Twelve cards, six pairs of pictures (HandDeck's own drawings: a planet, a rocket, a comet ...). Tap two cards: a pair
 stays open (green, with a tick), two that differ turn red and close again after a second (or at once when you tap
 the next card). The bottom row: NEW GAME, MOVES (with how many pairs you found), TIME and BEST (your best game:
 fewest moves, then the fastest; kept in memory.json in this folder). The time starts with your first card and only

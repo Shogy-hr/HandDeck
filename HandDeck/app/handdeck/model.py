@@ -263,6 +263,7 @@ PAGES["MY"] = [None] * 16            # your own page: build it in the editor (sh
 BP_TAB = "BPLIST"
 MEM_TAB = "MEMGAME"
 SPECIAL = ("SET", BP_TAB, MEM_TAB)   # pages HandDeck draws itself (not keys of a page); never a side page
+MEM_ON = False           # the MEMORY tab shows: hidden at first, tap the HandDeck logo 3 times (config.ini [pages] memory)
 PAGE_ORDER = ["PILOT", "FOOT", BP_TAB, "SHIP", "WORK", "SOCIAL", "INFO", "MY", MEM_TAB]
 GROUPS = {"WORK": ("MINE", "SALV", "SCAN"), "SOCIAL": ("SOCIAL1", "SOCIAL2", "SOCIAL3")}
 COLS, ROWS = 4, 4
@@ -359,9 +360,14 @@ def parse_order(text):
     return groups or None
 
 
+def tab_order():
+    """The tabs in their order, without MEMORY while it is hidden."""
+    return [t for t in PAGE_ORDER if t != MEM_TAB or MEM_ON]
+
+
 def tab_groups(slots):
     """The tabs in groups of at most `slots` (one group = what the bar shows at a time)."""
-    order = list(PAGE_ORDER)
+    order = tab_order()
     custom = CUSTOM_GROUPS.get(STYLE)
     if custom:
         def find(word):

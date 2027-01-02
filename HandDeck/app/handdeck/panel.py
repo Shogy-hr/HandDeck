@@ -11,6 +11,7 @@ from . import icons, model, settings
 W, H = 768, 720
 PAD = 16
 HEAD_H = 64
+LOGO_PX = 54             # HandDeck's logo in the header (three taps on it: MEMORY shows or hides)
 TAB_H = 60
 GAP = 10
 TAB_MIN = 66           # a tab is at least this wide; the rest of the tabs wait behind the < > arrows
@@ -152,7 +153,7 @@ class Layout:
             sw, kw_, rw = 54, 52, 98
         free = W - 2 * PAD - 2 * sw - 2 * kw_ - rw - 5 * GAP
         cap = max(3, (free + GAP) // (TAB_MIN + GAP))
-        self.slots = max(1, min(cap, len(model.PAGE_ORDER)))
+        self.slots = max(1, min(cap, len(model.tab_order())))
         tw = (free - (self.slots - 1) * GAP) / self.slots
         y0, y1 = PAD + HEAD_H, PAD + HEAD_H + TAB_H
         self.fixed = {"PAGE<": (PAD, y0, PAD + sw, y1)}
@@ -170,6 +171,7 @@ class Layout:
         self.view = 0                             # which group the bar shows
         # grab handle: the middle of the header (hold it, or pinch it, to move the panel)
         self.handle = (W // 2 - 130, PAD - 4, W // 2 + 130, PAD + HEAD_H - 6)
+        self.logo_box = (PAD - 4, PAD - 3, PAD + LOGO_PX + 4, PAD + LOGO_PX + 5)   # tapped 3 times: MEMORY shows or hides
         # the 4 x 4 grid (HandDeck pages, and SET in either style)
         bw = (W - 2 * PAD - 3 * GAP) / 4
         bh = (H - top - PAD - 3 * GAP) / 4
@@ -256,6 +258,9 @@ class Layout:
         x0, y0, x1, y1 = self.handle
         if x0 <= u <= x1 and y0 <= v <= y1:
             return ("move", None)
+        x0, y0, x1, y1 = self.logo_box
+        if x0 <= u <= x1 and y0 <= v <= y1:
+            return ("logo", None)
         for name, (x0, y0, x1, y1) in self.tabs.items():
             if x0 <= u <= x1 and y0 <= v <= y1:
                 return ("tab", name)
@@ -273,6 +278,9 @@ class Layout:
             x0, y0, x1, y1 = self.update_box
             if x0 <= u <= x1 and y0 <= v <= y1:
                 return ("update", None)
+        x0, y0, x1, y1 = self.logo_box
+        if x0 <= u <= x1 and y0 <= v <= y1:
+            return ("logo", None)
         if PAD - 4 <= v <= PAD + HEAD_H - 4 and 0 <= u <= self.W:
             return ("move", None)
         return self.hit(u, v)
@@ -289,6 +297,8 @@ class Layout:
             return (bb[0] if val == "list" else bb[1]) if bb else None
         if kind == "update":
             return self.update_box
+        if kind == "logo":
+            return self.logo_box
         if kind == "tab":
             return self.tabs.get(val)
         if kind == "bprow":
@@ -661,7 +671,6 @@ def _moving_overlay(img, ui):
 
 
 _LOGO = {}
-LOGO_PX = 54
 # the name Windows shows for HandDeck (the firewall question, the sound mixer): HANDDECK with the setup's
 # HandDeck.exe, PYTHON in a copy that runs with pythonw.exe
 APP_EXE_NAME = "HANDDECK" if os.path.basename(sys.executable).lower() == "handdeck.exe" else "PYTHON"

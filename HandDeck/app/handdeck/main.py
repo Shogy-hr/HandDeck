@@ -69,9 +69,10 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.9"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.10"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
+LOGO_TAPS_S = 2.0         # three taps on the HandDeck logo within this long: the MEMORY tab shows or hides
 
 DEFAULTS = """[panel]
 ; handdeck, military, navy, pirate, alien, argo, arccorp, crusader, hurston, microtech or greycat
@@ -123,11 +124,13 @@ finger_when_pinned = 1
 
 [pages]
 ; the order of the tabs, and which ones the < > arrows show together ("|" starts the next group). Empty = the
-; standard order (flying, on foot and BLUEPRINTS first, MEMORY last). Use the names on the tabs; a tab you leave out
-; is hidden. example: hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY, MEMORY
+; standard order (flying, on foot and BLUEPRINTS first, MEMORY last once it shows). Use the names on the tabs; a tab
+; you leave out is hidden. example: hd_order = PILOT, FOOT, BLUEPRINTS | SHIP, WORK, SOCIAL | INFO, MY, MEMORY
 hd_order =
 ; the same for the Stream Deck layouts, e.g. sd_order = PILOT, SELF, BLUEPRINTS, SHIP | WEP, IFCS, SOCIAL, MINE, SALV, SCAN
 sd_order =
+; 1 = the MEMORY tab (a game of pairs) shows. Hidden at first: tap the HandDeck logo 3 times to show it or hide it.
+memory = 0
 
 [touch]
 ; the fingertip counts as pressing this close to the panel (mm); it must come back this far to let go
@@ -468,6 +471,7 @@ def load_cfg():
         "theme": g("panel", "theme").lower() if g("panel", "theme").lower() in settings.THEMES else "handdeck",
         "layout": "streamdeck" if g("panel", "layout").lower() == "streamdeck" else "handdeck",
         "hd_order": g("pages", "hd_order"), "sd_order": g("pages", "sd_order"),
+        "memory": g("pages", "memory") in ("1", "yes", "true"),
         "sd_source": g("streamdeck", "source").lower() if g("streamdeck", "source").lower() in settings.SD_SOURCES else "sync",
         "sd_profile": g("streamdeck", "profile"),
         "anchor": g("panel", "anchor").lower() if g("panel", "anchor").lower() in ("left", "right") else "world",
@@ -686,6 +690,7 @@ class Deck:
         self.on_side_change = None   # set by main(): a side page shows another page now (saved)
         self.plugins = None      # set by main(): the Stream Deck plugin host (sdplugins.Host)
         self.mem = None          # the MEMORY game (memory.Memory), made when its page first opens
+        self.logo_taps = []      # when the HandDeck logo was tapped (3 taps: MEMORY shows or hides)
         self.last = {}           # group tab -> the page of it used last
         self.prev = {}           # folder page -> the page that opened it (its BACK key goes there)
         self.ctx = None
@@ -766,6 +771,8 @@ class Deck:
             return "done"
         if self.ui["page"] == model.MEM_TAB and kind == "btn":     # MEMORY: a card, or NEW GAME
             return self._press_memory(val, held)
+        if kind == "logo":                                          # 3 taps on the logo: MEMORY shows or hides
+            return self._logo_tap()
         tab = None if kind != "tab" else val if model.tab_label(val).lower() == val.lower() else "%s (%s)" % (val, model.tab_label(val))
         log("press: %s%s" % (tab if kind == "tab" else "MOVE" if kind == "move" else self._label(val), " (held)" if held else ""))
         if kind == "move":
@@ -1033,6 +1040,34 @@ class Deck:
             self.mem = memory.Memory(os.path.join(home, "memory.json"), log, folder=folder)
             panel.MEM = self.mem
         return self.mem
+
+    def _logo_tap(self):
+        """The HandDeck logo: three taps within LOGO_TAPS_S show the MEMORY tab (and open it), or hide it."""
+        now = time.time()
+        self.logo_taps = [t for t in self.logo_taps if now - t < LOGO_TAPS_S] + [now]
+        if len(self.logo_taps) >= 3:
+            self.logo_taps = []
+            self.show_memory(not model.MEM_ON)
+        return "done"
+
+    def show_memory(self, on, why="the logo tapped 3 times"):
+        """The MEMORY tab on (it opens at once) or off (kept in config.ini, [pages] memory)."""
+        model.MEM_ON = bool(on)
+        self.cfg["memory"] = model.MEM_ON
+        if self.cfg.get("cfg_path"):
+            try:
+                settings.save(self.cfg["cfg_path"], "pages", "memory", "1" if on else "0")
+            except OSError as e:
+                log("memory: config.ini not saved (%r)" % e)
+        if on:
+            self.memory()
+            self.ui["page"] = model.MEM_TAB
+        elif self.ui["page"] == model.MEM_TAB:
+            self.ui["page"] = model.first_page()
+        panel.relayout(self.ui["page"])
+        self.toast("MEMORY: A GAME OF PAIRS (TAP THE LOGO 3 TIMES TO HIDE IT)" if on else
+                   "MEMORY HIDDEN (TAP THE LOGO 3 TIMES TO BRING IT BACK)", 4)
+        log("memory: the MEMORY tab %s (%s)" % ("shown" if on else "hidden", why))
 
     def _press_memory(self, i, held):
         """MEMORY: a card turns (a pair found: a chime, all pairs: three notes); NEW GAME deals again, held while a
@@ -1918,6 +1953,7 @@ def main():
 
     def apply_layout():
         model.set_style(cfg["layout"])
+        model.MEM_ON = bool(cfg.get("memory"))
         model.CUSTOM_GROUPS = {"handdeck": model.parse_order(cfg.get("hd_order")),
                                "streamdeck": model.parse_order(cfg.get("sd_order"))}
         panel.relayout(deck.ui["page"])
