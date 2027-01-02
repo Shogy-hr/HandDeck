@@ -69,7 +69,7 @@ def seat_foot_change(st, where, now, busy):
     return where
 
 
-VERSION = "1.0.4-test.5"      # testers quote it in bug reports; the setup and the update check use it too
+VERSION = "1.0.4-test.6"      # testers quote it in bug reports; the setup and the update check use it too
 LASER_SEEN_S = 3.0        # SteamVR's laser stays on this long after it last touched the panel ...
 LASER_OFF_S = 1.0         # ... and turns off only after this long without a reason
 

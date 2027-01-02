@@ -807,9 +807,11 @@ def _render(ui, frame, allowed, status):
         return img
     if ui["page"] == "SET":
         _render_set(d, img, ui)
+        _long_toast(d, ui)                   # a long message shows on these pages too (1.0.4-test.5: it didn't)
         return img
     if ui["page"] == "BPLIST":
         _render_bplist(d, img, ui, frame)
+        _long_toast(d, ui)
         return img
     if status not in ("streaming", "demo"):
         _render_connecting(d, img, status)

@@ -4115,6 +4115,10 @@ def _():
         and b.take_events() == ["Marlin"]
     deck.press(("bprow", "Marlin"), True)
     res["the game's: holding changes nothing"] = b.owned_how("Marlin") == "log" and "LOG SAYS YOU HAVE IT" in deck.ui["toast"]
+    said = panel.render(dict(deck.ui, toast_until=time.time() + 5), f, set(), "streaming")   # (the bench's Deck has its own clock)
+    quiet = dict(deck.ui, toast="", toast_until=0)
+    res["... and the panel says so over the list (Šogi, 1.0.4-test.5: nothing showed)"] = \
+        said.convert("RGB").tobytes() != panel.render(quiet, f, set(), "streaming").convert("RGB").tobytes()
     deck.press(("bprow", "Lawson Mining Laser"), True)
     b.close()
     b2 = bpstore.Blueprints(home, lambda: [live], LOG.append, "test")
